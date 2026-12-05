@@ -1,3 +1,4 @@
+import { check } from './lib/check';
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '@platform/ui';
 import { Button, Dot } from './components/common';
@@ -5,13 +6,14 @@ import { FlowStrip } from './components/FlowStrip';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { PublishDialog } from './components/PublishDialog';
 import { SearchPalette } from './components/SearchPalette';
-import { diff, validate } from './lib/model';
-import { FUNCTION_IDS, isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
+import { diff } from './lib/model';
+import { isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
 import { OntologyTab } from './tabs/Ontology';
 import { OverviewTab } from './tabs/Overview';
 import { PipelinesTab } from './tabs/Pipelines';
 import { PlaceholderTab } from './tabs/Placeholder';
 import { SourcesTab } from './tabs/Sources';
+import { MapperDialog } from './tabs/sources/MapperDialog';
 
 /** Tabs follow the data: where it comes from, how it is shaped, where it is shown and shared. */
 const TABS: { id: TabId; label: string; icon: string; later?: boolean }[] = [
@@ -32,6 +34,7 @@ export function App() {
   const published = useStudio((s) => s.published);
   const report = useStudio((s) => s.report);
   const toast = useStudio((s) => s.toast);
+  const mapping = useStudio((s) => s.mapping);
   const [dialog, setDialog] = useState<'publish' | 'history' | 'search' | null>(null);
   const [, tick] = useState(0);
 
@@ -54,7 +57,7 @@ export function App() {
   }, []);
 
   const changes = useMemo(() => (draft ? diff(published.definition, draft).length : 0), [draft, published]);
-  const errors = useMemo(() => (draft ? validate(draft, FUNCTION_IDS).filter((i) => i.level === 'error').length : 0), [draft]);
+  const errors = useMemo(() => (draft ? check(draft).filter((i) => i.level === 'error').length : 0), [draft]);
   const live = isLive(report);
 
   return (
@@ -128,6 +131,7 @@ export function App() {
       {dialog === 'publish' && <PublishDialog onClose={() => setDialog(null)} />}
       {dialog === 'history' && <HistoryDrawer onClose={() => setDialog(null)} />}
       {dialog === 'search' && <SearchPalette onClose={() => setDialog(null)} />}
+      {mapping && <MapperDialog key={`${mapping.source}/${mapping.stream}`} />}
       {toast && (
         <div role="status" className="panel fixed bottom-12 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-[12.5px]">
           {toast}

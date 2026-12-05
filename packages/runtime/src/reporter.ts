@@ -18,6 +18,8 @@ export interface RuntimeReport {
   /** One object per type: id and properties (JSON-safe), for previews. */
   samples: Record<string, { id: string; props: Record<string, unknown> }>;
   unmapped: [string, number][];
+  /** Mapping id → records skipped because the id belongs to another type. */
+  conflicts?: [string, { count: number; example: string; otherType: string }][];
   audit: AuditEntry[];
 }
 
@@ -47,6 +49,7 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
     counts,
     samples,
     unmapped: [...p.mapping.unmapped.entries()],
+    conflicts: [...p.mapping.conflicts.entries()],
     audit: p.audit.slice(-25),
   });
 }

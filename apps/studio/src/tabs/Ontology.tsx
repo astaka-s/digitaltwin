@@ -1,10 +1,11 @@
+import { check } from '../lib/check';
 import { useMemo, useState } from 'react';
 import type { ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SystemOfRecord } from '@platform/contracts';
 import { Icon } from '@platform/ui';
 import { Button, Card, Chip, Empty, sampleText } from '../components/common';
 import { NumIn, Row, Select, TextIn } from '../components/fields';
-import { feedsOf, unfed, usesOf, validate } from '../lib/model';
-import { FUNCTION_IDS, useStudio, useWorking } from '../state/studio';
+import { feedsOf, unfed, usesOf } from '../lib/model';
+import { useStudio, useWorking } from '../state/studio';
 
 /**
  * Ontology: the business objects the twin knows (trucks, crushers, stockpiles,
@@ -50,7 +51,7 @@ export function OntologyTab() {
 
   const typeId = sel?.kind === 'type' ? sel.id : sel?.kind === 'property' ? sel.type : def.objectTypes[0]?.id;
   const type = def.objectTypes.find((t) => t.id === typeId);
-  const issues = useMemo(() => validate(def, FUNCTION_IDS), [def]);
+  const issues = useMemo(() => check(def), [def]);
   const issuesByType = useMemo(() => {
     const m = new Map<string, number>();
     for (const i of issues) if (i.target && i.level === 'error') m.set(i.target.type, (m.get(i.target.type) ?? 0) + 1);

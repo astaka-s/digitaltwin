@@ -1,7 +1,7 @@
 import type { AuditEntry, Envelope, ObjectRecord, PackageDef, SourceStatus, ValueExpr } from '@platform/contracts';
 import { ObjectStore } from './objectStore';
 import { MappingEngine } from './mapping';
-import { ConnectorHost, type Connector } from './connectors';
+import { ConnectorHost, noEnv, type Connector, type ConnectorEnv } from './connectors';
 import { Registry, type RegistryStorage } from './registry';
 import { describeObject, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 
@@ -13,6 +13,8 @@ export interface PlatformOptions {
   functions: Record<string, PackageFunction>;
   /** Who is acting (shown in the audit log). */
   actor?: string;
+  /** Secrets and uploaded files the connectors may read. */
+  env?: ConnectorEnv;
 }
 
 export interface ActionResult {
@@ -51,7 +53,7 @@ export class Platform {
     this.sources = new ConnectorHost((e) => {
       this.mapping.apply(e);
       for (const l of this.recordListeners) l(e);
-    });
+    }, o.env ?? noEnv);
     for (const c of o.connectors) this.sources.register(c);
     const store = this.objects;
     const self = this;
@@ -72,7 +74,7 @@ export class Platform {
     const cur = this.registry.current;
     if (cur.version === this.applied) return;
     this.applied = cur.version;
-    this.mapping.load(cur.definition.mappings);
+    this.mapping.load(cur.definition.mappings, cur.definition.objectTypes);
     this.objects.holdFlush = true;
     this.sources.sync(cur.definition.sources);
     this.objects.holdFlush = false;

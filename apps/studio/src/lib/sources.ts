@@ -1,0 +1,56 @@
+import type { ConnectorManifest, Discovery, SourceDef } from '@platform/contracts';
+import { browserConnectors, catalog } from '@platform/connectors';
+import { BrowserFileStore, BrowserSecretStore, envFrom, resolveSettings, type Connector } from '@platform/runtime';
+import { WORKSPACE } from '../state/studio';
+
+/**
+ * The Studio runs the same connector code as the runtime to test a connection
+ * and discover streams before anything is saved. Secrets and files live in
+ * this browser's stores; the definition only references them.
+ */
+export const secrets = new BrowserSecretStore(WORKSPACE);
+export const files = new BrowserFileStore(WORKSPACE);
+export const env = envFrom(secrets, files);
+
+const plugins = new Map<string, Connector>(browserConnectors.map((c) => [c.manifest.id, c]));
+export const manifestOf = (id: string): ConnectorManifest | undefined => catalog.find((m) => m.id === id);
+/** Connectors the Studio can test and discover with right here. */
+export const testable = (id: string) => plugins.get(id);
+export const runsInBrowser = (id: string) => !!manifestOf(id)?.runsOn.includes('browser');
+
+export async function testSource(connector: string, settings: Record<string, unknown>) {
+  const p = plugins.get(connector);
+  if (!p?.test) return { ok: false, message: 'This connector is tested from the server or agent it runs on.' };
+  return p.test(resolveSettings(settings, env), env);
+}
+
+export async function discoverSource(connector: string, settings: Record<string, unknown>): Promise<Discovery> {
+  const p = plugins.get(connector);
+  if (!p?.discover) throw new Error('This connector discovers streams from the server or agent it runs on.');
+  return p.discover(resolveSettings(settings, env), env);
+}
+
+/** Default values from the settings schema. */
+export function defaults(m: ConnectorManifest): Record<string, unknown> {
+  const props = (m.settingsSchema.properties ?? {}) as Record<string, { default?: unknown }>;
+  return Object.fromEntries(Object.entries(props).filter(([, p]) => p.default !== undefined).map(([k, p]) => [k, p.default]));
+}
+
+/** Required settings that are empty. */
+export function missingSettings(m: ConnectorManifest | undefined, s: Record<string, unknown>): string[] {
+  if (!m) return [];
+  const req = (m.settingsSchema.required ?? []) as string[];
+  const props = (m.settingsSchema.properties ?? {}) as Record<string, { title?: string }>;
+  return req.filter((k) => s[k] === undefined || s[k] === '' || s[k] === null).map((k) => props[k]?.title ?? k);
+}
+
+export const newSourceId = (label: string, taken: SourceDef[]) => {
+  const base =
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'source';
+  let id = base;
+  for (let i = 2; taken.some((s) => s.id === id); i++) id = `${base}-${i}`;
+  return id;
+};

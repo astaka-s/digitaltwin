@@ -1,4 +1,4 @@
-import type { MappingDef, ObjectTypeDef, PackageDef, PropertyDef } from '@platform/contracts';
+import { isSecretRef, type ConnectorManifest, type MappingDef, type ObjectTypeDef, type PackageDef, type PropertyDef } from '@platform/contracts';
 
 /**
  * Questions the Studio asks about a definition: what feeds a type or a
@@ -156,8 +156,41 @@ export interface Issue {
   target?: { type: string; prop?: string };
 }
 
-export function validate(def: PackageDef, functionIds: string[]): Issue[] {
+export interface ValidateEnv {
+  functionIds: string[];
+  connectors?: ConnectorManifest[];
+  hasSecret?: (name: string) => boolean;
+}
+
+export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateEnv): Issue[] {
+  const venv: ValidateEnv = Array.isArray(functionIdsOrEnv) ? { functionIds: functionIdsOrEnv } : functionIdsOrEnv;
+  const functionIds = venv.functionIds;
   const out: Issue[] = [];
+  const srcIds = new Set<string>();
+  for (const src of def.sources) {
+    const where = `Source ${src.label || src.id}`;
+    if (srcIds.has(src.id)) out.push({ level: 'error', where, message: `Two sources share the id "${src.id}".` });
+    srcIds.add(src.id);
+    if (!src.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
+    const m = venv.connectors?.find((c) => c.id === src.connector);
+    if (venv.connectors && !m) out.push({ level: 'error', where, message: `Uses connector "${src.connector}", which is not installed.` });
+    if (m && src.enabled) {
+      const props = (m.settingsSchema.properties ?? {}) as Record<string, { title?: string }>;
+      for (const k of (m.settingsSchema.required ?? []) as string[]) {
+        const v = src.settings[k];
+        if (v === undefined || v === '' || v === null) out.push({ level: 'error', where, message: `${props[k]?.title ?? k} is required.` });
+      }
+    }
+    for (const [k, v] of Object.entries(src.settings)) {
+      if (isSecretRef(v) && venv.hasSecret && !venv.hasSecret(v.secret))
+        out.push({ level: 'warning', where, message: `The ${k} secret is not stored in this browser, so the source cannot sign in from here.` });
+    }
+    const streamIds = new Set<string>();
+    for (const st of src.streams) {
+      if (streamIds.has(st.id)) out.push({ level: 'error', where, message: `Two streams share the id "${st.id}".` });
+      streamIds.add(st.id);
+    }
+  }
   const types = byId(def.objectTypes);
   const fns = new Set(functionIds);
   for (const t of def.objectTypes) {

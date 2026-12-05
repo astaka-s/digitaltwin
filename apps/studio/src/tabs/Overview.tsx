@@ -1,8 +1,9 @@
+import { check } from '../lib/check';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@platform/ui';
 import { ago, Card, Chip, Dot, Stat, when } from '../components/common';
-import { diff, unfed, validate } from '../lib/model';
-import { FUNCTION_IDS, isLive, useStudio, useWorking, type TabId } from '../state/studio';
+import { diff, unfed } from '../lib/model';
+import { isLive, useStudio, useWorking, type TabId } from '../state/studio';
 
 /**
  * Overview: the whole chain on one screen. Sources feed object types through
@@ -27,14 +28,14 @@ export function OverviewTab() {
     return { props, notFed, fedTypes, objects, rate };
   }, [def, report]);
   const changes = useMemo(() => (draft ? diff(published.definition, draft).length : 0), [draft, published]);
-  const errors = useMemo(() => validate(def, FUNCTION_IDS).filter((i) => i.level === 'error').length, [def]);
+  const errors = useMemo(() => check(def).filter((i) => i.level === 'error').length, [def]);
 
   const steps: { done: boolean; label: string; sub: string; tab: TabId; later?: string }[] = [
     { done: def.sources.length > 0, label: 'Connect a data source', sub: 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources' },
     { done: def.mappings.length > 0, label: 'Map it to objects', sub: 'Say which records are about which trucks, crushers, barges.', tab: 'pipelines' },
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
-    { done: false, label: 'Place 3D assets', sub: 'Upload models and set position, heading and size.', tab: 'site3d', later: 'Phase 5' },
-    { done: false, label: 'Add cameras and AI results', sub: 'Streams and detections from video analytics.', tab: 'cameras', later: 'Phase 6' },
+    { done: false, label: 'Place 3D assets', sub: 'Upload models and set position, heading and size.', tab: 'site3d', later: 'Phase 5b' },
+    { done: false, label: 'Add cameras and AI results', sub: 'Streams and detections from video analytics.', tab: 'cameras', later: 'Phase 5' },
     { done: false, label: 'Connect business systems', sub: 'ERP, maintenance, mobile apps.', tab: 'integrations', later: 'Phase 7' },
   ];
 
@@ -115,6 +116,7 @@ function FlowMap() {
   const def = useWorking();
   const report = useStudio((s) => s.report);
   const select = useStudio((s) => s.select);
+  const setTab = useStudio((s) => s.setTab);
   const live = isLive(report);
   const box = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -123,7 +125,7 @@ function FlowMap() {
   const types = useMemo(() => [...def.objectTypes].sort((a, b) => Number(fed.has(b.id)) - Number(fed.has(a.id))), [def, fed]);
   const APPS = [
     { id: 'console', label: 'Console', sub: 'Cards, 3D scene, KPIs, alerts', icon: 'globe', href: '../' },
-    { id: 'api', label: 'API & integrations', sub: 'Phase 7', icon: 'link' },
+    { id: 'api', label: 'API & integrations', sub: 'Phase 4 and 7', icon: 'link' },
     { id: 'intel', label: 'Intelligence', sub: 'Forecasts, what-ifs · Phase 9', icon: 'graph' },
   ];
 
@@ -175,7 +177,9 @@ function FlowMap() {
               <Node key={s.id} id={`src:${s.id}`} icon="database" label={s.label} sub={`${s.streams.length} streams${live && st ? ` · ${Math.round(st.rate).toLocaleString()}/s` : ''}`} tone={live && st ? (st.state === 'ok' ? 'ok' : 'warn') : 'off'} onClick={() => select({ kind: 'source', id: s.id }, 'sources')} />
             );
           })}
-          <div className="rounded-lg border border-dashed border-ink-700 px-3 py-2 text-[11.5px] text-ink-400">+ more sources in phase 2</div>
+          <button onClick={() => setTab('sources')} className="relative z-10 rounded-lg border border-dashed border-ink-700 px-3 py-2 text-left text-[11.5px] text-ink-400 hover:border-ink-500 hover:text-ink-200">
+            + Add a source (API, MQTT, file, database…)
+          </button>
         </Column>
         <Column title={`Ontology · ${def.objectTypes.length} object types · ${def.mappings.length} mappings in`}>
           <div data-node="ontology" className="relative z-10 grid grid-cols-2 gap-1.5 rounded-xl border border-ink-700/70 bg-ink-900/80 p-2">

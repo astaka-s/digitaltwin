@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { PackageDef, PublishedVersion } from '@platform/contracts';
+import type { Discovery, PackageDef, PublishedVersion } from '@platform/contracts';
 import { BrowserRegistryStorage, onRuntimeReport, readRuntimeReport, Registry, type RuntimeReport } from '@platform/runtime';
 import { coalMining, functions } from '@platform/coal-mining';
 
@@ -33,6 +33,12 @@ interface StudioState {
   draft: PackageDef | null;
   report: RuntimeReport | null;
   toast: string | null;
+  /** Streams and samples found by the last discover, per source (this session only). */
+  discoveries: Record<string, Discovery>;
+  /** The stream whose mapping is being edited, if any. */
+  mapping: { source: string; stream: string } | null;
+  setDiscovery: (source: string, d: Discovery) => void;
+  openMapper: (m: { source: string; stream: string } | null) => void;
   setTab: (t: TabId) => void;
   select: (s: Selection, tab?: TabId) => void;
   /** Edit the draft (created from the published version on first edit). */
@@ -56,6 +62,10 @@ export const useStudio = create<StudioState>((set, get) => ({
   draft: registry.draft,
   report: readRuntimeReport(WORKSPACE),
   toast: null,
+  discoveries: {},
+  mapping: null,
+  setDiscovery: (source, d) => set((s) => ({ discoveries: { ...s.discoveries, [source]: d } })),
+  openMapper: (mapping) => set({ mapping }),
   setTab: (tab) => {
     history.replaceState(null, '', `#${tab}`);
     set({ tab });
@@ -92,3 +102,4 @@ export const isLive = (r: RuntimeReport | null) => !!r && Date.now() - r.at < 80
 
 // Links like studio/#sources (and the browser's back button) switch tabs.
 window.addEventListener('hashchange', () => useStudio.setState({ tab: fromHash() }));
+

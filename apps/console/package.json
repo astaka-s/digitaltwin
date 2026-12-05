@@ -13,6 +13,7 @@
     "@platform/runtime": "*",
     "@platform/sdk": "*",
     "@platform/coal-mining": "*",
-    "@platform/ui": "*"
+    "@platform/ui": "*",
+    "@platform/connectors": "*"
   }
 }

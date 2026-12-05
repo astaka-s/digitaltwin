@@ -276,10 +276,36 @@ export interface AuditEntry {
 
 export type ConnectorCapability = 'test' | 'discover' | 'preview' | 'read' | 'stream' | 'write' | 'command';
 
+/**
+ * A secret in a source's settings is never stored inline: the settings hold a
+ * reference and the runtime resolves it from its secret store (a vault on a
+ * server, the browser's own storage in the demo).
+ */
+export interface SecretRef {
+  secret: string;
+}
+export const isSecretRef = (v: unknown): v is SecretRef => !!v && typeof v === 'object' && typeof (v as SecretRef).secret === 'string';
+
+export interface ConnectionTest {
+  ok: boolean;
+  message: string;
+  latencyMs?: number;
+}
+
+/** What a connector found when it looked at a source: streams with inferred fields, and sample records. */
+export interface Discovery {
+  streams: StreamDef[];
+  samples: Envelope[];
+}
+
 export interface ConnectorManifest {
   id: string;
   label: string;
   version: string;
+  /** Icon name from the shared icon set. */
+  icon?: string;
+  /** Vendor-neutral protocol or product family, e.g. "HTTP / JSON", "MQTT 3.1.1 / 5". */
+  protocol?: string;
   category: 'sensors' | 'database' | 'api' | 'files' | 'cameras' | 'video-analytics' | 'erp' | 'forms' | 'external' | 'demo';
   description: string;
   /** JSON Schema of the settings; the setup form is generated from it. */

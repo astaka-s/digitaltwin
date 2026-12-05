@@ -1,9 +1,33 @@
-import type { ConnectorManifest, Envelope, SourceDef, SourceStatus } from '@platform/contracts';
+import { isSecretRef, type ConnectionTest, type ConnectorManifest, type Discovery, type Envelope, type SourceDef, type SourceStatus } from '@platform/contracts';
+
+/** What a connector may read besides its settings: secrets and uploaded files, by reference. */
+export interface ConnectorEnv {
+  secret(name: string): string | undefined;
+  file(id: string): string | undefined;
+}
 
 export interface ConnectorContext {
   source: SourceDef;
+  /** The source's settings with secret references resolved. */
+  settings: Record<string, unknown>;
+  env: ConnectorEnv;
   emit(e: Envelope): void;
   error(message: string): void;
+  /** Clear an earlier error once the connection works again. */
+  recovered(): void;
+}
+
+export const noEnv: ConnectorEnv = { secret: () => undefined, file: () => undefined };
+
+/** Replace `{ secret: name }` values with the secret, at any depth. */
+export function resolveSettings(settings: Record<string, unknown>, env: ConnectorEnv): Record<string, unknown> {
+  const walk = (v: unknown): unknown => {
+    if (isSecretRef(v)) return env.secret(v.secret);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return walk(settings) as Record<string, unknown>;
 }
 
 export interface ConnectorInstance {
@@ -14,10 +38,16 @@ export interface ConnectorInstance {
   stop(): void;
 }
 
-/** A connector plugin: a manifest plus a way to start it for one configured source. */
+/**
+ * A connector plugin: a manifest plus a way to start it for one configured
+ * source, and optionally to test a connection and discover what it offers
+ * before the source is saved (settings already resolved).
+ */
 export interface Connector {
   manifest: ConnectorManifest;
   start(ctx: ConnectorContext): ConnectorInstance;
+  test?(settings: Record<string, unknown>, env: ConnectorEnv): Promise<ConnectionTest>;
+  discover?(settings: Record<string, unknown>, env: ConnectorEnv): Promise<Discovery>;
 }
 
 interface Running {
@@ -26,6 +56,8 @@ interface Running {
   status: SourceStatus;
   windowCount: number;
   windowStart: number;
+  /** When the source started (for the first record's grace period). */
+  windowStartAt: number;
   sampledAt: Record<string, number>;
 }
 
@@ -34,7 +66,14 @@ export class ConnectorHost {
   private plugins = new Map<string, Connector>();
   private running = new Map<string, Running>();
 
-  constructor(private onRecord: (e: Envelope) => void) {}
+  constructor(
+    private onRecord: (e: Envelope) => void,
+    private env: ConnectorEnv = noEnv,
+  ) {}
+
+  plugin(id: string): Connector | undefined {
+    return this.plugins.get(id);
+  }
 
   register(c: Connector) {
     this.plugins.set(c.manifest.id, c);
@@ -48,7 +87,7 @@ export class ConnectorHost {
   sync(sources: SourceDef[]) {
     const want = new Map(sources.filter((s) => s.enabled).map((s) => [s.id, s]));
     for (const [id, r] of this.running) {
-      if (!want.has(id) || JSON.stringify(want.get(id)!.settings) !== JSON.stringify(r.source.settings)) {
+      if (!want.has(id) || JSON.stringify(want.get(id)!.settings) !== JSON.stringify(r.source.settings) || want.get(id)!.connector !== r.source.connector) {
         r.instance.stop();
         this.running.delete(id);
       }
@@ -61,28 +100,41 @@ export class ConnectorHost {
       }
       const plugin = this.plugins.get(s.connector);
       if (!plugin) {
-        // Known source, missing plugin: reported, not fatal.
+        // Known source, missing plugin: reported, not fatal. Typical when a
+        // source runs on a server or on-site agent and this is the browser.
         this.running.set(s.id, {
           source: s,
           instance: { stop() {} },
-          status: { ...status, state: 'down', lastError: `Connector "${s.connector}" is not installed` },
+          status: { ...status, state: 'down', lastError: `Connector "${s.connector}" is not available in this runtime${s.runsOn && s.runsOn !== 'browser' ? ` (runs on ${s.runsOn === 'agent' ? 'an on-site agent' : 'the server'})` : ''}` },
           windowCount: 0,
           windowStart: Date.now(),
+          windowStartAt: Date.now(),
           sampledAt: {},
         });
         continue;
       }
-      const r: Running = { source: s, instance: { stop() {} }, status: { ...status, state: 'ok' }, windowCount: 0, windowStart: Date.now(), sampledAt: {} };
+      const r: Running = { source: s, instance: { stop() {} }, status: { ...status, state: 'ok' }, windowCount: 0, windowStart: Date.now(), windowStartAt: Date.now(), sampledAt: {} };
       this.running.set(s.id, r);
-      r.instance = plugin.start({
-        source: s,
-        emit: (e) => this.record(r, e),
-        error: (m) => {
-          r.status.errors++;
-          r.status.lastError = m;
-          r.status.state = 'degraded';
-        },
-      });
+      try {
+        r.instance = plugin.start({
+          source: s,
+          settings: resolveSettings(s.settings, this.env),
+          env: this.env,
+          emit: (e) => this.record(r, e),
+          error: (m) => {
+            r.status.errors++;
+            r.status.lastError = m;
+            r.status.state = 'degraded';
+          },
+          recovered: () => {
+            if (r.status.state === 'degraded') r.status.state = 'ok';
+            r.status.lastError = undefined;
+          },
+        });
+      } catch (err) {
+        r.status.state = 'down';
+        r.status.lastError = err instanceof Error ? err.message : String(err);
+      }
     }
   }
 
@@ -107,8 +159,10 @@ export class ConnectorHost {
         r.windowCount = 0;
         r.windowStart = now;
         if (r.status.state !== 'down') {
-          const silent = r.status.lastSeen === null || now - r.status.lastSeen > 10_000;
-          r.status.state = silent ? 'degraded' : r.status.errors && r.status.state === 'degraded' ? 'degraded' : 'ok';
+          // Quiet is fine for one-off loads; polled sources get three intervals' grace.
+          const grace = Math.max(10_000, Number(r.source.settings.pollSeconds ?? 0) * 3000);
+          const silent = r.source.settings.mode !== 'once' && (r.status.lastSeen === null ? now - r.windowStartAt > grace : now - r.status.lastSeen > grace);
+          r.status.state = silent || r.status.lastError ? 'degraded' : 'ok';
         }
       }
     }

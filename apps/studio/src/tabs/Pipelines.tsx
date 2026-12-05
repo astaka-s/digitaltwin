@@ -1,17 +1,18 @@
 import { Card, Chip } from '../components/common';
 import { useStudio, useWorking } from '../state/studio';
 
-/** Pipelines (phase 1: read-only list of mappings). The visual mapper arrives in phase 2–3. */
+/** Pipelines: every mapping that runs. Quick mapping lives on Sources; the visual builder arrives in phase 3. */
 export function PipelinesTab() {
   const def = useWorking();
   const select = useStudio((s) => s.select);
+  const openMapper = useStudio((s) => s.openMapper);
   const report = useStudio((s) => s.report);
   const unmapped = report?.unmapped.filter(([, n]) => n > 0) ?? [];
   return (
     <div className="h-full overflow-y-auto p-4 scroll-thin">
       <p className="mb-3 max-w-3xl text-[12.5px] leading-relaxed text-ink-300">
-        Mappings turn records from a source into objects: which stream, which object it is about, and which field goes into which property (with unit conversions). Drag-and-drop mapping and joins arrive in the next phases; here
-        you can see every mapping that runs today.
+        Mappings turn records from a source into objects: which stream, which object it is about, and which field goes into which property (with unit conversions). Map a new stream from its source in the Sources tab;
+        the visual builder with joins, calculations and quality checks arrives in the next phase.
       </p>
       {unmapped.length > 0 && (
         <div className="mb-3 rounded-lg border border-warn/30 bg-warn/5 px-3.5 py-2.5 text-[12px] text-ink-200">
@@ -26,7 +27,8 @@ export function PipelinesTab() {
               <th className="px-2 font-medium">Object type</th>
               <th className="px-2 font-medium">Object id from</th>
               <th className="px-2 font-medium">Mode</th>
-              <th className="pr-3.5 font-medium">Fields</th>
+              <th className="font-medium">Fields</th>
+              <th className="pr-3.5" />
             </tr>
           </thead>
           <tbody>
@@ -56,6 +58,13 @@ export function PipelinesTab() {
                       </span>
                     ))}
                   </div>
+                </td>
+                <td className="pr-3.5 text-right">
+                  {m.source !== 'demo-simulator' && (
+                    <button className="text-[11.5px] text-cctv hover:underline" onClick={() => openMapper({ source: m.source, stream: m.stream })}>
+                      Edit
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

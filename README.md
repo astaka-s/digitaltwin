@@ -91,17 +91,24 @@ apps/
     src/demo/              site simulator + its connector (the demo source; nothing else reads it)
     src/scene/             renderer, zones, terrain, surveillance overlays
     src/components/        HUD panels and analytics
+  studio/                  where sources, mappings and the ontology are set up (served at /studio/)
+    src/tabs/              Overview, Sources (+ add-source wizard, quick mapper), Pipelines, Ontology
 packages/
   contracts/               shared shapes: object/link/action types, sources, mappings, packages, envelopes
   runtime/                 object store, mapping engine, connector host, registry (versions), actions + audit
   sdk/                     what apps use: useObject, useObjects, useObjectCard, useDefinition, platform()
   coal-mining/             the Coal Mining package: ontology, demo source + mappings, KPIs, functions
+  connectors/              connector plugins (REST, MQTT over WebSocket, CSV/JSON files) and the catalogue
+  ui/                      shared theme and icons
 ```
 
 - **Definitions are data.** Object types, properties (units, thresholds, who owns the value), mappings, actions and KPIs are plain JSON in `packages/coal-mining`. The registry keeps published versions; in the demo they are stored in the browser (`BrowserRegistryStorage`) and a server adapter can replace that without app changes.
 - **Object cards** (inspector, vehicle tags) are generated from the type definitions by `describeObject`, so a label, unit or threshold changed in the definitions shows everywhere.
 - **Actions** (e.g. acknowledge alert) are validated and audited by the runtime (`platform.audit`).
-- **Dev helpers:** `window.__platform` (runtime), `window.__sim` (demo simulator), `window.__twin` (scene).
+- **Studio** (`npm run dev:studio`, or `/studio/` next to the built Console): edit the ontology, add sources, test them, preview their records and map them to objects. Changes go into one draft; Publish runs checks, shows the diff and makes a new version that open Consoles pick up live; every version can be rolled back. The Console reports source health, samples and actions back to the Studio.
+- **Sources and secrets.** Connector settings forms are generated from each connector's JSON Schema. Passwords, tokens and keys are stored apart from the definitions (in the browser demo: this browser's storage) and referenced by name, so publishing or exporting definitions never includes them. In the browser, REST APIs must allow cross-origin requests; webhook, SQL, OPC UA and Modbus sources can be set up now and run on the server runtime or an on-site agent.
+- **Id conflicts.** A mapping never writes into an object of another type: records whose id already belongs to another type are skipped and reported in the Studio.
+- **Dev helpers:** `window.__platform` (runtime), `window.__sim` (demo simulator), `window.__twin` (scene). In a built site add `?debug` to the Console URL.
 
 - **Grounding.** Terrain and every placed asset come from the same `heightAt()` function. `window.__twin.audit()` (dev only) reports how far any asset sits from the terrain.
 - **Floating origin.** Survey coordinates (UTM 50S) are rebased to a site origin in `core/geo.ts`, and the world root re-centers itself if the camera drifts past 4 km.

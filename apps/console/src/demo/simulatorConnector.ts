@@ -1,5 +1,6 @@
 import type { Envelope } from '@platform/contracts';
 import type { Connector, ConnectorContext } from '@platform/runtime';
+import { simulatorManifest } from '@platform/connectors';
 import { MockTelemetryStream, type AlertCleared, type AlertEvent, type FaultKind, type TruckState } from './simulator';
 import { JETTY } from '../data/siteLayout';
 import { inPit } from '../scene/terrain/heightfield';
@@ -16,19 +17,7 @@ import { inPit } from '../scene/terrain/heightfield';
 export let simulator: MockTelemetryStream | null = null;
 
 export const simulatorConnector: Connector = {
-  manifest: {
-    id: 'simulator',
-    label: 'Site simulator',
-    version: '1.0.0',
-    category: 'demo',
-    description: 'Simulated fleet telematics, plant PLCs, thermal cameras and AI detections for demos and training.',
-    settingsSchema: {
-      type: 'object',
-      properties: { speed: { type: 'number', title: 'Speed multiplier', default: 1, minimum: 0.25, maximum: 8 } },
-    },
-    capabilities: ['stream', 'command'],
-    runsOn: ['browser'],
-  },
+  manifest: simulatorManifest,
   start(ctx) {
     const sim = new MockTelemetryStream();
     simulator = sim;

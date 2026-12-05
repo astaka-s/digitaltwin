@@ -1,4 +1,5 @@
-import { BrowserRegistryStorage, Platform, startBrowserReporter } from '@platform/runtime';
+import { BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserReporter } from '@platform/runtime';
+import { browserConnectors } from '@platform/connectors';
 import { setPlatform } from '@platform/sdk';
 import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
 import { simulatorConnector } from '../demo/simulatorConnector';
@@ -15,7 +16,9 @@ export const WORKSPACE = 'block-a';
 export const twin = new Platform({
   seed: coalMining,
   storage: new BrowserRegistryStorage(WORKSPACE),
-  connectors: [simulatorConnector],
+  connectors: [simulatorConnector, ...browserConnectors],
+  // Secrets and uploaded files stay in this browser; definitions only reference them.
+  env: envFrom(new BrowserSecretStore(WORKSPACE), new BrowserFileStore(WORKSPACE)),
   functions,
   actor: 'operator',
 });

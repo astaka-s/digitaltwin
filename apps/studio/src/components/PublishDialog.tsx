@@ -1,7 +1,8 @@
+import { check } from '../lib/check';
 import { useMemo, useState } from 'react';
 import { Icon } from '@platform/ui';
-import { diff, validate } from '../lib/model';
-import { FUNCTION_IDS, useStudio } from '../state/studio';
+import { diff } from '../lib/model';
+import { useStudio } from '../state/studio';
 import { Button, Chip } from './common';
 
 /** Review the draft against the live version: what changes, what is wrong, then publish with a note. */
@@ -15,7 +16,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('');
 
   const changes = useMemo(() => (draft ? diff(published.definition, draft) : []), [draft, published]);
-  const issues = useMemo(() => (draft ? validate(draft, FUNCTION_IDS) : []), [draft]);
+  const issues = useMemo(() => (draft ? check(draft) : []), [draft]);
   const errors = issues.filter((i) => i.level === 'error');
 
   if (!draft) return null;

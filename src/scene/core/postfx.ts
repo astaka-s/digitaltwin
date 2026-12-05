@@ -49,6 +49,9 @@ export class PostFX {
       uniforms: {
         tColor: { value: this.sceneRT.texture },
         tAO: { value: this.ao.pdRenderTarget.texture },
+        tDepth: { value: depth },
+        uNear: { value: 1 },
+        uFar: { value: 1000 },
         uAO: { value: 0.9 },
         uGrade: { value: 1 },
         toneMappingExposure: { value: 1 },
@@ -57,13 +60,21 @@ export class PostFX {
       vertexShader: `precision highp float; attribute vec3 position; attribute vec2 uv; varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: `
         precision highp float;
-        uniform sampler2D tColor; uniform sampler2D tAO; uniform float uAO; uniform float uGrade;
+        uniform sampler2D tColor; uniform sampler2D tAO; uniform sampler2D tDepth; uniform float uAO; uniform float uGrade;
+        uniform float uNear; uniform float uFar;
         varying vec2 vUv;
         #include <tonemapping_pars_fragment>
         #include <colorspace_pars_fragment>
         void main(){
           vec4 c = texture2D(tColor, vUv);
-          if (uAO > 0.0) c.rgb *= mix(1.0, texture2D(tAO, vUv).r, uAO);
+          if (uAO > 0.0) {
+            // Contact shading only near the viewer: on kilometres of grazing ground, depth is too coarse
+            // per pixel and the AO turns into scanline-like streaks.
+            float d = texture2D(tDepth, vUv).r;
+            float dist = (uNear * uFar) / (uFar - d * (uFar - uNear));
+            float w = uAO * (1.0 - smoothstep(500.0, 1800.0, dist));
+            c.rgb *= mix(1.0, texture2D(tAO, vUv).r, w);
+          }
           c.rgb = ACESFilmicToneMapping(c.rgb);
           if (uGrade > 0.5) {
             float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -103,6 +114,8 @@ export class PostFX {
     r.render(this.scene, this.camera);
     if (this.aoOn) this.ao.render(r, this.sceneRT, this.sceneRT, 0, false);
     this.mat.uniforms.toneMappingExposure.value = r.toneMappingExposure;
+    this.mat.uniforms.uNear.value = this.camera.near;
+    this.mat.uniforms.uFar.value = this.camera.far;
     r.setRenderTarget(null);
     this.quad.render(r);
   }

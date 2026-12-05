@@ -320,6 +320,7 @@ export class SceneManager {
     this.unsubs.push(
       useTwinStore.subscribe((s) => {
         if (s.viewModes !== prev.viewModes) {
+          this.setEnvironment(s.viewModes.environment);
           this.applyGrade(s.viewModes.xray ? 'xray' : s.viewModes.thermal ? 'thermal' : 'none');
           this.cctv.setFovVisible(s.viewModes.fov);
         }
@@ -362,7 +363,7 @@ export class SceneManager {
     (this.scene.background as THREE.Color).set(bg);
     (this.scene.fog as THREE.FogExp2).color.set(bg);
     this.terrain.setOverride(mode === 'xray' ? this.xrayTerrainMat : thermal ? this.thermalMats.terrain : null);
-    this.port.sea.visible = mode !== 'xray';
+    this.port.setSea(useTwinStore.getState().viewModes.environment, mode === 'xray');
     if (mode === 'none') return this.highlights?.resync();
     const swap = (m: THREE.Mesh, mat: THREE.Material) => {
       this.originalMats.set(m, m.material);
@@ -570,6 +571,10 @@ export class SceneManager {
     for (const z of this.zones) z.update(simDt, ctx);
     this.terrain.uniforms.uTime.value = this.wall;
     // Focus view fades in/out over ~0.4 s; inactive under the X-ray / thermal grades.
+    // Environment on/off cross-fades the ground's imagery (the clip and trees switch at once).
+    const envU = this.terrain.uniforms.uEnv;
+    envU.value += ((st.viewModes.environment ? 1 : 0) - envU.value) * Math.min(1, dt * 6);
+    if (Math.abs((st.viewModes.environment ? 1 : 0) - envU.value) < 0.002) envU.value = st.viewModes.environment ? 1 : 0;
     const focusTarget = st.viewModes.focus && this.grade === 'none' ? 1 : 0;
     focusUniform.value += (focusTarget - focusUniform.value) * Math.min(1, dt * 8);
     if (Math.abs(focusTarget - focusUniform.value) < 0.002) focusUniform.value = focusTarget;
@@ -645,6 +650,12 @@ export class SceneManager {
     this.controls.update();
     const cg = heightAt(this.camera.position.x, this.camera.position.z);
     if (this.camera.position.y < cg + 4) this.camera.position.y = cg + 4;
+  }
+
+  /** Environment off: site model only (no imagery, trees or land beyond the site). */
+  private setEnvironment(on: boolean) {
+    this.terrain.setEnvironment(on);
+    this.vegetation.visible = on;
   }
 
   /** Refine the streamed ground around the camera; the twin reports ready once the first view has loaded. */

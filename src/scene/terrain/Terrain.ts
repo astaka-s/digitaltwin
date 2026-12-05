@@ -291,11 +291,14 @@ export class TerrainStreamer {
   private frame = 0;
   private hq = true;
   private override: THREE.Material | null = null;
+  private env = true;
   private blank: THREE.Texture;
   stats = { tiles: 0, vertices: 0, triangles: 0, loaded: 0 };
 
   constructor() {
     this.group.name = 'terrain';
+    const b = SITE_BOUNDS;
+    this.uniforms.uSiteRect.value.set(b.minX, b.maxX, b.minZ, b.maxZ);
     const c = new THREE.DataTexture(new Uint8Array([120, 112, 92, 255]), 1, 1);
     c.colorSpace = THREE.SRGBColorSpace;
     c.needsUpdate = true;
@@ -310,6 +313,11 @@ export class TerrainStreamer {
   /** Everything the main view asks for is on screen (CCTV-only detail may still be loading). */
   get settled() {
     return this.mainPending === 0;
+  }
+
+  /** Off: only tiles over the site area are shown or refined (the shader clips them to its boundary). */
+  setEnvironment(on: boolean) {
+    this.env = on;
   }
 
   setDetail(hq: boolean) {
@@ -338,7 +346,7 @@ export class TerrainStreamer {
     const next = new Set<Tile>();
     /** 0: needed for the main view, 1: only for a secondary viewpoint (CCTV), -1: no split. */
     const want = (t: Tile) => {
-      if (t.z >= MAX_ZOOM) return -1;
+      if (t.z >= MAX_ZOOM || (!this.env && !t.inSite)) return -1;
       if (t.z < t.minZoom(distTo(views[0], t.box))) return 0;
       const slack = t.split ? 1.15 : 1;
       for (let i = 0; i < views.length; i++) {
@@ -373,7 +381,7 @@ export class TerrainStreamer {
         for (const c of kids) request(c, cls);
       }
       t.split = false;
-      next.add(t);
+      if (this.env || t.inSite) next.add(t);
     };
     for (const r of this.roots) {
       if (r.ready) visit(r);

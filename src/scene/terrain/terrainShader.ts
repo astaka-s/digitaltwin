@@ -65,10 +65,20 @@ export interface TerrainUniforms {
   uCloud: { value: number };
   uNoise: { value: THREE.Texture };
   uImgGain: { value: number };
+  /** 1 = satellite environment, 0 = site model (neutral ground, clipped to uSiteRect). */
+  uEnv: { value: number };
+  uSiteRect: { value: THREE.Vector4 };
 }
 
 export function createTerrainUniforms(): TerrainUniforms {
-  return { uTime: { value: 0 }, uCloud: { value: 1 }, uNoise: { value: terrainNoiseTexture() }, uImgGain: { value: 1.0 } };
+  return {
+    uTime: { value: 0 },
+    uCloud: { value: 1 },
+    uNoise: { value: terrainNoiseTexture() },
+    uImgGain: { value: 1.0 },
+    uEnv: { value: 1 },
+    uSiteRect: { value: new THREE.Vector4() },
+  };
 }
 
 /**
@@ -104,7 +114,7 @@ export function patchTerrainMaterial(
         '#include <common>',
         `#include <common>
         uniform float uTime; uniform float uCloud;
-        uniform sampler2D uImagery; uniform vec4 uImgXf; uniform float uImgGain;
+        uniform sampler2D uImagery; uniform vec4 uImgXf; uniform float uImgGain; uniform float uEnv; uniform vec4 uSiteRect;
         varying vec3 vSite; varying vec3 vSiteN; varying vec4 vMask; varying float vRoadD; varying vec2 vImgUv;
         ${NOISE}
         float gWet = 0.0;
@@ -126,6 +136,8 @@ export function patchTerrainMaterial(
         `#include <color_fragment>
         {
           vec3 P = vSite;
+          // Site model: the ground ends at the site boundary.
+          if (uEnv < 0.5 && (P.x < uSiteRect.x || P.x > uSiteRect.y || P.z < uSiteRect.z || P.z > uSiteRect.w)) discard;
           float road = vMask.r, pit = vMask.g, pad = vMask.b, nat = vMask.a;
           float macro = tFbm(P.xz * 0.011);
           float meso = tFbm(P.xz * 0.07 + 13.0);
@@ -172,6 +184,7 @@ export function patchTerrainMaterial(
           if (nat > 0.01) {
             // Natural ground: satellite imagery, with a little close-range grain.
             vec3 img = texture2D(uImagery, vImgUv * uImgXf.xy + uImgXf.zw).rgb * uImgGain;
+            img = mix(vec3(0.3, 0.285, 0.26), img, uEnv); // neutral clay ground without the imagery
           #ifdef TERRAIN_HQ
             img *= 0.94 + 0.12 * grain;
           #endif
@@ -180,7 +193,7 @@ export function patchTerrainMaterial(
 
           // Moving cloud shadows (wind from the south-west).
           vec2 cp = P.xz * 0.0022 + vec2(uTime * 0.0035, uTime * 0.0018);
-          float cloud = smoothstep(0.52, 0.72, tFbm(cp)) * uCloud;
+          float cloud = smoothstep(0.52, 0.72, tFbm(cp)) * uCloud * uEnv;
           col *= 1.0 - 0.32 * cloud;
           diffuseColor.rgb = col;
 
@@ -208,7 +221,7 @@ export function patchTerrainMaterial(
         #endif`,
       );
   };
-  mat.customProgramCacheKey = () => `terrain-v6-${mat.defines?.TERRAIN_HQ !== undefined ? 'hq' : 'lq'}`;
+  mat.customProgramCacheKey = () => `terrain-v7-${mat.defines?.TERRAIN_HQ !== undefined ? 'hq' : 'lq'}`;
 }
 
 /** Full detail (bump, grain, rock fragments) on High/Ultra; lean variant on Balanced. */

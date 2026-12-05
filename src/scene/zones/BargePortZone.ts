@@ -8,6 +8,7 @@ import { createWaterMaterial } from '../core/water';
 import { buildContainerHut, buildLightTower } from '../core/props';
 import { heightAt, SEA_Y } from '../terrain/heightfield';
 import { SITE_POINTS } from '../../data/sitePoints';
+import { SITE_BOUNDS } from '../terrain/siteData';
 import { JETTY, LAYOUT, PORT_PAD, ZONE_LABELS } from '../../data/siteLayout';
 import type { BargeState, MockTelemetryStream } from '../../data/mockTelemetryStream';
 
@@ -64,9 +65,15 @@ export class BargePortZone implements Zone {
   readonly root = new THREE.Group();
   readonly stockpiles: Stockpile[] = [];
   private conveyors: Conveyor[] = [];
-  /** Hidden under the X-ray grade: it lies beneath the whole (then see-through) ground. */
-  readonly sea: THREE.Mesh;
+  private sea: THREE.Mesh;
+  private seaSite: THREE.Mesh;
   private seaMat: THREE.ShaderMaterial;
+
+  /** Full sea with the environment, site waters only without it; none under X-ray (the ground is see-through). */
+  setSea(environment: boolean, xray: boolean) {
+    this.sea.visible = environment && !xray;
+    this.seaSite.visible = !environment && !xray;
+  }
   /** Jetty frame: local +x along the trestle, origin at the shiploader. */
   private jetty = new THREE.Group();
   private barges: BargeView[] = [];
@@ -104,6 +111,15 @@ export class BargePortZone implements Zone {
     this.sea.userData.noPick = true;
     this.sea.receiveShadow = false;
     this.root.add(this.sea);
+    // Site-model sea (environment off): the site's southern waters only, ending at the site boundary.
+    const b = SITE_BOUNDS;
+    const seaZ0 = 11000;
+    this.seaSite = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX, b.maxZ - seaZ0).rotateX(-Math.PI / 2), this.seaMat);
+    this.seaSite.position.set((b.minX + b.maxX) / 2, SEA_Y, (seaZ0 + b.maxZ) / 2);
+    this.seaSite.userData.noXray = true;
+    this.seaSite.userData.noPick = true;
+    this.seaSite.visible = false;
+    this.root.add(this.seaSite);
 
     // ── Stockpiles: North Stockpile on the hauling road, port stockyard ──
     for (const id of ['SP-NTH', 'SP-PA', 'SP-PB']) {

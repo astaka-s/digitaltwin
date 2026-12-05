@@ -47,6 +47,7 @@ const MODES: { key: keyof ViewModes | 'standard'; label: string; icon: string; h
   { key: 'xray', label: 'X-Ray / Wireframe', icon: 'xray', hint: 'See through structures', kbd: 'X' },
   { key: 'exploded', label: 'Exploded Plant', icon: 'explode', hint: 'Separate CPP assemblies', kbd: 'E' },
   { key: 'thermal', label: 'Thermal Stockpiles', icon: 'thermal', hint: 'Spontaneous-combustion risk', kbd: 'T' },
+  { key: 'environment', label: 'Environment', icon: 'globe', hint: 'Satellite ground, trees, land beyond the site', kbd: 'V' },
   { key: 'focus', label: 'Focus on Assets', icon: 'target', hint: 'Mute surroundings, emphasise machines', kbd: 'M' },
   { key: 'fov', label: 'CCTV FOV Cones', icon: 'cctv', hint: 'Camera coverage frustums', kbd: 'F' },
 ];

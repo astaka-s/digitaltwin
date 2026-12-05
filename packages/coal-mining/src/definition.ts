@@ -6,7 +6,7 @@ import type { FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, Prope
  * this in the Studio; the Console only ever sees the published result.
  */
 
-export const PACKAGE_VERSION = '0.1.1';
+export const PACKAGE_VERSION = '0.1.2';
 export const DEMO_SOURCE = 'demo-simulator';
 
 // ───────────────────────── property helpers ─────────────────────────
@@ -389,7 +389,7 @@ const objectTypes: ObjectTypeDef[] = [
     kindProperty: 'model',
     zoneProperty: 'zone',
     statusProperty: 'thermalState',
-    healthProperty: 'thermalHealth',
+    healthProperty: 'health',
     render3d: { kind: 'builtin', ref: 'stockpile-cone' },
     properties: [
       common.name,
@@ -415,7 +415,7 @@ const objectTypes: ObjectTypeDef[] = [
           { value: 'self-heating', label: 'SELF-HEATING', level: 'alarm' },
         ],
       }),
-      num('thermalHealth', 'Health', '%', { derive: 'stockpile.health', systemOfRecord: 'derived' }),
+      num('health', 'Health', '%', { derive: 'stockpile.health', systemOfRecord: 'derived' }),
     ],
   },
   {

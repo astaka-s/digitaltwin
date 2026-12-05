@@ -12,6 +12,7 @@
     "@platform/contracts": "*",
     "@platform/runtime": "*",
     "@platform/sdk": "*",
-    "@platform/coal-mining": "*"
+    "@platform/coal-mining": "*",
+    "@platform/ui": "*"
   }
 }

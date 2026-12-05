@@ -1,0 +1,37 @@
+/* Shared design tokens and base styles for every app (import after tailwindcss). */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+  --color-ink-950: #05080c;
+  --color-ink-900: #0a0f15;
+  --color-ink-850: #0e141c;
+  --color-ink-800: #131b25;
+  --color-ink-700: #1c2733;
+  --color-ink-600: #283645;
+  --color-ink-500: #3a4b5c;
+  --color-ink-400: #5f7183;
+  --color-ink-300: #8a9aab;
+  --color-ink-200: #b7c3cf;
+  --color-ink-100: #e2e8ee;
+  --color-amber: #f5b301;
+  --color-amber-dim: #8a6604;
+  --color-ok: #2fd4a3;
+  --color-warn: #f5b301;
+  --color-alarm: #ff453a;
+  --color-cctv: #33d1ff;
+}
+
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-smoothing: antialiased; }
+
+.panel {
+  background: linear-gradient(180deg, rgb(14 20 28 / 0.88), rgb(10 15 21 / 0.86));
+  border: 1px solid rgb(58 75 92 / 0.45);
+  box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.03);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.tabular { font-variant-numeric: tabular-nums; }
+.scroll-thin::-webkit-scrollbar { width: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #283645; border-radius: 3px; }
+

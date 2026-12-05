@@ -17,7 +17,7 @@ export default function App() {
     const id = requestAnimationFrame(() => {
       mgr = new SceneManager(host.current!);
       twinApi.set(mgr);
-      if (import.meta.env.DEV) Object.assign(window, { __twin: mgr, __platform: twin, __sim: simulator });
+      if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { __twin: mgr, __platform: twin, __sim: simulator });
     });
     return () => {
       cancelAnimationFrame(id);

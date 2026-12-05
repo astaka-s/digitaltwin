@@ -1,0 +1,118 @@
+import { useMemo, useState } from 'react';
+import { Icon } from '@platform/ui';
+import { diff, validate } from '../lib/model';
+import { FUNCTION_IDS, useStudio } from '../state/studio';
+import { Button, Chip } from './common';
+
+/** Review the draft against the live version: what changes, what is wrong, then publish with a note. */
+export function PublishDialog({ onClose }: { onClose: () => void }) {
+  const draft = useStudio((s) => s.draft);
+  const published = useStudio((s) => s.published);
+  const publish = useStudio((s) => s.publish);
+  const discard = useStudio((s) => s.discard);
+  const notify = useStudio((s) => s.notify);
+  const select = useStudio((s) => s.select);
+  const [note, setNote] = useState('');
+
+  const changes = useMemo(() => (draft ? diff(published.definition, draft) : []), [draft, published]);
+  const issues = useMemo(() => (draft ? validate(draft, FUNCTION_IDS) : []), [draft]);
+  const errors = issues.filter((i) => i.level === 'error');
+
+  if (!draft) return null;
+  const go = () => {
+    const v = publish(note.trim());
+    notify(`Version ${v.version} is live. Open Consoles update within a second.`);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink-950/70 pt-[8vh] backdrop-blur-sm" onClick={onClose}>
+      <div role="dialog" aria-label="Publish changes" className="panel flex max-h-[80vh] w-[680px] flex-col rounded-xl" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-center gap-2 border-b border-ink-700 px-4 py-3">
+          <h2 className="text-[14px] font-semibold">Publish changes</h2>
+          <span className="text-[12px] text-ink-400">
+            version {published.version} → {published.version + 1}
+          </span>
+          <button onClick={onClose} className="ml-auto text-ink-400 hover:text-ink-100" aria-label="Close">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3 scroll-thin">
+          <section>
+            <h3 className="mb-1.5 text-[11px] uppercase tracking-[0.12em] text-ink-400">Checks</h3>
+            {issues.length === 0 ? (
+              <div className="flex items-center gap-2 text-[12.5px] text-ok">
+                <Icon name="check" className="h-4 w-4" /> No problems found.
+              </div>
+            ) : (
+              <ul className="space-y-1">
+                {issues.map((i, n) => (
+                  <li key={n} className="flex items-start gap-2 rounded-md bg-ink-900/70 px-2.5 py-1.5 text-[12px]">
+                    <Icon name="warning" className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${i.level === 'error' ? 'text-alarm' : 'text-warn'}`} />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-ink-300">{i.where}: </span>
+                      {i.message}
+                    </div>
+                    {i.target && (
+                      <button
+                        className="shrink-0 text-[11px] text-cctv hover:underline"
+                        onClick={() => {
+                          select(i.target!.prop ? { kind: 'property', type: i.target!.type, id: i.target!.prop } : { kind: 'type', id: i.target!.type }, 'ontology');
+                          onClose();
+                        }}
+                      >
+                        Fix
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section>
+            <h3 className="mb-1.5 text-[11px] uppercase tracking-[0.12em] text-ink-400">Changes ({changes.length})</h3>
+            {changes.length === 0 ? (
+              <p className="text-[12px] text-ink-400">The draft is the same as the live version.</p>
+            ) : (
+              <ul className="divide-y divide-ink-800 rounded-md border border-ink-700">
+                {changes.map((c, n) => (
+                  <li key={n} className="flex items-start gap-2 px-2.5 py-1.5 text-[12px]">
+                    <Chip tone={c.kind === 'added' ? 'ok' : c.kind === 'removed' ? 'alarm' : 'info'}>{c.kind}</Chip>
+                    <div className="min-w-0">
+                      <div>
+                        <span className="text-ink-400">{c.area} · </span>
+                        {c.label}
+                      </div>
+                      {c.detail && <div className="mt-0.5 break-words font-mono text-[11px] text-ink-400">{c.detail}</div>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <label className="block">
+            <span className="mb-1 block text-[11px] uppercase tracking-[0.12em] text-ink-400">Note</span>
+            <input className="field" placeholder="What changed and why, e.g. Renamed payload for the client's reports" value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+        </div>
+        <footer className="flex items-center gap-2 border-t border-ink-700 px-4 py-3">
+          <Button
+            kind="danger"
+            icon="trash"
+            onClick={() => {
+              discard();
+              notify('Draft discarded');
+              onClose();
+            }}
+          >
+            Discard draft
+          </Button>
+          <span className="ml-auto text-[11.5px] text-ink-400">{errors.length ? `Fix ${errors.length} problem${errors.length > 1 ? 's' : ''} to publish` : 'Every open Console picks this up live'}</span>
+          <Button kind="primary" icon="check" disabled={errors.length > 0 || changes.length === 0} onClick={go}>
+            Publish
+          </Button>
+        </footer>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "@platform/ui/theme.css";
+@source "../../../packages/ui/src";
+
+input, select, textarea { color-scheme: dark; }
+.field {
+  @apply w-full rounded-md border border-ink-700 bg-ink-900 px-2 py-1 text-[12px] text-ink-100 outline-none transition focus:border-cctv/60;
+}
+.field-sm { @apply px-1.5 py-0.5 text-[11.5px]; }
+.chip { @apply inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px]; }
+@keyframes flow-dash { to { stroke-dashoffset: -16; } }
+.flow-live { stroke-dasharray: 4 4; animation: flow-dash 1.2s linear infinite; }

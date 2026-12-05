@@ -1,4 +1,4 @@
-import { BrowserRegistryStorage, Platform } from '@platform/runtime';
+import { BrowserRegistryStorage, Platform, startBrowserReporter } from '@platform/runtime';
 import { setPlatform } from '@platform/sdk';
 import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
 import { simulatorConnector } from '../demo/simulatorConnector';
@@ -20,6 +20,8 @@ export const twin = new Platform({
   actor: 'operator',
 });
 setPlatform(twin);
+// Health, samples and recent actions for the Studio (Sources, Ontology, Overview tabs).
+startBrowserReporter(twin, WORKSPACE);
 
 /** Object types the 3D scene draws as moving vehicles. */
 export const VEHICLE_TYPES = ['haul-truck', 'coal-tipper'];

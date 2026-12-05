@@ -1,0 +1,230 @@
+import type { MappingDef, ObjectTypeDef, PackageDef, PropertyDef } from '@platform/contracts';
+
+/**
+ * Questions the Studio asks about a definition: what feeds a type or a
+ * property, what uses it, what changed since the published version, and what
+ * is wrong with it. Pure functions of the definitions, shared by every tab.
+ */
+
+// ───────────────────────── lineage ─────────────────────────
+
+export interface Feed {
+  mapping: MappingDef;
+  /** Field path in the source record, or a constant. */
+  from: string;
+  transform?: string;
+}
+
+/** Mappings that write a property (or any property of the type when `prop` is omitted). */
+export function feedsOf(def: PackageDef, type: string, prop?: string): Feed[] {
+  const out: Feed[] = [];
+  for (const m of def.mappings) {
+    if (m.objectType !== type) continue;
+    for (const f of m.fields) {
+      if (prop && f.property !== prop) continue;
+      if (!prop && out.some((o) => o.mapping === m)) continue;
+      const transform = f.transform
+        ?.map((t) => (t.kind === 'scale' ? `× ${t.factor}${t.offset ? ` + ${t.offset}` : ''}` : t.kind === 'round' ? `round ${t.decimals}` : 'lookup'))
+        .join(', ');
+      out.push({ mapping: m, from: f.path ?? `= ${JSON.stringify(f.const)}`, transform: f.write === 'if-empty' ? [transform, 'only if empty'].filter(Boolean).join(', ') : transform });
+    }
+  }
+  return out;
+}
+
+export interface Use {
+  where: string;
+  detail: string;
+}
+
+const VEHICLE_TAGS = ['haul-truck', 'coal-tipper', 'excavator', 'wheel-loader'];
+
+/** Where the Console (and other consumers) use a type or a property. */
+export function usesOf(def: PackageDef, t: ObjectTypeDef, prop?: string): Use[] {
+  const out: Use[] = [];
+  const p = prop ? t.properties.find((x) => x.id === prop) : undefined;
+  const onCard = prop ? p?.cardOrder !== undefined : t.properties.some((x) => x.cardOrder !== undefined);
+  if (onCard) out.push({ where: 'Object card', detail: 'Console inspector when the object is selected' });
+  if (VEHICLE_TAGS.includes(t.id) && (!prop || p?.cardOrder !== undefined || ['speedKmh', 'phase', 'status'].includes(prop))) {
+    out.push({ where: 'Vehicle tags', detail: 'Floating tags above machines in 3D' });
+  }
+  if (t.render3d && t.render3d.kind !== 'none' && (!prop || ['position', 'direction', 'bedTilt', 'status', 'boom', 'tonnes', 'draft', 'trim', 'hotspots', 'throughput', 'amps'].includes(prop))) {
+    out.push({ where: '3D scene', detail: t.render3d.kind === 'builtin' ? `Drawn as "${t.render3d.ref}"` : t.render3d.kind === 'marker' ? 'Drawn as a marker' : 'Uploaded model' });
+  }
+  if (prop && (t.statusProperty === prop || t.healthProperty === prop)) out.push({ where: 'Card header', detail: t.statusProperty === prop ? 'Status line' : 'Health bar' });
+  for (const k of def.kpis) {
+    if ((t.id === 'site' && (!prop || k.property === prop)) || (prop && k.plan === prop && t.id === 'site')) out.push({ where: 'KPI', detail: `${k.label} (top bar)` });
+  }
+  for (const a of def.actionTypes) if (a.objectType === t.id && (!prop || a.effects.some((e) => prop in e.set))) out.push({ where: 'Action', detail: a.label });
+  for (const l of def.linkTypes) if ((l.from === t.id || l.to === t.id) && (!prop || (l.resolve.by === 'property' && l.resolve.property === prop))) out.push({ where: 'Link', detail: `${l.label}: ${l.from} → ${l.to}` });
+  if (t.id === 'alert') out.push({ where: 'Alert feed', detail: 'Live alerts panel, pins and history' });
+  return dedupe(out);
+}
+
+const dedupe = (u: Use[]) => u.filter((x, i) => u.findIndex((y) => y.where === x.where && y.detail === x.detail) === i);
+
+/** Object types a stream feeds. */
+export const typesOfStream = (def: PackageDef, source: string, stream: string) =>
+  [...new Set(def.mappings.filter((m) => m.source === source && m.stream === stream).map((m) => m.objectType))];
+
+/** Properties not written by any mapping and not derived: shown as "not fed". */
+export function unfed(def: PackageDef, t: ObjectTypeDef): PropertyDef[] {
+  const fed = new Set(def.mappings.filter((m) => m.objectType === t.id).flatMap((m) => m.fields.map((f) => f.property)));
+  return t.properties.filter((p) => !p.derive && !fed.has(p.id));
+}
+
+// ───────────────────────── diff ─────────────────────────
+
+export interface Change {
+  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link';
+  kind: 'added' | 'removed' | 'changed';
+  label: string;
+  detail?: string;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function fieldChanges(a: object, b: object, skip: string[] = []) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  const out: string[] = [];
+  for (const k of keys) {
+    if (skip.includes(k)) continue;
+    const va = (a as Record<string, unknown>)[k];
+    const vb = (b as Record<string, unknown>)[k];
+    if (!same(va, vb)) out.push(`${k}: ${short(va)} → ${short(vb)}`);
+  }
+  return out;
+}
+
+const short = (v: unknown) => {
+  if (v === undefined) return '—';
+  const s = typeof v === 'string' ? `"${v}"` : JSON.stringify(v);
+  return s.length > 40 ? `${s.slice(0, 38)}…` : s;
+};
+
+function byId<T extends { id: string }>(xs: T[]) {
+  return new Map(xs.map((x) => [x.id, x]));
+}
+
+export function diff(pub: PackageDef, draft: PackageDef): Change[] {
+  const out: Change[] = [];
+  const pt = byId(pub.objectTypes);
+  const dt = byId(draft.objectTypes);
+  for (const [id, t] of dt) {
+    const o = pt.get(id);
+    if (!o) {
+      out.push({ area: 'Object type', kind: 'added', label: t.label });
+      continue;
+    }
+    const top = fieldChanges(o, t, ['properties']);
+    if (top.length) out.push({ area: 'Object type', kind: 'changed', label: t.label, detail: top.join('; ') });
+    const op = byId(o.properties);
+    const np = byId(t.properties);
+    for (const [pid, p] of np) {
+      const before = op.get(pid);
+      if (!before) out.push({ area: 'Property', kind: 'added', label: `${t.label} · ${p.label}` });
+      else if (!same(before, p)) out.push({ area: 'Property', kind: 'changed', label: `${t.label} · ${p.label}`, detail: fieldChanges(before, p).join('; ') });
+    }
+    for (const [pid, p] of op) if (!np.has(pid)) out.push({ area: 'Property', kind: 'removed', label: `${t.label} · ${p.label}` });
+  }
+  for (const [id, t] of pt) if (!dt.has(id)) out.push({ area: 'Object type', kind: 'removed', label: t.label });
+  const coll = <T extends { id: string; label?: string }>(area: Change['area'], a: T[], b: T[]) => {
+    const ma = byId(a);
+    const mb = byId(b);
+    for (const [id, x] of mb) {
+      const y = ma.get(id);
+      if (!y) out.push({ area, kind: 'added', label: x.label ?? id });
+      else if (!same(x, y)) out.push({ area, kind: 'changed', label: x.label ?? id, detail: fieldChanges(y, x).join('; ') });
+    }
+    for (const [id, y] of ma) if (!mb.has(id)) out.push({ area, kind: 'removed', label: y.label ?? id });
+  };
+  coll('Mapping', pub.mappings, draft.mappings);
+  coll('KPI', pub.kpis, draft.kpis);
+  coll('Source', pub.sources, draft.sources);
+  coll('Action', pub.actionTypes, draft.actionTypes);
+  coll('Link', pub.linkTypes, draft.linkTypes);
+  return out;
+}
+
+// ───────────────────────── validation ─────────────────────────
+
+export interface Issue {
+  level: 'error' | 'warning';
+  where: string;
+  message: string;
+  /** Where to go to fix it. */
+  target?: { type: string; prop?: string };
+}
+
+export function validate(def: PackageDef, functionIds: string[]): Issue[] {
+  const out: Issue[] = [];
+  const types = byId(def.objectTypes);
+  const fns = new Set(functionIds);
+  for (const t of def.objectTypes) {
+    const ids = new Set<string>();
+    const props = byId(t.properties);
+    for (const p of t.properties) {
+      const where = `${t.label} · ${p.label || p.id}`;
+      const target = { type: t.id, prop: p.id };
+      if (ids.has(p.id)) out.push({ level: 'error', where, message: `Two properties share the id "${p.id}". Give one of them a different id.`, target });
+      ids.add(p.id);
+      if (!p.label.trim()) out.push({ level: 'error', where, message: 'Needs a label: it is what people see on cards.', target });
+      if (p.thresholds) {
+        const { warn, alarm, direction } = p.thresholds;
+        const bad = direction === 'below' ? warn < alarm : warn > alarm;
+        if (bad)
+          out.push({
+            level: 'error',
+            where,
+            message:
+              direction === 'below'
+                ? `When low values are bad, the warning level (${warn}) must be above the alarm level (${alarm}).`
+                : `When high values are bad, the warning level (${warn}) must be below the alarm level (${alarm}).`,
+            target,
+          });
+      }
+      if (p.bar && typeof p.bar.max === 'string' && !props.has(p.bar.max)) out.push({ level: 'error', where, message: `The bar's maximum refers to "${p.bar.max}", which this type does not have.`, target });
+      if (p.derive && !fns.has(p.derive)) out.push({ level: 'error', where, message: `Calculated by "${p.derive}", which no installed package provides.`, target });
+      if (p.levelFn && !fns.has(p.levelFn)) out.push({ level: 'error', where, message: `Status comes from "${p.levelFn}", which no installed package provides.`, target });
+      if (p.type === 'enum' && !p.enum?.length) out.push({ level: 'error', where, message: 'A list of values needs at least one value.', target });
+    }
+    for (const [k, label] of [
+      ['statusProperty', 'status line'],
+      ['healthProperty', 'health bar'],
+      ['kindProperty', 'kind line'],
+      ['zoneProperty', 'area'],
+    ] as const) {
+      const ref = t[k];
+      if (ref && !props.has(ref)) out.push({ level: 'error', where: t.label, message: `The card's ${label} uses "${ref}", which this type does not have.`, target: { type: t.id } });
+    }
+    for (const m of t.titleTemplate.matchAll(/\{(\w+)\}/g)) {
+      if (m[1] !== 'id' && !props.has(m[1])) out.push({ level: 'warning', where: t.label, message: `The title uses {${m[1]}}, which this type does not have; it will show empty.`, target: { type: t.id } });
+    }
+    for (const i of t.interfaces ?? []) {
+      const iface = def.interfaces.find((x) => x.id === i);
+      if (!iface) out.push({ level: 'warning', where: t.label, message: `Implements "${i}", which is not defined.`, target: { type: t.id } });
+      else for (const req of iface.properties) if (!props.has(req)) out.push({ level: 'warning', where: t.label, message: `As ${iface.label}, it should have "${req}".`, target: { type: t.id } });
+    }
+  }
+  for (const m of def.mappings) {
+    const where = `Mapping ${m.stream} → ${m.objectType}`;
+    const src = def.sources.find((s) => s.id === m.source);
+    if (!src) out.push({ level: 'error', where, message: `Reads from source "${m.source}", which does not exist.` });
+    else if (!src.streams.some((s) => s.id === m.stream)) out.push({ level: 'error', where, message: `Reads stream "${m.stream}", which ${src.label} does not have.` });
+    const t = types.get(m.objectType);
+    if (!t) {
+      out.push({ level: 'error', where, message: `Writes to object type "${m.objectType}", which does not exist.` });
+      continue;
+    }
+    const props = new Set(t.properties.map((p) => p.id));
+    for (const f of m.fields) {
+      if (!props.has(f.property))
+        out.push({ level: 'error', where, message: `Writes "${f.property}", which ${t.label} no longer has. Add the property back or remove it from the mapping.`, target: { type: t.id } });
+    }
+  }
+  const site = def.objectTypes.find((t) => t.id === 'site');
+  for (const k of def.kpis) {
+    if (site && !site.properties.some((p) => p.id === k.property)) out.push({ level: 'error', where: `KPI ${k.label}`, message: `Reads "${k.property}", which Site does not have.`, target: { type: 'site' } });
+  }
+  return out;
+}

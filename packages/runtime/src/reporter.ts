@@ -1,0 +1,92 @@
+import type { AuditEntry, SourceStatus } from '@platform/contracts';
+import type { Platform } from './platform';
+
+/**
+ * What a running runtime tells the Studio: source health with sample records,
+ * object counts, one sample object per type, unmapped streams and recent
+ * actions. On a real site the runtime (server or on-site agent) sends this to
+ * the platform core; in the browser demo it goes over a BroadcastChannel and
+ * localStorage to Studio tabs on the same site.
+ */
+export interface RuntimeReport {
+  at: number;
+  workspace: string;
+  definitionVersion: number;
+  runtime: string;
+  sources: SourceStatus[];
+  counts: Record<string, number>;
+  /** One object per type: id and properties (JSON-safe), for previews. */
+  samples: Record<string, { id: string; props: Record<string, unknown> }>;
+  unmapped: [string, number][];
+  audit: AuditEntry[];
+}
+
+const key = (ws: string) => `platform.runtime.${ws}`;
+
+function jsonSafe<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+export function buildReport(p: Platform, workspace: string, runtime: string): RuntimeReport {
+  const counts: Record<string, number> = {};
+  const samples: RuntimeReport['samples'] = {};
+  for (const t of p.objects.types()) {
+    const list = p.objects.list(t);
+    counts[t] = list.length;
+    // The most recently updated object of the type is the most useful preview.
+    let best = list[0];
+    for (const o of list) if (o.updatedAt > best.updatedAt) best = o;
+    if (best) samples[t] = { id: best.id, props: best.props };
+  }
+  return jsonSafe({
+    at: Date.now(),
+    workspace,
+    definitionVersion: p.registry.current.version,
+    runtime,
+    sources: p.sourceStatus(),
+    counts,
+    samples,
+    unmapped: [...p.mapping.unmapped.entries()],
+    audit: p.audit.slice(-25),
+  });
+}
+
+/** Publish reports every `everyMs` while the runtime runs. Returns a stop function. */
+export function startBrowserReporter(p: Platform, workspace: string, runtime = 'Console (browser)', everyMs = 2000) {
+  const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(key(workspace)) : null;
+  const send = () => {
+    const r = buildReport(p, workspace, runtime);
+    ch?.postMessage(r);
+    try {
+      localStorage.setItem(key(workspace), JSON.stringify(r));
+    } catch {
+      /* storage full: live channel still works */
+    }
+  };
+  send();
+  const id = setInterval(send, everyMs);
+  return () => {
+    clearInterval(id);
+    ch?.close();
+  };
+}
+
+/** Latest stored report (may be old if no runtime is open). */
+export function readRuntimeReport(workspace: string): RuntimeReport | null {
+  try {
+    const raw = localStorage.getItem(key(workspace));
+    return raw ? (JSON.parse(raw) as RuntimeReport) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function onRuntimeReport(workspace: string, cb: (r: RuntimeReport) => void) {
+  const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(key(workspace)) : null;
+  const onMsg = (e: MessageEvent<RuntimeReport>) => cb(e.data);
+  ch?.addEventListener('message', onMsg);
+  return () => {
+    ch?.removeEventListener('message', onMsg);
+    ch?.close();
+  };
+}

@@ -1,41 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTwinStore } from '../../store/useTwinStore';
 import { CCTV, type CctvDef } from '../../data/cctvConfig';
 import { thumbRegistry, wallRegistry } from '../../scene/surveillance/pipDetections';
-import { Icon, SectionTitle } from './ui';
+import { Panel } from './Panel';
 
 /** Bottom-right wall of live CCTV thumbnails; click one to open the large view. */
 export function CameraWall() {
-  const [open, setOpen] = useState(true);
   const selected = useTwinStore((s) => (s.selection?.kind === 'camera' ? s.selection.id : null));
   const alerts = useTwinStore((s) => s.alerts);
   const alarmed = new Set(alerts.filter((a) => !a.acknowledged && a.severity !== 'info' && a.cameraId).map((a) => a.cameraId!));
 
   return (
     // The grid area is transparent: the scene draws the live feeds onto the canvas beneath it.
-    <section className="pointer-events-auto w-[360px] shrink-0 overflow-hidden rounded-xl border border-ink-600/45 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.6)]">
-      <div className="bg-ink-900/95">
-        <SectionTitle
-          right={
-            <button onClick={() => setOpen(!open)} aria-label={open ? 'Collapse camera wall' : 'Expand camera wall'} className="text-ink-400 hover:text-ink-100">
-              <Icon name="chevron" className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-90' : '-rotate-90'}`} />
-            </button>
-          }
-        >
-          <span className="flex items-center gap-2">
-            Live cameras
-            <span className="font-mono normal-case tracking-normal text-ok">● {CCTV.length} online</span>
-          </span>
-        </SectionTitle>
+    <Panel
+      id="cameras"
+      className="cam-wall"
+      right={<span className="whitespace-nowrap font-mono text-[10px] text-ok">● {CCTV.length} online</span>}
+    >
+      <div ref={(el) => void (wallRegistry.grid = el)} className="grid gap-1.5 px-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))' }}>
+        {CCTV.map((c) => (
+          <Tile key={c.id} def={c} selected={selected === c.id} alarm={alarmed.has(c.id)} />
+        ))}
       </div>
-      {open && (
-        <div ref={(el) => void (wallRegistry.grid = el)} className="grid grid-cols-2 gap-1.5 p-2">
-          {CCTV.map((c) => (
-            <Tile key={c.id} def={c} selected={selected === c.id} alarm={alarmed.has(c.id)} />
-          ))}
-        </div>
-      )}
-    </section>
+    </Panel>
   );
 }
 

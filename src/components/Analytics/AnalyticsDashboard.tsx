@@ -24,6 +24,7 @@ import { heightAt } from '../../scene/terrain/heightfield';
 import { Vector3 } from 'three';
 import { BLUE_RAMP, GroupLegend, HourHeatmap, INK, RampLegend, RankedBars, STATUS, SiteHeatmap, StackedTrend, Swatch, useTip, type Bucket } from './charts';
 import { Icon, timeAgo } from '../HUD/ui';
+import { AlertHistoryBody, SyncChip } from './AlertHistoryPanel';
 
 const ZONES: { id: Zone | 'all'; label: string }[] = [
   { id: 'all', label: 'All zones' },
@@ -551,6 +552,12 @@ export function AnalyticsDashboard() {
             }
           >
             <LiveList events={events.filter((e) => (zone === 'all' || e.zone === zone) && groups.has(TYPE_BY_ID[e.type].group))} now={now} />
+          </Card>
+        </div>
+
+        <div id="alert-history">
+          <Card title="Alert history" sub="Every alert raised by the twin, from every session, and how it closed. Stored in the database." right={<SyncChip />}>
+            <AlertHistoryBody />
           </Card>
         </div>
       </div>

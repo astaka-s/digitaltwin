@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTwinStore } from '../../store/useTwinStore';
 import { Icon } from './ui';
+import { LayoutMenu } from './LayoutMenu';
 import { BoardControls, useInlineFit, useKpiBoard, type CardDef, type CardId } from './KpiBoard';
 
 function DropHint() {
@@ -147,7 +148,7 @@ export function TopKpiBar() {
   };
 
   return (
-    <header ref={headerRef} className="panel pointer-events-auto flex flex-col rounded-xl overflow-hidden">
+    <header ref={headerRef} data-hud-top className="panel pointer-events-auto flex flex-col rounded-xl overflow-hidden">
       <div className="flex h-[58px] items-stretch">
         <div className="flex items-center gap-3 px-4 pr-5">
           <div className="grid place-items-center w-8 h-8 rounded-lg bg-amber text-ink-950">
@@ -163,6 +164,7 @@ export function TopKpiBar() {
           </div>
         </div>
         <ViewTabs />
+        <LayoutMenu />
         {inline && (
           <div ref={setZone} className="flex min-w-0 flex-1 items-center overflow-hidden [&>[data-card]]:self-stretch">
             {board.dockedNodes()}

@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useTwinStore } from '../../store/useTwinStore';
 import { twinApi } from '../../scene/twinApi';
-import { Icon, SectionTitle, severityTone, timeAgo, toneBg, toneText } from './ui';
+import { Panel } from './Panel';
+import { Icon, severityTone, timeAgo, toneBg, toneText } from './ui';
 
 const ZONE_NAME = { pit: 'Open Pit', haul: 'Haul Road', plant: 'CPP', port: 'Jetty' } as const;
 
 export function AlertFeed() {
   const alerts = useTwinStore((s) => s.alerts);
-  const open = useTwinStore((s) => s.feedOpen);
-  const setOpen = useTwinStore((s) => s.setFeedOpen);
   const ack = useTwinStore((s) => s.acknowledge);
   const clear = useTwinStore((s) => s.clearAcknowledged);
   const select = useTwinStore((s) => s.select);
@@ -24,30 +23,12 @@ export function AlertFeed() {
     filter === 'critical' ? a.severity === 'critical' : filter === 'open' ? !a.acknowledged : filter === 'closed' ? a.acknowledged : true,
   );
 
-  if (!open) {
-    return (
-      <button
-        onClick={() => setOpen(true)}
-        className="panel pointer-events-auto flex items-center gap-2 self-end rounded-xl px-3 py-2 text-[12px] text-ink-200 hover:text-ink-100"
-      >
-        <Icon name="bell" />
-        AI Surveillance Feed
-        {unacked > 0 && <span className="rounded bg-alarm px-1.5 font-mono text-[10px] text-white">{unacked}</span>}
-      </button>
-    );
-  }
-
   return (
-    <aside className="panel pointer-events-auto flex min-h-0 w-[360px] flex-col rounded-xl slide-in">
-      <SectionTitle
-        right={
-          <button onClick={() => setOpen(false)} aria-label="Collapse feed" className="text-ink-400 hover:text-ink-100">
-            <Icon name="close" className="w-3.5 h-3.5" />
-          </button>
-        }
-      >
-        Live AI surveillance &amp; alerts
-      </SectionTitle>
+    <Panel
+      id="alerts"
+      summary={unacked ? `${unacked} open` : 'All clear'}
+      right={unacked > 0 && <span className="rounded bg-alarm px-1.5 font-mono text-[10px] text-white">{unacked}</span>}
+    >
       <div className="flex items-center gap-1 px-3 pb-2">
         {(['all', 'open', 'critical', 'closed'] as const).map((f) => (
           <button
@@ -61,6 +42,15 @@ export function AlertFeed() {
         <span className="flex-1" />
         <button onClick={clear} className="text-[11px] text-ink-400 hover:text-ink-200">
           Hide closed
+        </button>
+        <button
+          onClick={() => {
+            useTwinStore.getState().setView('analytics');
+            setTimeout(() => document.getElementById('alert-history')?.scrollIntoView({ behavior: 'smooth' }), 150);
+          }}
+          className="ml-2 text-[11px] text-cctv hover:brightness-125"
+        >
+          History
         </button>
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -137,6 +127,6 @@ export function AlertFeed() {
           })}
         </ul>
       </div>
-    </aside>
+    </Panel>
   );
 }

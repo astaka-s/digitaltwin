@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { AlertCleared, AlertEvent, FaultKind } from '../data/mockTelemetryStream';
 import { telemetry } from '../data/mockTelemetryStream';
 import { CCTV } from '../data/cctvConfig';
+import { useWorkspace } from './useWorkspace';
 
 export type PresetId = 'overview' | 'pit' | 'haul' | 'plant' | 'coal' | 'port';
 
@@ -122,7 +123,11 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   setStandard: () => set((s) => ({ viewModes: { ...s.viewModes, xray: false, thermal: false } })),
   select: (selection) => set({ selection }),
   setHovered: (hovered) => (get().hovered === hovered ? undefined : set({ hovered })),
-  setFeedOpen: (feedOpen) => set({ feedOpen }),
+  setFeedOpen: (feedOpen) => {
+    // Opening the feed also brings its panel back if it was minimised or closed.
+    if (feedOpen) useWorkspace.getState().reveal('alerts');
+    set({ feedOpen });
+  },
   acknowledge: (id) =>
     set((s) => ({
       alerts: s.alerts.map((a) => (a.id === id && !a.acknowledged ? { ...a, acknowledged: true, closedBy: 'operator', closedAt: Date.now() } : a)),
@@ -133,6 +138,7 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   setActivePreset: (activePreset) => set({ activePreset }),
   trigger: (k) => {
     telemetry.triggerFault(k);
+    useWorkspace.getState().reveal('alerts');
     set({ feedOpen: true });
   },
 }));

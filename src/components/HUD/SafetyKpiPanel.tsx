@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { GROUPS, GROUP_COLOR, HOUR, TYPE_BY_ID, VIOLATION_TYPES, filterEvents, useAnalytics, type Filters } from '../../data/violationAnalytics';
 import { useTwinStore } from '../../store/useTwinStore';
-import { CollapsiblePanel, Icon } from './ui';
+import { Icon } from './ui';
+import { Panel } from './Panel';
 
 const ALL: Filters = { range: '24h', zone: 'all', groups: new Set(GROUPS.map((g) => g.id)) };
 const GOOD = '#0aac23';
@@ -48,7 +49,7 @@ export function SafetyKpiPanel() {
   const down = k.delta != null && k.delta < -0.03;
 
   return (
-    <CollapsiblePanel title="AI safety · 24 h" defaultOpen summary={`${k.total} detections · ${k.crit} critical`}>
+    <Panel id="safety" summary={`${k.total} detections · ${k.crit} critical`}>
       <div className="flex flex-col gap-2.5 px-3">
         <div className="grid grid-cols-2 gap-1.5">
           <Tile
@@ -112,7 +113,7 @@ export function SafetyKpiPanel() {
           Open AI analytics
         </button>
       </div>
-    </CollapsiblePanel>
+    </Panel>
   );
 }
 

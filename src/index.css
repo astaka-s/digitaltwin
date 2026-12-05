@@ -213,3 +213,10 @@ body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-
   .vtag.is-open .vtag-card,
   .vtag.lv-alarm .vtag-status i { animation: none; }
 }
+
+/* ── Movable panels (components/HUD/Panel.tsx) ── */
+.panel.cam-wall { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.panel.cam-wall > header { background: rgb(14 20 28 / 0.95); }
+body.panel-dragging, body.panel-dragging * { cursor: grabbing !important; user-select: none !important; }
+body.panel-resizing, body.panel-resizing * { cursor: nwse-resize !important; user-select: none !important; }
+body.panel-resizing-x, body.panel-resizing-x * { cursor: col-resize !important; user-select: none !important; }

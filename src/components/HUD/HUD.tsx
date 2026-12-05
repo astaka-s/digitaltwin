@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { DockColumn, FloatingPanels } from './Panel';
+import type { PanelId } from '../../store/useWorkspace';
 import { useTwinStore, type PresetId } from '../../store/useTwinStore';
 import { twinApi } from '../../scene/twinApi';
 import { TopKpiBar } from './TopKpiBar';
@@ -39,6 +41,16 @@ function useShortcuts() {
   }, []);
 }
 
+const PANEL_VIEWS: Record<PanelId, () => ReactNode> = {
+  safety: () => <SafetyKpiPanel />,
+  presets: () => <CameraPresets />,
+  modes: () => <ViewModeToggles />,
+  sim: () => <SimulationControls />,
+  alerts: () => <AlertFeed />,
+  cameras: () => <CameraWall />,
+};
+const renderPanel = (id: PanelId) => PANEL_VIEWS[id]();
+
 function HoverChip() {
   const hovered = useTwinStore((s) => s.hovered);
   if (!hovered) return null;
@@ -60,12 +72,7 @@ export function HUD() {
         <AnalyticsDashboard />
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
-          <div className="scroll-thin pointer-events-auto flex w-[244px] shrink-0 flex-col gap-3 overflow-y-auto">
-            <SafetyKpiPanel />
-            <CameraPresets />
-            <ViewModeToggles />
-            <SimulationControls />
-          </div>
+          <DockColumn side="left" render={renderPanel} />
           <div className="relative flex min-w-0 flex-1 flex-col justify-end">
             <div className="absolute left-0 top-0">
               <HoverChip />
@@ -76,12 +83,8 @@ export function HUD() {
               <CctvPip />
             </div>
           </div>
-          <div className="flex min-h-0 w-[360px] shrink-0 flex-col gap-3">
-            <div className="flex min-h-0 flex-1 flex-col">
-              <AlertFeed />
-            </div>
-            <CameraWall />
-          </div>
+          <DockColumn side="right" render={renderPanel} />
+          <FloatingPanels render={renderPanel} />
         </div>
       )}
       {view !== 'analytics' && (

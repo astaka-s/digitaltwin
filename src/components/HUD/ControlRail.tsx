@@ -2,7 +2,8 @@ import { useTwinStore, type GraphicsQuality, type PresetId, type ViewModes } fro
 import type { FaultKind } from '../../data/mockTelemetryStream';
 import { twinApi } from '../../scene/twinApi';
 import { PRESETS } from '../../scene/SceneManager';
-import { CollapsiblePanel, Icon, Kbd } from './ui';
+import { Icon, Kbd } from './ui';
+import { Panel } from './Panel';
 
 const PRESET_ORDER: { id: PresetId; icon: string; key: string; num: string }[] = [
   { id: 'overview', icon: 'globe', key: '0', num: '' },
@@ -16,7 +17,7 @@ const PRESET_ORDER: { id: PresetId; icon: string; key: string; num: string }[] =
 export function CameraPresets() {
   const active = useTwinStore((s) => s.activePreset);
   return (
-    <CollapsiblePanel title="Camera presets" summary={active ? PRESETS[active].label : 'Free camera'}>
+    <Panel id="presets" summary={active ? PRESETS[active].label : 'Free camera'}>
       <div className="flex flex-col gap-0.5 px-1.5">
         {PRESET_ORDER.map((p) => {
           const on = active === p.id;
@@ -38,7 +39,7 @@ export function CameraPresets() {
           );
         })}
       </div>
-    </CollapsiblePanel>
+    </Panel>
   );
 }
 
@@ -60,7 +61,7 @@ export function ViewModeToggles() {
   const standard = !vm.xray && !vm.thermal;
   const activeLabels = MODES.filter((m) => (m.key === 'standard' ? standard : vm[m.key])).map((m) => m.label.split(' ')[0]);
   return (
-    <CollapsiblePanel title="View modes" summary={activeLabels.join(' · ')}>
+    <Panel id="modes" summary={activeLabels.join(' · ')}>
       <div className="flex flex-col gap-0.5 px-1.5">
         {MODES.map((m) => {
           const on = m.key === 'standard' ? standard : vm[m.key];
@@ -89,7 +90,7 @@ export function ViewModeToggles() {
         })}
       </div>
       <GraphicsQualityPicker />
-    </CollapsiblePanel>
+    </Panel>
   );
 }
 
@@ -138,8 +139,8 @@ export function SimulationControls() {
   const setTimeScale = useTwinStore((s) => s.setTimeScale);
   const trigger = useTwinStore((s) => s.trigger);
   return (
-    <CollapsiblePanel
-      title="Simulation"
+    <Panel
+      id="sim"
       right={<span className={`shrink-0 text-[10px] font-mono ${paused ? 'text-warn' : 'text-ok'}`}>{paused ? '■ PAUSED' : `● LIVE ${timeScale}×`}</span>}
     >
       <div className="flex items-center gap-1.5 px-3 pb-2">
@@ -179,6 +180,6 @@ export function SimulationControls() {
           </button>
         ))}
       </div>
-    </CollapsiblePanel>
+    </Panel>
   );
 }

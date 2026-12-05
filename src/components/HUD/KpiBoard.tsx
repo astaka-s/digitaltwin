@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './ui';
+import { defaultLayout, useWorkspace, type CardId, type CardState, type Size } from '../../store/useWorkspace';
 
 /**
  * Re-arrangeable KPI cards. Each card can be:
@@ -12,8 +13,7 @@ import { Icon } from './ui';
  * +/− to resize, M to minimise.
  */
 
-export type CardId = 'coal' | 'ob' | 'sr' | 'feed' | 'clean' | 'barge' | 'port' | 'fleet' | 'heat';
-export const CARD_IDS: CardId[] = ['coal', 'ob', 'sr', 'feed', 'clean', 'barge', 'port', 'fleet', 'heat'];
+export { CARD_IDS, type CardId, type Size } from '../../store/useWorkspace';
 
 export const SIZES = [
   { name: 'S', label: 9.5, value: 17, unit: 10, sub: 9.5, pad: 12, gauge: 40 },
@@ -21,7 +21,6 @@ export const SIZES = [
   { name: 'L', label: 12.5, value: 29, unit: 14, sub: 12.5, pad: 18, gauge: 64 },
   { name: 'XL', label: 14, value: 38, unit: 16, sub: 14, pad: 22, gauge: 80 },
 ] as const;
-export type Size = 0 | 1 | 2 | 3;
 export type Sz = (typeof SIZES)[number];
 
 export interface CardDef {
@@ -34,35 +33,9 @@ export interface CardDef {
   sub?: (sz: Sz) => ReactNode;
 }
 
-interface CardState {
-  id: CardId;
-  size: Size;
-  min: boolean;
-  float: { x: number; y: number } | null;
-}
-
-const KEY = 'twin.kpiLayout.v2';
-
-function defaults(size: Size = 0): CardState[] {
-  return CARD_IDS.map((id) => ({ id, size, min: false, float: null }));
-}
-
-function load(): CardState[] {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const saved = (JSON.parse(raw) as CardState[]).filter((c) => CARD_IDS.includes(c.id));
-      // New cards added in later versions join at the end.
-      for (const id of CARD_IDS) if (!saved.some((c) => c.id === id)) saved.push({ id, size: 0, min: false, float: null });
-      return saved;
-    }
-    // Carry over the earlier S/M/L + enlarged-card settings.
-    const g = Number(localStorage.getItem('twin.kpiSize') ?? 0) as Size;
-    const big = new Set<string>(JSON.parse(localStorage.getItem('twin.kpiBig') ?? '[]'));
-    return defaults(g).map((c) => (big.has(c.id) ? { ...c, size: Math.min(3, g + 1) as Size } : c));
-  } catch {
-    return defaults();
-  }
+function defaults(): CardState[] {
+  const ws = useWorkspace.getState();
+  return defaultLayout(ws.role).kpi;
 }
 
 const toneClass = (t: CardDef['tone']) => (t === 'alarm' ? 'text-alarm' : t === 'warn' ? 'text-warn' : t === 'ok' ? 'text-ok' : 'text-ink-100');
@@ -96,10 +69,12 @@ interface CardProps {
   onSize?: (d: 1 | -1) => void;
   onMin?: () => void;
   onFloat?: () => void;
+  onHide?: () => void;
+  onResize?: (e: React.PointerEvent) => void;
   innerRef?: (el: HTMLDivElement | null) => void;
 }
 
-function Card({ def, st, floating, ghost, onGrab, onKey, onSize, onMin, onFloat, innerRef }: CardProps) {
+function Card({ def, st, floating, ghost, onGrab, onKey, onSize, onMin, onFloat, onHide, onResize, innerRef }: CardProps) {
   const sz = SIZES[st.size];
   const color = toneClass(def.tone);
   const tools = !ghost && (
@@ -108,7 +83,20 @@ function Card({ def, st, floating, ghost, onGrab, onKey, onSize, onMin, onFloat,
       {!st.min && <ToolButton icon="plus" label={`Larger ${def.label} card`} disabled={st.size === 3} onClick={() => onSize?.(1)} />}
       <ToolButton icon={st.min ? 'restore' : 'minimize'} label={st.min ? `Restore ${def.label} card` : `Minimise ${def.label} card`} onClick={() => onMin?.()} />
       <ToolButton icon={floating ? 'dock' : 'popout'} label={floating ? `Dock ${def.label} in the top bar` : `Float ${def.label} card`} onClick={() => onFloat?.()} />
+      <ToolButton icon="close" label={`Hide ${def.label} (re-open from Layout)`} onClick={() => onHide?.()} />
     </div>
+  );
+  const grip = floating && !ghost && !st.min && (
+    <div
+      aria-hidden
+      title="Drag to resize"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        onResize?.(e);
+      }}
+      className="absolute bottom-0 right-0 h-3.5 w-3.5 cursor-nwse-resize touch-none opacity-0 transition-opacity group-hover:opacity-100"
+      style={{ background: 'linear-gradient(135deg, transparent 55%, rgb(138 154 171 / 0.7) 55%, rgb(138 154 171 / 0.7) 64%, transparent 64%, transparent 74%, rgb(138 154 171 / 0.7) 74%, rgb(138 154 171 / 0.7) 83%, transparent 83%)' }}
+    />
   );
   const base = `group relative flex shrink-0 select-none touch-none flex-col justify-center text-left outline-none focus-visible:ring-2 focus-visible:ring-amber ${
     ghost ? 'cursor-grabbing' : 'cursor-grab'
@@ -138,6 +126,7 @@ function Card({ def, st, floating, ghost, onGrab, onKey, onSize, onMin, onFloat,
       style={{ paddingLeft: sz.pad, paddingRight: sz.pad + (floating ? 4 : 0) }}
     >
       {tools}
+      {grip}
       <span className="whitespace-nowrap uppercase tracking-[0.13em] text-ink-400" style={{ fontSize: sz.label }}>
         {def.label}
       </span>
@@ -181,21 +170,18 @@ interface Drag {
  * portal, plus the S/M/L/reset controls via `controls`.
  */
 export function useKpiBoard(defs: Record<CardId, CardDef>) {
-  const [cards, setCards] = useState<CardState[]>(load);
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(cards));
-    } catch {
-      /* private mode */
-    }
-  }, [cards]);
+  const all = useWorkspace((s) => s.layouts[s.role].kpi);
+  const setKpi = useWorkspace((s) => s.setKpi);
+  const setCards = useCallback((v: CardState[] | ((cs: CardState[]) => CardState[])) => setKpi(typeof v === 'function' ? v : () => v), [setKpi]);
+  // Hidden cards keep their place in the saved order but are not drawn.
+  const cards = all.filter((c) => !c.hidden);
 
-  const patch = useCallback((id: CardId, p: Partial<CardState>) => setCards((cs) => cs.map((c) => (c.id === id ? { ...c, ...p } : c))), []);
+  const patch = useCallback((id: CardId, p: Partial<CardState>) => setCards((cs) => cs.map((c) => (c.id === id ? { ...c, ...p } : c))), [setCards]);
   const moveTo = useCallback((id: CardId, index: number, float: CardState['float']) => {
     setCards((cs) => {
       const card = cs.find((c) => c.id === id)!;
       const rest = cs.filter((c) => c.id !== id);
-      const docked = rest.filter((c) => !c.float);
+      const docked = rest.filter((c) => !c.float && !c.hidden);
       const next = { ...card, float };
       if (float) return [...rest, next];
       // Insert before the docked card currently at `index`.
@@ -203,7 +189,27 @@ export function useKpiBoard(defs: Record<CardId, CardDef>) {
       const at = before ? rest.indexOf(before) : rest.length;
       return [...rest.slice(0, at), next, ...rest.slice(at)];
     });
-  }, []);
+  }, [setCards]);
+
+  /** Floating card corner drag: every ~45 px steps the card one size up or down. */
+  const resize = (st: CardState) => (e: React.PointerEvent) => {
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const from = st.size;
+    document.body.classList.add('panel-resizing');
+    const move = (ev: PointerEvent) => {
+      const steps = Math.round((ev.clientX - sx + (ev.clientY - sy)) / 45);
+      const size = Math.max(0, Math.min(3, from + steps)) as Size;
+      setCards((cs) => cs.map((c) => (c.id === st.id && c.size !== size ? { ...c, size } : c)));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('panel-resizing');
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
 
   const refs = useRef(new Map<CardId, HTMLDivElement>());
   const dockZone = useRef<HTMLElement | null>(null);
@@ -297,6 +303,8 @@ export function useKpiBoard(defs: Record<CardId, CardDef>) {
       onKey={keys(st)}
       onSize={(d) => patch(st.id, { size: Math.max(0, Math.min(3, st.size + d)) as Size })}
       onMin={() => patch(st.id, { min: !st.min })}
+      onHide={() => patch(st.id, { hidden: true, float: null })}
+      onResize={resize(st)}
       onFloat={() => {
         if (floatingCard) moveTo(st.id, docked.length, null);
         else {
@@ -330,8 +338,8 @@ export function useKpiBoard(defs: Record<CardId, CardDef>) {
 
   const setAll = (size: Size) => setCards((cs) => cs.map((c) => ({ ...c, size })));
   const reset = () => setCards(defaults());
-  const allSize = cards.every((c) => c.size === cards[0].size) ? cards[0].size : null;
-  const customised = JSON.stringify(cards) !== JSON.stringify(defaults(cards[0].size)) || allSize === null;
+  const allSize = cards.length && cards.every((c) => c.size === cards[0].size) ? cards[0].size : null;
+  const customised = JSON.stringify(all) !== JSON.stringify(defaults());
 
   const overlay = createPortal(
     <div className="pointer-events-none fixed inset-0 z-30">

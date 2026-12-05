@@ -3,6 +3,8 @@ import { SceneManager } from './scene/SceneManager';
 import { twinApi } from './scene/twinApi';
 import { HUD } from './components/HUD/HUD';
 import { telemetry } from './data/mockTelemetryStream';
+// Records every alert and its closure in the history database (when configured).
+import './data/alertHistoryDb';
 
 export default function App() {
   const host = useRef<HTMLDivElement>(null);

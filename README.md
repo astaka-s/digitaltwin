@@ -45,6 +45,31 @@ The twin is built on a 6.8 × 17 km area on the South Kalimantan coast (south of
 
 Imagery © Esri, Maxar, Earthstar Geographics and the GIS user community. Elevation: AWS Terrain Tiles (Mapzen terrarium; SRTM and other sources). For a commercial deployment, use the imagery through an ArcGIS account under Esri's terms.
 
+## Alert history database (Supabase)
+
+Every alert the twin raises, and how it closed (auto-cleared when its condition
+ended, or acknowledged by an operator), is stored in a Supabase Postgres table
+and shown under **AI analytics → Alert history**. The schema and its row-level
+security rules are in `supabase/migrations/`: the public key can read and add
+alerts and close an open alert once, but cannot edit or delete anything.
+
+Without configuration the site still runs; alerts then live only until reload.
+
+- Local: `supabase start`, then put the printed API URL and publishable key in
+  `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+- Hosted: `supabase link --project-ref <ref>` and `supabase db push`, then set
+  the same two variables for the production build (`.env.production`). The
+  public key is meant to ship in the browser bundle; never use the secret key.
+
+## Screen layouts
+
+Every side panel can be dragged by its title bar, docked to the left or right
+column, floated anywhere, resized from its corner, minimised, maximised or
+closed; top-bar KPI cards can be floated, resized, minimised and docked back.
+The **Layout** menu switches between role layouts (Operator / Dispatcher, HSE
+officer, Manager). Each role keeps its own arrangement, saved in the browser,
+and the menu re-opens closed panels and cards or resets the role's default.
+
 ## Deploying to GitHub Pages
 
 The build uses relative asset paths (`base: './'` in `vite.config.ts`), so it runs from any sub-path, and `.github/workflows/deploy-pages.yml` builds and publishes it on every push to `main`.

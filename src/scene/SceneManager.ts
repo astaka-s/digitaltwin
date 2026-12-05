@@ -850,15 +850,28 @@ export class SceneManager {
     if (!grid || grid.offsetParent === null) return;
     const r = this.renderer;
     const crect = r.domElement.getBoundingClientRect();
-    const toGl = (el: Element) => {
-      const b = el.getBoundingClientRect();
-      return [b.left - crect.left, crect.bottom - b.bottom, b.width, b.height] as const;
+    // The wall may sit in a scrolled panel or column: clip to what is actually visible.
+    let vis = grid.getBoundingClientRect();
+    for (let a = grid.parentElement; a && a !== document.body; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowY === 'visible' && cs.overflowX === 'visible') continue;
+      const b = a.getBoundingClientRect();
+      const l = Math.max(vis.left, b.left);
+      const t = Math.max(vis.top, b.top);
+      vis = new DOMRect(l, t, Math.max(0, Math.min(vis.right, b.right) - l), Math.max(0, Math.min(vis.bottom, b.bottom) - t));
+    }
+    if (vis.width < 1 || vis.height < 1) return;
+    const clip = (b: DOMRect) => {
+      const l = Math.max(b.left, vis.left);
+      const t = Math.max(b.top, vis.top);
+      return new DOMRect(l, t, Math.max(0, Math.min(b.right, vis.right) - l), Math.max(0, Math.min(b.bottom, vis.bottom) - t));
     };
+    const toGl = (b: DOMRect) => [b.left - crect.left, crect.bottom - b.bottom, b.width, b.height] as const;
     const prevClear = r.getClearColor(new THREE.Color());
     const prevAlpha = r.getClearAlpha();
     const prevExposure = r.toneMappingExposure;
     r.setScissorTest(true);
-    const [gx, gy, gw, gh] = toGl(grid);
+    const [gx, gy, gw, gh] = toGl(vis);
     r.setScissor(gx, gy, gw, gh);
     r.setClearColor(this.wallBg, 1);
     r.clear(true, false, false);
@@ -866,9 +879,12 @@ export class SceneManager {
     for (const [id, el] of this.visibleTiles()) {
       const rt = this.thumbTargets.get(id);
       if (!rt) continue;
-      const [x, y, w, h] = toGl(el);
-      r.setScissor(x, y, w, h);
-      r.setViewport(x, y, w, h);
+      const full = el.getBoundingClientRect();
+      const c = clip(full);
+      if (c.width < 1 || c.height < 1) continue;
+      // Viewport keeps the whole tile so the picture is not squashed; the scissor cuts it to the visible part.
+      r.setScissor(...toGl(c));
+      r.setViewport(...toGl(full));
       if (this.blitMat.map !== rt.texture) {
         if (!this.blitMat.map) this.blitMat.needsUpdate = true;
         this.blitMat.map = rt.texture;

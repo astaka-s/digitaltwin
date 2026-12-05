@@ -49,6 +49,7 @@ const MODES: { key: keyof ViewModes | 'standard'; label: string; icon: string; h
   { key: 'thermal', label: 'Thermal Stockpiles', icon: 'thermal', hint: 'Spontaneous-combustion risk', kbd: 'T' },
   { key: 'environment', label: 'Environment', icon: 'globe', hint: 'Satellite ground, trees, land beyond the site', kbd: 'V' },
   { key: 'focus', label: 'Focus on Assets', icon: 'target', hint: 'Mute surroundings, emphasise machines', kbd: 'M' },
+  { key: 'tags', label: 'Vehicle Tags', icon: 'truck', hint: 'ID, speed and status above trucks and machines', kbd: 'L' },
   { key: 'fov', label: 'CCTV FOV Cones', icon: 'cctv', hint: 'Camera coverage frustums', kbd: 'F' },
 ];
 

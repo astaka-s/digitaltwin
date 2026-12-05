@@ -13,6 +13,7 @@ import { CoalHaulZone } from './zones/CoalHaulZone';
 import { isTruckId } from '../data/mockTelemetryStream';
 import { CameraFrustums } from './surveillance/CameraFrustums';
 import { AlertBeacons } from './surveillance/AlertBeacons';
+import { VehicleTags } from './surveillance/VehicleTags';
 import { ObjectHighlights } from './surveillance/ObjectHighlights';
 import { pipBus, thumbRegistry, wallRegistry, type Detection } from './surveillance/pipDetections';
 import { bakeStatic } from './core/staticBatcher';
@@ -99,6 +100,7 @@ export class SceneManager {
   private xrayMat: THREE.MeshBasicMaterial;
   private xrayTerrainMat: THREE.MeshBasicMaterial;
   private selectRing: THREE.Mesh;
+  private tags: VehicleTags;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private downAt = { x: 0, y: 0, t: 0 };
@@ -194,6 +196,7 @@ export class SceneManager {
       new THREE.MeshBasicMaterial({ color: '#f5b301', transparent: true, opacity: 0.9, depthWrite: false, fog: false, side: THREE.DoubleSide }),
     );
     this.selectRing.visible = false;
+    this.tags = new VehicleTags(container, (id, out) => this.entityPosition(id, out));
     this.selectRing.renderOrder = 30;
     this.selectRing.userData.noPick = true;
     this.selectRing.userData.noXray = true;
@@ -317,12 +320,14 @@ export class SceneManager {
     let prev = useTwinStore.getState();
     this.applyGrade(prev.viewModes.xray ? 'xray' : prev.viewModes.thermal ? 'thermal' : 'none');
     this.cctv.setFovVisible(prev.viewModes.fov);
+    this.tags.setEnabled(prev.viewModes.tags);
     this.unsubs.push(
       useTwinStore.subscribe((s) => {
         if (s.viewModes !== prev.viewModes) {
           this.setEnvironment(s.viewModes.environment);
           this.applyGrade(s.viewModes.xray ? 'xray' : s.viewModes.thermal ? 'thermal' : 'none');
           this.cctv.setFovVisible(s.viewModes.fov);
+          this.tags.setEnabled(s.viewModes.tags);
         }
         if (s.quality !== prev.quality) this.setQuality(s.quality);
         if (s.alerts !== prev.alerts) {
@@ -484,14 +489,14 @@ export class SceneManager {
     };
     const up = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 5 || e.button !== 0) return;
-      const hit = this.pick(e, true);
+      const hit = this.tags.hitTest(e.clientX, e.clientY) ?? this.pick(e, true);
       useTwinStore.getState().select(hit);
     };
     const move = (e: PointerEvent) => {
       const now = performance.now();
       if (now - this.lastHover < 70 || e.buttons) return;
       this.lastHover = now;
-      const hit = this.pick(e, false);
+      const hit = this.tags.hitTest(e.clientX, e.clientY) ?? this.pick(e, false);
       el.style.cursor = hit ? 'pointer' : 'grab';
       useTwinStore.getState().setHovered(hit?.id ?? null);
     };
@@ -559,6 +564,7 @@ export class SceneManager {
 
     // Dashboard view covers the canvas: keep the data feed running, skip 3D work.
     if (st.view !== 'twin') {
+      this.tags.hideAll();
       this.fpsTime = 0;
       this.frames = 0;
       return;
@@ -593,6 +599,7 @@ export class SceneManager {
     this.rebaseIfNeeded();
     this.updateAtmosphere();
     this.streamTerrain();
+    this.tags.update(dt, this.camera, this.world.position);
 
     // Main pass
     const r = this.renderer;
@@ -1042,6 +1049,7 @@ export class SceneManager {
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.tags.dispose();
   }
 }
 

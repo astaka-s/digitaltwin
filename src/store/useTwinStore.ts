@@ -24,6 +24,8 @@ export interface ViewModes {
   focus: boolean;
   /** Satellite ground, trees and the land beyond the site; off leaves the site model (pit, roads, pads, assets). */
   environment: boolean;
+  /** Floating ID / speed / status tags above trucks and heavy machines. */
+  tags: boolean;
 }
 
 type Kpi = ReturnType<typeof telemetry.kpiSnapshot>;
@@ -100,7 +102,7 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   ready: false,
   fps: 0,
   drawCalls: 0,
-  viewModes: { xray: false, exploded: false, thermal: false, fov: true, focus: true, environment: true },
+  viewModes: { xray: false, exploded: false, thermal: false, fov: true, focus: true, environment: true, tags: true },
   selection: null,
   hovered: null,
   alerts: [],

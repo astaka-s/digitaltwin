@@ -27,6 +27,7 @@ function useShortcuts() {
       else if (k === 'f') s.toggleView('fov');
       else if (k === 'm') s.toggleView('focus');
       else if (k === 'v') s.toggleView('environment');
+      else if (k === 'l') s.toggleView('tags');
       else if (k === 's') s.setStandard();
       else if (k === ' ') {
         e.preventDefault();

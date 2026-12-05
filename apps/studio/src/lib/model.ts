@@ -78,7 +78,7 @@ export function unfed(def: PackageDef, t: ObjectTypeDef): PropertyDef[] {
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link';
+  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -145,6 +145,8 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Source', pub.sources, draft.sources);
   coll('Action', pub.actionTypes, draft.actionTypes);
   coll('Link', pub.linkTypes, draft.linkTypes);
+  coll('API client', pub.integrations?.apiClients ?? [], draft.integrations?.apiClients ?? []);
+  coll('Webhook', pub.integrations?.webhooks ?? [], draft.integrations?.webhooks ?? []);
   return out;
 }
 
@@ -279,6 +281,24 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
       if (!props.has(f.property))
         out.push({ level: 'error', where, message: `Writes "${f.property}", which ${t.label} no longer has. Add the property back or remove it from the mapping.`, target: { type: t.id } });
     }
+  }
+  for (const c of def.integrations?.apiClients ?? []) {
+    const where = `API client ${c.label || c.id}`;
+    if (!c.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
+    if (!c.scopes.length) out.push({ level: 'error', where, message: 'Give it at least one permission.' });
+  }
+  for (const w of def.integrations?.webhooks ?? []) {
+    const where = `Webhook ${w.label || w.id}`;
+    if (!/^https?:\/\/\S+$/i.test(w.url)) out.push({ level: 'error', where, message: 'Needs an address starting with https://' });
+    else if (/^http:\/\//i.test(w.url) && !/^http:\/\/(localhost|127\.)/i.test(w.url)) out.push({ level: 'warning', where, message: 'Uses http://: events travel unencrypted. Use https://.' });
+    if (!w.events.length) out.push({ level: 'error', where, message: 'Choose at least one event.' });
+    if (w.condition?.trim()) {
+      const p = exprProblem(w.condition);
+      if (p) out.push({ level: 'error', where, message: `Condition: ${p}` });
+    }
+    if (w.events.includes('object.changed') && !w.throttleSeconds && !w.condition?.trim())
+      out.push({ level: 'warning', where, message: '"Object changed" fires many times a second for moving trucks. Add a condition or a throttle.' });
+    if (w.secret && venv.hasSecret && !venv.hasSecret(w.secret.secret)) out.push({ level: 'warning', where, message: 'Its signing secret is not stored in this browser.' });
   }
   const site = def.objectTypes.find((t) => t.id === 'site');
   for (const k of def.kpis) {

@@ -129,6 +129,11 @@ export class Platform {
     return this.fns[id];
   }
 
+  /** The package functions (derived values, status levels). */
+  get functions() {
+    return this.fns;
+  }
+
   sourceStatus(): SourceStatus[] {
     return this.sources.statuses();
   }

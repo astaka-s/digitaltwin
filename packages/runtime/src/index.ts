@@ -10,3 +10,8 @@ export { resolveSettings, noEnv, type ConnectorEnv } from './connectors';
 export { BrowserSecretStore, BrowserFileStore, envFrom, type SecretStore, type FileStore, type FileMeta } from './stores';
 export { getPath, inferFields, norm, toId, toLabel, parseCsv } from './infer';
 export { lineageOf, describeCheck, describeTransform, type Lineage, type Feed as LineageFeed } from './lineage';
+export { EventHub, EVENT_TYPES } from './events';
+export { WebhookDispatcher, deliver, eventMatches, hmacSha256, sha256Hex, type WebhookStats } from './webhooks';
+export { ApiHandler, callBrowserApi, startBrowserApiBridge, can, type ApiRequest, type ApiResponse, type ApiLogEntry } from './api';
+export { openApi, graphqlSdl, odataMetadata, typescriptClient } from './specs';
+export { startIntegrations } from './integrations';

@@ -246,6 +246,80 @@ export interface MappingDef {
   fields: FieldMapping[];
 }
 
+// ───────────────────────── integrations (outbound) ─────────────────────────
+
+/**
+ * Scopes an API client can hold: read:* or read:<object type>, act:* or
+ * act:<action id>, events (subscribe), lineage.
+ */
+export type ApiScope = string;
+
+/** A system allowed to call the API (BI tool, ERP middleware, mobile app). The key itself is never stored, only its hash. */
+export interface ApiClientDef {
+  id: string;
+  label: string;
+  owner?: string;
+  scopes: ApiScope[];
+  /** First characters of the key, to recognise it ("tw_live_3fa9…"). */
+  keyPrefix: string;
+  /** SHA-256 of the key, hex. */
+  keyHash: string;
+  createdAt: number;
+  enabled: boolean;
+}
+
+export type EventType = 'object.created' | 'object.changed' | 'level.changed' | 'alert.opened' | 'alert.closed' | 'action.executed';
+
+/** A platform event, CloudEvents-style. Webhook bodies are this shape. */
+export interface PlatformEvent {
+  specversion: '1.0';
+  id: string;
+  /** e.g. "level.changed". */
+  type: EventType;
+  /** "/workspaces/<ws>/objects/<type>/<id>" */
+  source: string;
+  subject?: string;
+  time: string;
+  objectType?: string;
+  data: Record<string, unknown>;
+}
+
+export interface WebhookDef {
+  id: string;
+  label: string;
+  url: string;
+  events: EventType[];
+  /** Only these object types (empty: all). */
+  objectTypes?: string[];
+  /** Only events where this is true, e.g. severity == "critical". Fields of the event data and the object. */
+  condition?: string;
+  /** Signs each body: X-Signature: sha256=<hex HMAC of the body>. */
+  secret?: SecretRef;
+  /** At most one event per object every N seconds (object.changed). */
+  throttleSeconds?: number;
+  enabled: boolean;
+}
+
+export interface IntegrationsDef {
+  apiClients: ApiClientDef[];
+  webhooks: WebhookDef[];
+}
+
+export interface WebhookDelivery {
+  webhookId: string;
+  eventId: string;
+  eventType: EventType;
+  subject?: string;
+  at: number;
+  attempt: number;
+  ok: boolean;
+  status?: number;
+  /** When the receiver's answer cannot be read (browser cross-origin). */
+  opaque?: boolean;
+  error?: string;
+  ms?: number;
+}
+
 // ───────────────────────── packages ─────────────────────────
 
 /** Everything that describes one kind of operation; reusable across sites. */
@@ -262,6 +336,8 @@ export interface PackageDef {
   kpis: KpiDef[];
   sources: SourceDef[];
   mappings: MappingDef[];
+  /** API clients and webhooks of the workspace (optional: packages ship none). */
+  integrations?: IntegrationsDef;
 }
 
 /** A published, immutable version of a workspace's definitions. */

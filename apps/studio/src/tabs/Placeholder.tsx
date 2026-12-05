@@ -23,13 +23,6 @@ const COPY: Partial<Record<TabId, { icon: string; title: string; phase: string; 
     body: 'Upload 3D models (glTF, IFC, point clouds), place them with coordinates, heading and size, and bind their moving parts to sensor properties.',
     items: ['Upload models and check their scale', 'Place by GPS, survey grid or drag', 'Bind parts (bed tilt, boom slew) to properties', 'Site terrain, roads and zones'],
   },
-  integrations: {
-    icon: 'link',
-    title: 'Integrations',
-    phase: 'Phase 4 (API, webhooks) · Phase 7 (ERP)',
-    body: 'Connect existing business systems both ways: ERP, maintenance, fleet management, mobile and desktop apps.',
-    items: ['ERP and maintenance (work orders, costs)', 'Public API keys and webhooks for other apps', 'Mobile field app for inspections', 'Write-back with approvals'],
-  },
 };
 
 export function PlaceholderTab({ tab }: { tab: TabId }) {

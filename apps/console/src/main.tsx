@@ -28,7 +28,8 @@ root.render(<Loading progress={0} />);
 // The layout, terrain and simulator all sample the real elevation model at
 // import time, so the site rasters load before the app module is imported.
 loadSite((p) => root.render(<Loading progress={p} />))
-  .then(() => (performance.mark('twin:site-loaded'), import('./App')))
+  // Embedded views (?embed=card|kpis|table) skip the 3D app entirely.
+  .then(() => (performance.mark('twin:site-loaded'), new URLSearchParams(location.search).has('embed') ? import('./embed/Embed') : import('./App')))
   .then(({ default: App }) =>
     root.render(
       <StrictMode>

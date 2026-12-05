@@ -36,7 +36,7 @@ export function OverviewTab() {
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
     { done: false, label: 'Place 3D assets', sub: 'Upload models and set position, heading and size.', tab: 'site3d', later: 'Phase 5b' },
     { done: false, label: 'Add cameras and AI results', sub: 'Streams and detections from video analytics.', tab: 'cameras', later: 'Phase 5' },
-    { done: false, label: 'Connect business systems', sub: 'ERP, maintenance, mobile apps.', tab: 'integrations', later: 'Phase 7' },
+    { done: !!(def.integrations?.apiClients.length || def.integrations?.webhooks.length), label: 'Share with other systems', sub: 'API keys, webhooks and embeds. ERP links come in phase 7.', tab: 'integrations' },
   ];
 
   return (
@@ -125,7 +125,7 @@ function FlowMap() {
   const types = useMemo(() => [...def.objectTypes].sort((a, b) => Number(fed.has(b.id)) - Number(fed.has(a.id))), [def, fed]);
   const APPS = [
     { id: 'console', label: 'Console', sub: 'Cards, 3D scene, KPIs, alerts', icon: 'globe', href: '../' },
-    { id: 'api', label: 'API & integrations', sub: 'Phase 4 and 7', icon: 'link' },
+    { id: 'api', label: 'API & integrations', sub: 'REST API, webhooks, embeds', icon: 'link', tab: 'integrations' as TabId },
     { id: 'intel', label: 'Intelligence', sub: 'Forecasts, what-ifs · Phase 9', icon: 'graph' },
   ];
 
@@ -201,7 +201,7 @@ function FlowMap() {
         </Column>
         <Column title="Apps">
           {APPS.map((a) => (
-            <Node key={a.id} id={`app:${a.id}`} icon={a.icon} label={a.label} sub={a.sub} tone={a.id === 'console' ? (live ? 'ok' : 'off') : undefined} href={a.href} muted={!a.href} />
+            <Node key={a.id} id={`app:${a.id}`} icon={a.icon} label={a.label} sub={a.sub} tone={a.id === 'console' ? (live ? 'ok' : 'off') : undefined} href={a.href} onClick={'tab' in a && a.tab ? () => setTab(a.tab as TabId) : undefined} muted={!a.href && !('tab' in a)} />
           ))}
         </Column>
       </div>

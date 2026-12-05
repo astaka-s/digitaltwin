@@ -10,6 +10,7 @@ import { diff } from './lib/model';
 import { isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
 import { OntologyTab } from './tabs/Ontology';
 import { OverviewTab } from './tabs/Overview';
+import { IntegrationsTab } from './tabs/Integrations';
 import { PipelinesTab } from './tabs/Pipelines';
 import { PlaceholderTab } from './tabs/Placeholder';
 import { SourcesTab } from './tabs/Sources';
@@ -24,7 +25,7 @@ const TABS: { id: TabId; label: string; icon: string; later?: boolean }[] = [
   { id: 'pipelines', label: 'Pipelines', icon: 'plug' },
   { id: 'ontology', label: 'Ontology', icon: 'graph' },
   { id: 'site3d', label: 'Site & 3D', icon: 'cube', later: true },
-  { id: 'integrations', label: 'Integrations', icon: 'link', later: true },
+  { id: 'integrations', label: 'Integrations', icon: 'link' },
 ];
 
 export function App() {
@@ -120,7 +121,8 @@ export function App() {
         {tab === 'sources' && <SourcesTab />}
         {tab === 'pipelines' && <PipelinesTab />}
         {tab === 'ontology' && <OntologyTab />}
-        {['agents', 'cameras', 'site3d', 'integrations'].includes(tab) && <PlaceholderTab tab={tab} />}
+        {tab === 'integrations' && <IntegrationsTab />}
+        {['agents', 'cameras', 'site3d'].includes(tab) && <PlaceholderTab tab={tab} />}
       </main>
       {draft && (
         <div className="flex h-8 shrink-0 items-center gap-2 border-t border-warn/30 bg-warn/[0.07] px-4 text-[11.5px] text-ink-200">

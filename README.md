@@ -92,7 +92,7 @@ apps/
     src/scene/             renderer, zones, terrain, surveillance overlays
     src/components/        HUD panels and analytics
   studio/                  where sources, mappings and the ontology are set up (served at /studio/)
-    src/tabs/              Overview, Sources (+ add-source wizard, quick mapper), Pipelines (builder), Ontology
+    src/tabs/              Overview, Sources (+ add-source wizard, quick mapper), Pipelines (builder), Ontology, Integrations
 packages/
   contracts/               shared shapes: object/link/action types, sources, mappings, packages, envelopes
   runtime/                 object store, mapping engine, connector host, registry (versions), actions + audit
@@ -109,8 +109,14 @@ packages/
 - **Sources and secrets.** Connector settings forms are generated from each connector's JSON Schema. Passwords, tokens and keys are stored apart from the definitions (in the browser demo: this browser's storage) and referenced by name, so publishing or exporting definitions never includes them. In the browser, REST APIs must allow cross-origin requests; webhook, SQL, OPC UA and Modbus sources can be set up now and run on the server runtime or an on-site agent.
 - **Pipelines.** Each mapping runs the same steps in order: filter, calculated fields, quality checks, field mapping. Expressions use a small safe language (`packages/runtime/src/expr.ts`: no `eval`) with functions such as `round`, `distance` and `obj(id, "property")` to read other objects. A check can count a failure, skip the field (and anything calculated from it) or drop the record. The Studio previews the draft on recent records and shows live counters per step; the runtime keeps them per published version.
 - **Lineage.** Click any number on a Console object card to see where it comes from: source and its health, stream, field or formula, filter, checks and failures, and who owns the value, with a link to it in the Studio.
+- **Integrations** (Studio, Integrations tab). Outbound links for other systems, all following the published ontology:
+  - **API.** Each system gets its own key (shown once; only its SHA-256 fingerprint is stored) and scopes: `read:*` or `read:<type>`, `act:<action>`, `lineage`. Routes: `GET /v1/types`, `GET /v1/objects/{type}?filter=…&fields=…&limit=…`, `GET /v1/objects/{type}/{id}`, `…/lineage/{prop}`, `GET /v1/kpis`, `POST /v1/actions/{id}`. In the demo the open Console serves it to the Studio's "Try it" panel over a browser channel; a server runtime serves the same handler (`ApiHandler`) over HTTPS.
+  - **API descriptions** generated from the ontology: OpenAPI 3.1, GraphQL schema, OData metadata and a typed TypeScript client. Only REST runs in the demo; GraphQL and OData need the server runtime.
+  - **Webhooks** for `level.changed`, `alert.opened`, `alert.closed`, `action.executed`, `object.created` and `object.changed` (CloudEvents 1.0 envelope), filtered by object type and an expression, throttled per object, signed with `X-Signature: sha256=<HMAC>`, retried after 5 s and 30 s. A status level must hold for 3 s before `level.changed` is sent, so a value hovering at a limit does not flap. From the browser the receiver must allow cross-origin requests; otherwise delivery is sent blind and the answer cannot be read.
+  - **Primary Console.** With several Console tabs open, one (the holder of a Web Lock) delivers webhooks, answers API calls and reports to the Studio; the others only display. When it closes the next takes over.
+  - **Embeds.** `?embed=card&id=HT-01`, `?embed=kpis`, `?embed=table&type=haul-truck&fields=fuel,speedKmh` show a live widget without the 3D scene; it reports its height (`twin-embed-size` message) so the host page can fit the iframe. The Studio builds the snippet and previews it.
 - **Id conflicts.** A mapping never writes into an object of another type: records whose id already belongs to another type are skipped and reported in the Studio.
-- **Dev helpers:** `window.__platform` (runtime), `window.__sim` (demo simulator), `window.__twin` (scene). In a built site add `?debug` to the Console URL.
+- **Dev helpers:** `window.__platform` (runtime), `window.__sim` (demo simulator), `window.__twin` (scene), `window.__store` (Console state). In a built site add `?debug` to the Console URL.
 
 - **Grounding.** Terrain and every placed asset come from the same `heightAt()` function. `window.__twin.audit()` (dev only) reports how far any asset sits from the terrain.
 - **Floating origin.** Survey coordinates (UTM 50S) are rebased to a site origin in `core/geo.ts`, and the world root re-centers itself if the camera drifts past 4 km.

@@ -55,7 +55,9 @@ function rim(x: number, z: number) {
   const face = z > 0 ? 1 : -1;
   return merge([
     cyl(R * 0.6, R * 0.6, W * 1.02, 14).rotateX(Math.PI / 2),
-    cyl(R * 0.22, R * 0.26, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0, face * (W / 2 + 0.03)),
+    cyl(R * 0.22, R * 0.26, 0.1, 10)
+      .rotateX(Math.PI / 2)
+      .translate(0, 0, face * (W / 2 + 0.03)),
   ]).translate(x, R, z);
 }
 
@@ -76,15 +78,27 @@ export function tipperParts() {
     bx(7.6, 0.28, 0.16, -0.35, 0.98, 0.48),
     bx(7.6, 0.28, 0.16, -0.35, 0.98, -0.48),
     ...[-3.4, -1.7, 0, 1.6, 3.2].map((x) => bx(0.12, 0.22, 0.96, x, 0.98, 0)),
-    cyl(0.11, 0.11, 2.0, 8).rotateX(Math.PI / 2).translate(FRONT_X, R, 0), // axles
-    ...REAR_X.map((x) => cyl(0.14, 0.14, 2.1, 8).rotateX(Math.PI / 2).translate(x, R, 0)),
-    ...REAR_X.map((x) => cyl(0.24, 0.24, 0.42, 10).rotateX(Math.PI / 2).translate(x, R, 0)), // diffs
+    cyl(0.11, 0.11, 2.0, 8)
+      .rotateX(Math.PI / 2)
+      .translate(FRONT_X, R, 0), // axles
+    ...REAR_X.map((x) =>
+      cyl(0.14, 0.14, 2.1, 8)
+        .rotateX(Math.PI / 2)
+        .translate(x, R, 0),
+    ),
+    ...REAR_X.map((x) =>
+      cyl(0.24, 0.24, 0.42, 10)
+        .rotateX(Math.PI / 2)
+        .translate(x, R, 0),
+    ), // diffs
     bx(0.2, 0.18, 2.3, -3.95, 0.62, 0), // rear underrun bar
     bx(2.9, 0.06, 0.62, -1.72, 1.2, 1.0), // rear mudguards (shared over tandem)
     bx(2.9, 0.06, 0.62, -1.72, 1.2, -1.0),
     bx(0.7, 0.05, 0.5, FRONT_X, 1.18, 1.05), // front wing liners
     bx(0.7, 0.05, 0.5, FRONT_X, 1.18, -1.05),
-    cyl(0.32, 0.32, 1.15, 14).rotateZ(Math.PI / 2).translate(1.05, 0.95, 0.84), // fuel tank
+    cyl(0.32, 0.32, 1.15, 14)
+      .rotateZ(Math.PI / 2)
+      .translate(1.05, 0.95, 0.84), // fuel tank
     bx(0.6, 0.45, 0.42, 1.05, 0.95, -0.86), // battery box
     // Hydraulic tipping ram (front-of-body telescopic cylinder).
     cyl(0.12, 0.12, 0.9, 10).translate(2.05, 1.05, 0),
@@ -134,11 +148,7 @@ export function tipperParts() {
   const lights = merge([bx(0.06, 0.16, 0.38, 4.64, 0.95, 0.88), bx(0.06, 0.16, 0.38, 4.64, 0.95, -0.88), bx(0.04, 0.08, 1.2, 4.32, 3.62, 0)]);
   const tail = merge([bx(0.05, 0.12, 0.3, -4.06, 0.8, 1.0), bx(0.05, 0.12, 0.3, -4.06, 0.8, -1.0)]);
 
-  const wheels = merge([
-    tyre(FRONT_X, 1.03),
-    tyre(FRONT_X, -1.03),
-    ...REAR_X.flatMap((x) => [tyre(x, 0.74), tyre(x, 1.06), tyre(x, -0.74), tyre(x, -1.06)]),
-  ]);
+  const wheels = merge([tyre(FRONT_X, 1.03), tyre(FRONT_X, -1.03), ...REAR_X.flatMap((x) => [tyre(x, 0.74), tyre(x, 1.06), tyre(x, -0.74), tyre(x, -1.06)])]);
   const rims = merge([rim(FRONT_X, 1.03), rim(FRONT_X, -1.03), ...REAR_X.flatMap((x) => [rim(x, 1.06), rim(x, -1.06)])]);
 
   // ── Tipping body: box with side ribs, top rails, headboard, tailgate ─────
@@ -146,7 +156,8 @@ export function tipperParts() {
   const cx = (BODY_X0 + BODY_X1) / 2;
   const t = 0.07;
   const ribs: G[] = [];
-  for (const z of [BODY_W / 2 + 0.04, -BODY_W / 2 - 0.04]) for (let i = 0; i < 6; i++) ribs.push(bx(0.08, BODY_H - 0.1, 0.06, BODY_X0 + 0.45 + i * ((L - 0.9) / 5), BODY_Y + BODY_H / 2, z));
+  for (const z of [BODY_W / 2 + 0.04, -BODY_W / 2 - 0.04])
+    for (let i = 0; i < 6; i++) ribs.push(bx(0.08, BODY_H - 0.1, 0.06, BODY_X0 + 0.45 + i * ((L - 0.9) / 5), BODY_Y + BODY_H / 2, z));
   const body = merge([
     bx(L, 0.14, BODY_W, cx, BODY_Y, 0), // floor
     bx(L, 0.18, 0.5, cx, BODY_Y - 0.14, 0.62), // longitudinal sub-frame

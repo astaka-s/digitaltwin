@@ -15,18 +15,18 @@ export function CameraWall() {
     // The grid area is transparent: the scene draws the live feeds onto the canvas beneath it.
     <section className="pointer-events-auto w-[360px] shrink-0 overflow-hidden rounded-xl border border-ink-600/45 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.6)]">
       <div className="bg-ink-900/95">
-      <SectionTitle
-        right={
-          <button onClick={() => setOpen(!open)} aria-label={open ? 'Collapse camera wall' : 'Expand camera wall'} className="text-ink-400 hover:text-ink-100">
-            <Icon name="chevron" className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-90' : '-rotate-90'}`} />
-          </button>
-        }
-      >
-        <span className="flex items-center gap-2">
-          Live cameras
-          <span className="font-mono normal-case tracking-normal text-ok">● {CCTV.length} online</span>
-        </span>
-      </SectionTitle>
+        <SectionTitle
+          right={
+            <button onClick={() => setOpen(!open)} aria-label={open ? 'Collapse camera wall' : 'Expand camera wall'} className="text-ink-400 hover:text-ink-100">
+              <Icon name="chevron" className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-90' : '-rotate-90'}`} />
+            </button>
+          }
+        >
+          <span className="flex items-center gap-2">
+            Live cameras
+            <span className="font-mono normal-case tracking-normal text-ok">● {CCTV.length} online</span>
+          </span>
+        </SectionTitle>
       </div>
       {open && (
         <div ref={(el) => void (wallRegistry.grid = el)} className="grid grid-cols-2 gap-1.5 p-2">

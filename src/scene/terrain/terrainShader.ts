@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { imageryMean } from './siteData';
 
 /**
  * Procedural terrain surfacing injected into MeshStandardMaterial. Inputs per
@@ -63,10 +64,30 @@ export interface TerrainUniforms {
   uTime: { value: number };
   uCloud: { value: number };
   uNoise: { value: THREE.Texture };
+  uImagery: { value: THREE.Texture };
+  uImgRect: { value: THREE.Vector4 };
+  uImgGain: { value: number };
+  uEdgeCol: { value: THREE.Color };
 }
 
-export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): TerrainUniforms {
-  const uniforms: TerrainUniforms = { uTime: { value: 0 }, uCloud: { value: 1 }, uNoise: { value: terrainNoiseTexture() } };
+/**
+ * `imagery` covers `bounds` (site metres, north at v = 0) and replaces the
+ * colour of natural ground (aMask.a); pit, pads and roads stay procedural.
+ */
+export function patchTerrainMaterial(
+  mat: THREE.MeshStandardMaterial,
+  imagery: THREE.Texture,
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+): TerrainUniforms {
+  const uniforms: TerrainUniforms = {
+    uTime: { value: 0 },
+    uCloud: { value: 1 },
+    uNoise: { value: terrainNoiseTexture() },
+    uImagery: { value: imagery },
+    uImgRect: { value: new THREE.Vector4(bounds.minX, bounds.minZ, 1 / (bounds.maxX - bounds.minX), 1 / (bounds.maxZ - bounds.minZ)) },
+    uImgGain: { value: 1.0 },
+    uEdgeCol: { value: new THREE.Color().setRGB(...imageryMean(), THREE.SRGBColorSpace) },
+  };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -87,6 +108,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): TerrainUn
         '#include <common>',
         `#include <common>
         uniform float uTime; uniform float uCloud;
+        uniform sampler2D uImagery; uniform vec4 uImgRect; uniform float uImgGain; uniform vec3 uEdgeCol;
         varying vec3 vSite; varying vec3 vSiteN; varying vec4 vMask; varying float vRoadD;
         ${NOISE}
         float gWet = 0.0;
@@ -152,10 +174,16 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): TerrainUn
             col = mix(col, col * vec3(0.5, 0.48, 0.46), gWet * 0.85);
           }
           if (nat > 0.01) {
-            // Natural ground: tropical scrub mottling with dry patches.
-            float dry = smoothstep(0.45, 0.75, tFbm(P.xz * 0.03 + 21.0));
-            col = mix(col, mix(col, vec3(0.42, 0.38, 0.22) * (0.8 + 0.4 * meso), 0.35 * dry), nat);
-            col = mix(col, col * vec3(0.85, 1.05, 0.8), nat * (1.0 - dry) * 0.4 * meso);
+            // Natural ground: satellite imagery, with a little close-range grain.
+            vec2 iuv = (P.xz - uImgRect.xy) * uImgRect.zw;
+            vec3 img = texture2D(uImagery, iuv).rgb;
+            // Fade to the mean tone over the outer ~400 m so the survey edge meets the far ground.
+            vec2 em = min(iuv, 1.0 - iuv) / uImgRect.zw;
+            img = mix(uEdgeCol, img, smoothstep(0.0, 400.0, min(em.x, em.y))) * uImgGain;
+          #ifdef TERRAIN_HQ
+            img *= 0.94 + 0.12 * grain;
+          #endif
+            col = mix(col, img, nat);
           }
 
           // Moving cloud shadows (wind from the south-west).
@@ -188,7 +216,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): TerrainUn
         #endif`,
       );
   };
-  mat.customProgramCacheKey = () => `terrain-v3-${mat.defines?.TERRAIN_HQ !== undefined ? 'hq' : 'lq'}`;
+  mat.customProgramCacheKey = () => `terrain-v5-${mat.defines?.TERRAIN_HQ !== undefined ? 'hq' : 'lq'}`;
   return uniforms;
 }
 

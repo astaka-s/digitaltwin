@@ -24,7 +24,7 @@ export function buildConveyor(
   id: string,
   start: THREE.Vector3,
   end: THREE.Vector3,
-  opts: { width?: number; supportSpacing?: number; particles?: number} = {},
+  opts: { width?: number; supportSpacing?: number; particles?: number } = {},
 ): Conveyor {
   const m = materials();
   const width = opts.width ?? 2.4;

@@ -3,7 +3,7 @@ import type { Zone, ZoneContext } from '../core/zone';
 import { materials } from '../core/materials';
 import { box, cyl, makeLabel, mesh, snapToGround, tagPickable } from '../core/builders';
 import { buildContainerHut, buildLightTower } from '../core/props';
-import { heightAt, pitD } from '../terrain/heightfield';
+import { heightAt, pitInset } from '../terrain/heightfield';
 import { HAUL_LOOP, LAYOUT, ROAD_CENTER, ROAD_WIDTH, STATIONS, ZONE_LABELS, sampleRoute } from '../../data/siteLayout';
 import { TRUCK_COUNT, type TruckState } from '../../data/mockTelemetryStream';
 import { truckParts, TRUCK_SCALE } from './truckModel';
@@ -57,10 +57,13 @@ export class HaulCorridorZone implements Zone {
     this.buildFuelBay();
     this.buildFleet();
     this.root.add(this.dust.points);
-    this.root.add(buildLightTower(-90, 46, 0.4));
-    this.root.add(buildLightTower(8, 70, -0.8));
+    const wb = LAYOUT.weighbridge;
+    this.root.add(buildLightTower(wb.x - 62, wb.z - 8, 0.4));
+    this.root.add(buildLightTower(wb.x + 36, wb.z + 16, -0.8));
+    // Label over the open stretch of HR-1 between the pit and the CPP.
+    const mid = ROAD_CENTER[Math.floor(ROAD_CENTER.length * 0.72)];
     const label = makeLabel(ZONE_LABELS.haul, { px: 1.15 });
-    label.position.set(-80, 26, 50);
+    label.position.set(mid.x, mid.y + 26, mid.z);
     this.root.add(label);
   }
 
@@ -69,7 +72,7 @@ export class HaulCorridorZone implements Zone {
       buildRoadSurface(ROAD_CENTER, ROAD_WIDTH, {
         name: 'haul-road',
         // Windrows only outside the pit (the in-pit ramp has its own bench edges).
-        berm: (x, z, i, n) => pitD(x, z) > 1.04 && i > 4 && i < n - 6,
+        berm: (x, z, i, n) => pitInset(x, z) < -8 && i > 4 && i < n - 6,
       }),
     );
   }
@@ -123,7 +126,8 @@ export class HaulCorridorZone implements Zone {
       [18, 0.4, 0, 0.4],
       [0.4, 8, -9, -3.6],
       [0.4, 8, 9, -3.6],
-    ]) fb.add(box(w, 1.2, d, m.concrete, x, 0.6, z));
+    ])
+      fb.add(box(w, 1.2, d, m.concrete, x, 0.6, z));
     for (const z of [-5.4, -1.8]) {
       const tank = mesh(new THREE.CylinderGeometry(1.5, 1.5, 15, 24), m.tankWhite);
       tank.rotation.z = Math.PI / 2;
@@ -216,7 +220,10 @@ export class HaulCorridorZone implements Zone {
       const alertColor = this.truckAlerts.get(t.id);
       if (alertColor) {
         const k = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(ctx.wall * 5));
-        this.tint.copy(this.white).lerp(alertColor, k).multiplyScalar(1 + k * 0.6);
+        this.tint
+          .copy(this.white)
+          .lerp(alertColor, k)
+          .multiplyScalar(1 + k * 0.6);
       } else this.tint.copy(this.white);
       body.setColorAt(i, this.tint);
       bed.setColorAt(i, this.tint);

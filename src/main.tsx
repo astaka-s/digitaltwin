@@ -1,10 +1,39 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
-import App from './App';
+import { loadSite } from './scene/terrain/siteData';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+
+function Loading({ progress, error }: { progress: number; error?: string }) {
+  return (
+    <div className="grid h-screen place-items-center bg-[#070b10] text-ink-300">
+      <div className="w-64 text-center">
+        <div className="text-[13px] font-semibold tracking-wide text-ink-100">
+          OculusMining <span className="text-amber">Twin</span>
+        </div>
+        <div className="mt-1 text-[11px]">{error ?? 'Loading site terrain and imagery…'}</div>
+        {!error && (
+          <div className="mt-3 h-1 overflow-hidden rounded-full bg-ink-800">
+            <div className="h-full bg-amber transition-[width] duration-300" style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+root.render(<Loading progress={0} />);
+
+// The layout, terrain and simulator all sample the real elevation model at
+// import time, so the site rasters load before the app module is imported.
+loadSite((p) => root.render(<Loading progress={p} />))
+  .then(() => import('./App'))
+  .then(({ default: App }) =>
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    ),
+  )
+  .catch((e: Error) => root.render(<Loading progress={0} error={`Could not load the site data: ${e.message}`} />));

@@ -1,6 +1,6 @@
 # OculusMining · Pit-to-Port Digital Twin
 
-Interactive 3D command center for an open-pit coal operation: terraced pit → haul road → CPP → coal haul road → river jetty and barges. Built with React, TypeScript, Vite, Tailwind CSS v4 and vanilla Three.js.
+Interactive 3D command center for an open-pit coal operation: terraced pit → haul road → CPP → coal hauling road → port stockpiles → barge jetty, laid out on real satellite imagery and terrain. The mine itself is fictional. Built with React, TypeScript, Vite, Tailwind CSS v4 and vanilla Three.js.
 
 ```bash
 npm install
@@ -31,6 +31,17 @@ Click a truck, machine, barge or stockpile to see live telemetry. Click a CCTV c
 The top bar tracks coal mined, overburden removed (bcm) and the **stripping ratio**: overburden (bcm) ÷ coal (t), against a 4.8 bcm/t plan.
 
 The **AI analytics** tab (top bar) is a violations dashboard covering 11 detection classes: overspeed, ritase/cycle time, illegal access, left overtaking, person near machine, no PPE, machine proximity, overheat, smoke, fire and oil spill. It shows KPIs, a stacked trend, a ranking by type, a site-plan density heatmap, an hour × weekday heatmap, a zone × category matrix, live truck cycle times and the latest detections. Its 60-day history is seeded synthetic data and is labelled as simulated in the UI. Live detections from the twin are appended during the session.
+
+## Site: imagery, terrain and coordinates
+
+The twin is built on a 6.8 × 17 km area on the South Kalimantan coast (south of the pit, down to the Bunati coast). The mine is fictional: only the ground under it is real.
+
+- **Site points** live in [`src/data/sitePoints.ts`](src/data/sitePoints.ts) as WGS84 lat/lon: the pit crest outline, the Pos Martani and Simpang Telkom checkpoints, North Stockpile, Bunati stockpile, the port conveyor and the barge jetty. Everything else (pit benches and ramp, haul roads, pads, conveyors, cameras) is derived from them in [`src/data/siteLayout.ts`](src/data/siteLayout.ts).
+- **Assumed, not surveyed:** the CPP location (the cleared compound between the pit's south-east corner and Pos Martani), the hauling-road route between the checkpoints (it follows existing plantation tracks), the pit design (8 benches × 10 m, then a deeper central cut) and the seabed (the elevation data has no bathymetry, so the sea floor is modelled).
+- **Scene frame:** origin at the pit centroid, +X east, +Z south, metres; y = 0 is the CPP pad level (≈ 15 m above sea level).
+- **Data build:** `python3 scripts/build-site.py` downloads imagery and elevation tiles, resamples them onto the scene grid and writes `public/site/` (`imagery.jpg`, `dem.bin`, `veg.png`, `site.json`). Tiles are cached in `.site-cache/`. Re-run it after moving the site bounds or origin; editing the points within the current bounds needs only a reload.
+
+Imagery © Esri, Maxar, Earthstar Geographics and the GIS user community. Elevation: AWS Terrain Tiles (Mapzen terrarium; SRTM and other sources).
 
 ## Deploying to GitHub Pages
 

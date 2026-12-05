@@ -84,7 +84,21 @@ function Segmented<T extends string>({ value, options, onChange, label }: { valu
 }
 
 /** KPI tile. `good` says which direction of the delta is good, so the status colour is honest. */
-function Stat({ label, value, unit, delta, good = 'down', note }: { label: string; value: string; unit?: string; delta?: number | null; good?: 'up' | 'down'; note?: ReactNode }) {
+function Stat({
+  label,
+  value,
+  unit,
+  delta,
+  good = 'down',
+  note,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  delta?: number | null;
+  good?: 'up' | 'down';
+  note?: ReactNode;
+}) {
   let deltaEl: ReactNode = null;
   if (delta != null && Number.isFinite(delta)) {
     const flat = Math.abs(delta) < 0.03;
@@ -92,8 +106,7 @@ function Stat({ label, value, unit, delta, good = 'down', note }: { label: strin
     const color = flat ? INK.secondary : better ? STATUS.good : STATUS.critical;
     deltaEl = (
       <span className="flex items-center gap-1 font-mono text-[11px] tabular" style={{ color }}>
-        {flat ? '–' : delta > 0 ? '▲' : '▼'} {Math.abs(Math.round(delta * 100))}%
-        <span className="font-sans text-ink-400">vs prev.</span>
+        {flat ? '–' : delta > 0 ? '▲' : '▼'} {Math.abs(Math.round(delta * 100))}%<span className="font-sans text-ink-400">vs prev.</span>
       </span>
     );
   }
@@ -287,7 +300,15 @@ function Ritase() {
                 />
               </span>
               <span className="flex items-center justify-end gap-1 font-mono tabular text-ink-200">
-                {over ? <span style={{ color: STATUS.serious }} aria-label="slower than target">▲</span> : <span style={{ color: STATUS.good }} aria-label="on target">✓</span>}
+                {over ? (
+                  <span style={{ color: STATUS.serious }} aria-label="slower than target">
+                    ▲
+                  </span>
+                ) : (
+                  <span style={{ color: STATUS.good }} aria-label="on target">
+                    ✓
+                  </span>
+                )}
                 {f.cycle.toFixed(1)}m
               </span>
             </div>
@@ -297,11 +318,13 @@ function Ritase() {
       <div className="mt-1 grid grid-cols-[48px_1fr_62px] text-[10px] text-ink-500">
         <span />
         <span className="relative h-3">
-          {[lo, 25, 30, 35].filter((v) => v <= hi).map((v) => (
-            <span key={v} className="absolute -translate-x-1/2 font-mono" style={{ left: `${x(v)}%` }}>
-              {v}
-            </span>
-          ))}
+          {[lo, 25, 30, 35]
+            .filter((v) => v <= hi)
+            .map((v) => (
+              <span key={v} className="absolute -translate-x-1/2 font-mono" style={{ left: `${x(v)}%` }}>
+                {v}
+              </span>
+            ))}
         </span>
         <span className="text-right">min</span>
       </div>
@@ -344,7 +367,12 @@ function LiveList({ events, now }: { events: ViolationEvent[]; now: number }) {
               <span className="capitalize">{t.severity}</span>
             </span>
             <span className="w-[52px] text-right font-mono text-[10.5px] tabular text-ink-400">{timeAgo(e.ts, now)}</span>
-            <button onClick={() => open(e)} className="rounded-md p-1 text-ink-400 opacity-60 hover:bg-ink-800 hover:text-ink-100 group-hover:opacity-100" aria-label={`Open ${e.cameraId} in live twin`} title="Open camera in live twin">
+            <button
+              onClick={() => open(e)}
+              className="rounded-md p-1 text-ink-400 opacity-60 hover:bg-ink-800 hover:text-ink-100 group-hover:opacity-100"
+              aria-label={`Open ${e.cameraId} in live twin`}
+              title="Open camera in live twin"
+            >
               <Icon name="cctv" className="h-3.5 w-3.5" />
             </button>
           </li>
@@ -409,12 +437,16 @@ export function AnalyticsDashboard() {
           <div className="mr-auto min-w-0">
             <h1 className="flex items-center gap-2 text-[16px] font-semibold text-ink-100">
               AI visual analytics: detections & violations
-              <span className="rounded-md border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warn" title="History before this session is synthetic demo data generated from a seeded model">
+              <span
+                className="rounded-md border border-warn/40 bg-warn/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warn"
+                title="History before this session is synthetic demo data generated from a seeded model"
+              >
                 Simulated history
               </span>
             </h1>
             <p className="mt-0.5 text-[11.5px] text-ink-400">
-              {CCTV.length} cameras · 11 detection classes · {HISTORY_DAYS} days of demo history + <span className="text-cctv">{liveCount} live</span> detections this session
+              {CCTV.length} cameras · 11 detection classes · {HISTORY_DAYS} days of demo history + <span className="text-cctv">{liveCount} live</span> detections this
+              session
             </p>
           </div>
           <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
@@ -424,7 +456,10 @@ export function AnalyticsDashboard() {
           <span className="text-[10.5px] uppercase tracking-[0.12em] text-ink-500">Categories</span>
           <GroupLegend active={groups} onToggle={toggleGroup} />
           {pickedType && (
-            <button onClick={() => setPickedType(null)} className="ml-auto flex items-center gap-1 rounded-md bg-ink-800 px-2 py-0.5 text-[11px] text-ink-200 hover:bg-ink-700">
+            <button
+              onClick={() => setPickedType(null)}
+              className="ml-auto flex items-center gap-1 rounded-md bg-ink-800 px-2 py-0.5 text-[11px] text-ink-200 hover:bg-ink-700"
+            >
               Trend filtered to {TYPE_BY_ID[pickedType as keyof typeof TYPE_BY_ID].short}
               <Icon name="close" className="h-3 w-3" />
             </button>
@@ -446,7 +481,17 @@ export function AnalyticsDashboard() {
             className="xl:col-span-2"
             title="Detections over time"
             sub={`${range === '24h' ? 'Hourly' : range === '7d' ? '6-hour' : 'Daily'} buckets, stacked by category${pickedType ? ` · ${TYPE_BY_ID[pickedType as keyof typeof TYPE_BY_ID].short} only` : ''}`}
-            right={<Segmented label="Display" value={table ? 'table' : 'chart'} options={[{ id: 'chart', label: 'Chart' }, { id: 'table', label: 'Table' }]} onChange={(v) => setTable(v === 'table')} />}
+            right={
+              <Segmented
+                label="Display"
+                value={table ? 'table' : 'chart'}
+                options={[
+                  { id: 'chart', label: 'Chart' },
+                  { id: 'table', label: 'Table' },
+                ]}
+                onChange={(v) => setTable(v === 'table')}
+              />
+            }
           >
             {table ? <TrendTable buckets={buckets} groups={activeGroups} /> : <StackedTrend buckets={buckets} groups={activeGroups} height={262} />}
           </Card>
@@ -487,7 +532,16 @@ export function AnalyticsDashboard() {
           <Card title="Zone × category" sub={`${rangeLabel} · which area drives which risk`}>
             <ZoneMatrix events={cur} />
           </Card>
-          <Card title="Latest detections" sub="Newest first. The camera icon opens the feed in the live twin." right={<span className="flex items-center gap-1.5 text-[11px] text-cctv"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cctv" />Streaming</span>}>
+          <Card
+            title="Latest detections"
+            sub="Newest first. The camera icon opens the feed in the live twin."
+            right={
+              <span className="flex items-center gap-1.5 text-[11px] text-cctv">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cctv" />
+                Streaming
+              </span>
+            }
+          >
             <LiveList events={events.filter((e) => (zone === 'all' || e.zone === zone) && groups.has(TYPE_BY_ID[e.type].group))} now={now} />
           </Card>
         </div>

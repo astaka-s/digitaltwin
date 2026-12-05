@@ -1,24 +1,30 @@
 /**
  * Floating-origin coordinate normalisation.
  *
- * Site survey data arrives in UTM Zone 50S (Kalimantan) metres, e.g. an easting
- * of ~512 000 m and a northing of ~9 941 000 m. Feeding those magnitudes into a
- * 32-bit float GPU pipeline causes vertex jitter (float32 has ~7 significant
- * digits), so every survey coordinate is rebased to a local site origin before
- * it reaches Three.js. Scene axes: +X = east, +Z = south, +Y = up.
+ * The site lies in UTM Zone 50S (Tanah Bumbu, South Kalimantan). Survey
+ * coordinates have magnitudes of ~347 000 m easting and ~9 599 000 m northing,
+ * and feeding those into a 32-bit float GPU pipeline causes vertex jitter
+ * (float32 has ~7 significant digits). So every coordinate is rebased to a
+ * local site origin before it reaches Three.js: the centre of the pit outline.
+ * Scene axes: +X = east, +Z = south, +Y = up, metres.
+ *
+ * Vertical datum: scene y = 0 is the CPP pad level (≈ 15 m above sea level),
+ * set once the elevation model has loaded (see terrain/siteData.ts).
  */
 
 export const SITE_ORIGIN = {
-  easting: 512_340.0,
-  northing: 9_941_820.0,
-  elevation: 38.0, // m AHD of local datum (pit crest)
-  lat: -0.52713,
-  lon: 117.11121,
+  easting: 347_240.2,
+  northing: 9_599_203.2,
+  /** Metres above sea level of scene y = 0 (set from the DEM at load). */
+  elevation: 15,
+  lat: -3.625036734333362,
+  lon: 115.62458426775531,
   zone: '50S',
 };
 
-const M_PER_DEG_LAT = 110_574;
-const M_PER_DEG_LON = 111_320 * Math.cos((SITE_ORIGIN.lat * Math.PI) / 180);
+// Local tangent plane, matching scripts/build-site.py (imagery and DEM grid).
+const M_PER_DEG_LAT = 111_132.92 - 559.82 * Math.cos((2 * SITE_ORIGIN.lat * Math.PI) / 180);
+const M_PER_DEG_LON = 111_412.84 * Math.cos((SITE_ORIGIN.lat * Math.PI) / 180);
 
 export function utmToScene(easting: number, northing: number, elevation = SITE_ORIGIN.elevation) {
   return {
@@ -36,7 +42,7 @@ export function sceneToUtm(x: number, y: number, z: number) {
   };
 }
 
-/** Local tangent-plane approximation, accurate to centimetres over a 2 km site. */
+/** Local tangent-plane approximation: decimetre-accurate across the 17 km site. */
 export function sceneToLatLon(x: number, z: number) {
   return {
     lat: SITE_ORIGIN.lat + -z / M_PER_DEG_LAT,
@@ -52,8 +58,10 @@ export function latLonToScene(lat: number, lon: number) {
 }
 
 /**
- * Rebase threshold: if the camera ever drifts further than this from the
- * render origin, the SceneManager shifts the world root back so precision
- * stays sub-millimetre near the viewer.
+ * Rebase threshold: if the camera target drifts further than this from the
+ * render origin, the SceneManager shifts the world root back. The whole site
+ * fits inside it: at 17 km float32 still resolves ~2 mm, and three.js forms
+ * camera-relative matrices in double precision, so scene and site coordinates
+ * stay identical (zone code relies on that).
  */
-export const REBASE_DISTANCE = 4000;
+export const REBASE_DISTANCE = 60_000;

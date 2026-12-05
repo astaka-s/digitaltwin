@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { GROUPS, GROUP_COLOR, TYPE_BY_ID, type ViolationEvent, type ViolationGroup } from '../../data/violationAnalytics';
 import { CCTV } from '../../data/cctvConfig';
-import { ROAD_CENTER, COAL_ROAD_CENTER, LAYOUT } from '../../data/siteLayout';
-import { PIT, PORT_SHIFT, RIVER, TERRAIN_BOUNDS } from '../../scene/terrain/heightfield';
+import { ROAD_CENTER, COAL_ROAD_CENTER, CHECKPOINTS, JETTY, LAYOUT } from '../../data/siteLayout';
+import { PIT } from '../../scene/terrain/heightfield';
+import { site } from '../../scene/terrain/siteData';
 
 /* Shared chart primitives. Dark surface; text uses text inks, never series colour. */
 
@@ -78,7 +79,10 @@ export function GroupLegend({ active, onToggle }: { active: Set<ViolationGroup>;
 const niceAxis = (max: number) => {
   const raw = Math.max(1, max) / 4;
   const p = 10 ** Math.floor(Math.log10(raw));
-  const step = Math.max(1, [1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw)!);
+  const step = Math.max(
+    1,
+    [1, 2, 5, 10].map((m) => m * p).find((v) => v >= raw)!,
+  );
   return { step, max: step * Math.ceil(Math.max(1, max) / step) };
 };
 
@@ -325,7 +329,11 @@ export function HourHeatmap({ events }: { events: ViolationEvent[] }) {
       </div>
       <div className="mt-2 flex items-center justify-between">
         <span className="text-[10.5px] text-ink-300">
-          Peak: <span className="text-ink-100">{DOW[peak.d]} {String(peak.h).padStart(2, '0')}:00</span> ({peak.v}). Shift changes at 06:00 and 18:00.
+          Peak:{' '}
+          <span className="text-ink-100">
+            {DOW[peak.d]} {String(peak.h).padStart(2, '0')}:00
+          </span>{' '}
+          ({peak.v}). Shift changes at 06:00 and 18:00.
         </span>
         <RampLegend stops={BLUE_RAMP} lo="0" hi={String(max)} />
       </div>
@@ -336,14 +344,17 @@ export function HourHeatmap({ events }: { events: ViolationEvent[] }) {
 
 // ───────────────────────── spatial heatmap on the site plan ─────────────────────────
 
-// Crop the plan to the operating corridor (pit → jetty); outer terrain is empty bush.
-const minX = -470;
-const maxX = Math.min(TERRAIN_BOUNDS.maxX, 560 + PORT_SHIFT);
-const minZ = -150;
-const maxZ = 140;
-const CELL = 8;
+// The operating corridor, pit → jetty (scene metres). It runs ~15.5 km north →
+// south, so the plan is drawn rotated a quarter turn: north at the left, east
+// at the top, over a dimmed copy of the satellite image.
+const minX = -1550;
+const maxX = 3400;
+const minZ = -1150;
+const maxZ = 14400;
+const CELL = 30;
 const GX = Math.ceil((maxX - minX) / CELL);
 const GZ = Math.ceil((maxZ - minZ) / CELL);
+const HOVER_M = 120;
 
 export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]; height?: number }) {
   // Height follows the corridor's aspect ratio so the plan fills the card width.
@@ -353,7 +364,7 @@ export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]
 
   const density = useMemo(() => {
     const g = new Float32Array(GX * GZ);
-    const R = 3; // kernel radius in cells (~24 m)
+    const R = 4; // kernel radius in cells (~120 m)
     for (const e of events) {
       const cx = Math.floor((e.x - minX) / CELL);
       const cz = Math.floor((e.z - minZ) / CELL);
@@ -362,7 +373,7 @@ export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]
           const x = cx + dx;
           const z = cz + dz;
           if (x < 0 || z < 0 || x >= GX || z >= GZ) continue;
-          g[z * GX + x] += Math.exp(-(dx * dx + dz * dz) / 3.2);
+          g[z * GX + x] += Math.exp(-(dx * dx + dz * dz) / 4.5);
         }
     }
     let max = 0;
@@ -375,18 +386,18 @@ export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const w = el.clientWidth;
-      setSize({ w, h: Math.max(height, Math.round((w * (maxZ - minZ)) / (maxX - minX))) });
+      setSize({ w, h: Math.max(height, Math.round((w * (maxX - minX)) / (maxZ - minZ))) });
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, [ref, height]);
 
-  // Fit the site extent into the box.
-  const scale = Math.min(size.w / (maxX - minX), size.h / (maxZ - minZ));
-  const ox = (size.w - (maxX - minX) * scale) / 2;
-  const oy = (size.h - (maxZ - minZ) * scale) / 2;
-  const sx = (x: number) => ox + (x - minX) * scale;
-  const sz = (z: number) => oy + (z - minZ) * scale;
+  // Fit the rotated corridor into the box: screen u ← z (south to the right), v ← −x (east up).
+  const scale = Math.min(size.w / (maxZ - minZ), size.h / (maxX - minX));
+  const ox = (size.w - (maxZ - minZ) * scale) / 2;
+  const oy = (size.h - (maxX - minX) * scale) / 2;
+  const su = (z: number) => ox + (z - minZ) * scale;
+  const sv = (x: number) => oy + (maxX - x) * scale;
 
   useEffect(() => {
     const c = canvas.current;
@@ -395,40 +406,52 @@ export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]
     c.width = size.w * dpr;
     c.height = size.h * dpr;
     const g = c.getContext('2d')!;
+    /** Draw `img` whose pixel (i, j) sits at scene (x0 + i·mx, z0 + j·mz) in the rotated plan. */
+    const drawScene = (img: CanvasImageSource, x0: number, z0: number, mx: number, mz: number) => {
+      g.setTransform(0, -scale * mx * dpr, scale * mz * dpr, 0, (ox + (z0 - minZ) * scale) * dpr, (oy + (maxX - x0) * scale) * dpr);
+      g.drawImage(img, 0, 0);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size.w, size.h);
-    // Base plan
-    g.fillStyle = '#131c26';
-    g.fillRect(sx(minX), sz(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale);
-    g.fillStyle = '#102233';
-    g.fillRect(sx(RIVER.x0), sz(minZ), (maxX - RIVER.x0) * scale, (maxZ - minZ) * scale);
-    g.strokeStyle = '#2a3a4a';
+    // Base plan: the imagery, dimmed.
+    g.save();
+    g.beginPath();
+    g.rect(ox, oy, (maxZ - minZ) * scale, (maxX - minX) * scale);
+    g.clip();
+    const s = site();
+    g.imageSmoothingEnabled = true;
+    drawScene(
+      s.imagery,
+      s.bounds.minX,
+      s.bounds.minZ,
+      (s.bounds.maxX - s.bounds.minX) / s.imagery.naturalWidth,
+      (s.bounds.maxZ - s.bounds.minZ) / s.imagery.naturalHeight,
+    );
+    g.fillStyle = 'rgba(10, 16, 24, 0.62)';
+    g.fillRect(ox, oy, (maxZ - minZ) * scale, (maxX - minX) * scale);
+    g.restore();
+
+    const line = (pts: { x: number; z: number }[], close = false) => {
+      g.beginPath();
+      pts.forEach((p, i) => (i ? g.lineTo(su(p.z), sv(p.x)) : g.moveTo(su(p.z), sv(p.x))));
+      if (close) g.closePath();
+    };
+    g.strokeStyle = '#4b5d70';
     g.lineWidth = 1;
-    for (let k = 0; k <= 6; k++) {
-      const f = 1 - (k / 6) * (1 - PIT.floorD);
-      g.beginPath();
-      g.ellipse(sx(PIT.cx), sz(PIT.cz), PIT.rx * f * scale, PIT.rz * f * scale, 0, 0, Math.PI * 2);
-      g.stroke();
-    }
-    g.strokeStyle = '#3d4f61';
-    g.lineWidth = Math.max(2, 14 * scale);
+    line(PIT.poly, true);
+    g.stroke();
+    g.strokeStyle = '#6b7f93';
     g.lineCap = 'round';
-    g.beginPath();
-    ROAD_CENTER.forEach((p, i) => (i ? g.lineTo(sx(p.x), sz(p.z)) : g.moveTo(sx(p.x), sz(p.z))));
+    g.lineJoin = 'round';
+    g.lineWidth = 2;
+    line(ROAD_CENTER);
     g.stroke();
-    g.lineWidth = Math.max(1.5, 10 * scale);
-    g.beginPath();
-    COAL_ROAD_CENTER.forEach((p, i) => (i ? g.lineTo(sx(p.x), sz(p.z)) : g.moveTo(sx(p.x), sz(p.z))));
+    g.lineWidth = 1.5;
+    line(COAL_ROAD_CENTER);
     g.stroke();
-    g.fillStyle = '#1d2834';
-    for (const p of [LAYOUT.romStockpile, LAYOUT.cleanStockpile, LAYOUT.portStockA, LAYOUT.portStockB]) {
-      g.beginPath();
-      g.arc(sx(p.x), sz(p.z), 28 * scale, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = '#2a3a4a';
-    for (const p of [LAYOUT.crusher, LAYOUT.screens, LAYOUT.dmc]) g.fillRect(sx(p.x) - 6 * scale, sz(p.z) - 6 * scale, 12 * scale, 12 * scale);
-    g.fillRect(sx(LAYOUT.shiploader.x - 30), sz(LAYOUT.shiploader.z - 8), 40 * scale, 16 * scale);
+    line([JETTY.start, JETTY.toScene(12, 0)]);
+    g.stroke();
 
     // Density: single-hue (orange) sequential, alpha encodes magnitude. Rendered at grid
     // resolution, then upscaled with smoothing so it reads as a continuous surface.
@@ -441,35 +464,37 @@ export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]
     for (let i = 0; i < GX * GZ; i++) {
       const v = d[i] / max;
       if (v < 0.04) continue;
-      img.data.set([ORANGE_RGB[0], ORANGE_RGB[1], ORANGE_RGB[2], Math.round((0.12 + v * 0.85) * 255)], i * 4);
+      img.data.set([ORANGE_RGB[0], ORANGE_RGB[1], ORANGE_RGB[2], Math.round((0.18 + v * 0.8) * 255)], i * 4);
     }
     oc.putImageData(img, 0, 0);
-    g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    g.drawImage(off, sx(minX), sz(minZ), GX * CELL * scale, GZ * CELL * scale);
+    drawScene(off, minX, minZ, CELL, CELL);
 
-    // Cameras + zone labels
-    g.font = '600 10px Inter, system-ui, sans-serif';
+    // Cameras + labels
     for (const cam of CCTV) {
       g.fillStyle = '#33d1ff';
       g.beginPath();
-      g.arc(sx(cam.base.x), sz(cam.base.z), 2.5, 0, Math.PI * 2);
+      g.arc(su(cam.base.z), sv(cam.base.x), 2.5, 0, Math.PI * 2);
       g.fill();
     }
+    g.font = '600 10px Inter, system-ui, sans-serif';
+    g.fillStyle = INK.primary;
+    const label = (t: string, p: { x: number; z: number }, dx = 0, dy = 0) => g.fillText(t, su(p.z) + dx, sv(p.x) + dy);
+    label('OPEN PIT', { x: 1800, z: -400 }, -22, 0);
+    label('CPP', LAYOUT.plantOrigin, -8, -14);
+    for (const cp of CHECKPOINTS) label(cp.name.toUpperCase(), cp.pos, -24, -10);
+    label('NORTH SP', LAYOUT.northStockpile, -22, -12);
+    label('BUNATI PORT', LAYOUT.portStockA, -60, -16);
     g.fillStyle = INK.secondary;
-    g.fillText('OPEN PIT', sx(PIT.cx) - 22, sz(PIT.cz - PIT.rz) - 6);
-    g.fillText('HAUL ROAD', sx(-90), sz(80));
-    g.fillText('CPP', sx(110), sz(-70));
-    g.fillText('COAL HAUL ROAD', sx(420), sz(132));
-    g.fillText('PORT', sx(330 + PORT_SHIFT), sz(-75));
-    g.fillText('RIVER', sx(520 + PORT_SHIFT), sz(140));
+    label('HAULING ROAD CHR-1', { x: 2600, z: 5000 }, 0, -6);
+    label('JAVA SEA', { x: 3100, z: 14000 }, -30, 0);
   }, [density, size, scale]);
 
   const onMove = (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const wx = (e.clientX - r.left - ox) / scale + minX;
-    const wz = (e.clientY - r.top - oy) / scale + minZ;
-    const near = events.filter((ev) => Math.hypot(ev.x - wx, ev.z - wz) < 25);
+    const wz = (e.clientX - r.left - ox) / scale + minZ;
+    const wx = maxX - (e.clientY - r.top - oy) / scale;
+    const near = events.filter((ev) => Math.hypot(ev.x - wx, ev.z - wz) < HOVER_M);
     if (!near.length) return hide();
     const byType = new Map<string, number>();
     for (const ev of near) byType.set(ev.type, (byType.get(ev.type) ?? 0) + 1);
@@ -478,7 +503,7 @@ export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]
       e,
       <div>
         <div className="font-medium">
-          <span className="font-mono">{near.length}</span> detections within 25 m
+          <span className="font-mono">{near.length}</span> detections within {HOVER_M} m
         </div>
         {top.map(([t, n]) => (
           <div key={t} className="flex items-center gap-1.5 text-ink-300">

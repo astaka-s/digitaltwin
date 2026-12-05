@@ -48,11 +48,7 @@ export function SafetyKpiPanel() {
   const down = k.delta != null && k.delta < -0.03;
 
   return (
-    <CollapsiblePanel
-      title="AI safety · 24 h"
-      defaultOpen
-      summary={`${k.total} detections · ${k.crit} critical`}
-    >
+    <CollapsiblePanel title="AI safety · 24 h" defaultOpen summary={`${k.total} detections · ${k.crit} critical`}>
       <div className="flex flex-col gap-2.5 px-3">
         <div className="grid grid-cols-2 gap-1.5">
           <Tile
@@ -61,8 +57,7 @@ export function SafetyKpiPanel() {
             foot={
               k.delta == null ? null : (
                 <span className="font-mono" style={{ color: up ? BAD : down ? GOOD : undefined }}>
-                  {up ? '▲' : down ? '▼' : '–'} {Math.abs(Math.round(k.delta * 100))}%
-                  <span className="font-sans text-ink-400"> vs prev.</span>
+                  {up ? '▲' : down ? '▼' : '–'} {Math.abs(Math.round(k.delta * 100))}%<span className="font-sans text-ink-400"> vs prev.</span>
                 </span>
               )
             }

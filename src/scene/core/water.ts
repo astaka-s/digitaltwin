@@ -4,13 +4,7 @@ import * as THREE from 'three';
  * Animated water used for the river and the pit sump. Small vertex swell,
  * procedural ripple normals, sun specular, fresnel sky tint and scene fog.
  */
-export function createWaterMaterial(opts: {
-  deep: string;
-  shallow: string;
-  flow?: [number, number];
-  scale?: number;
-  opacity?: number;
-}) {
+export function createWaterMaterial(opts: { deep: string; shallow: string; flow?: [number, number]; scale?: number; opacity?: number }) {
   return new THREE.ShaderMaterial({
     transparent: true,
     fog: true,

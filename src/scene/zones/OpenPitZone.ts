@@ -4,7 +4,7 @@ import { materials } from '../core/materials';
 import { box, cyl, makeLabel, mesh, snapToGround, strut, tagPickable } from '../core/builders';
 import { createWaterMaterial } from '../core/water';
 import { buildLightTower, buildWorker } from '../core/props';
-import { heightAt, PIT, PIT_DEPTH, SUMP } from '../terrain/heightfield';
+import { heightAt, PIT, pitInset, SUMP } from '../terrain/heightfield';
 import { LAYOUT, LOAD_POSE, ZONE_LABELS } from '../../data/siteLayout';
 
 /**
@@ -117,7 +117,8 @@ export class OpenPitZone implements Zone {
 
     const exB = buildExcavator('EX-02');
     exB.root.scale.setScalar(EX_SCALE);
-    snapToGround(exB.root, -282, -18, 3.8 * EX_SCALE, 2.9 * EX_SCALE);
+    const lf = LAYOUT.loadFace;
+    snapToGround(exB.root, lf.x - 75, lf.z - 35, 3.8 * EX_SCALE, 2.9 * EX_SCALE);
     exB.dumpYaw = 0.6;
     exB.digYaw = 2.3;
     exB.period = 18;
@@ -132,7 +133,7 @@ export class OpenPitZone implements Zone {
     this.sumpMat = createWaterMaterial({ deep: '#3a3a28', shallow: '#6a6142', scale: 0.25, opacity: 0.94, flow: [0.2, 0.1] });
     this.sumpWater = new THREE.Mesh(new THREE.CircleGeometry(SUMP.r * 0.98, 48), this.sumpMat);
     this.sumpWater.rotation.x = -Math.PI / 2;
-    this.sumpWater.position.set(SUMP.x, -PIT_DEPTH - SUMP.depth, SUMP.z);
+    this.sumpWater.position.set(SUMP.x, SUMP.y - SUMP.depth, SUMP.z);
     this.sumpWater.userData.noXray = true;
     tagPickable(this.sumpWater, 'SUMP-01', 'machine');
     this.root.add(this.sumpWater);
@@ -145,15 +146,17 @@ export class OpenPitZone implements Zone {
     snapToGround(pump, pumpX, SUMP.z, 1.8, 1.0);
     tagPickable(pump, 'SUMP-01', 'machine');
     this.root.add(pump);
-    // HDPE discharge line climbing the north wall, resting on the benches.
+    // HDPE discharge line across the floor and up the south highwall, resting on the benches.
     const pipePts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 80; i++) {
-      const t = i / 80;
-      const x = pumpX + 2 + t * 18;
-      const z = SUMP.z - t * (PIT.rz * 1.05 + SUMP.z);
+    const inward = LAYOUT.wall.inward;
+    const run = pitInset(SUMP.x, SUMP.z) + 25;
+    for (let i = 0; i <= 240; i++) {
+      const t = i / 240;
+      const x = pumpX + 2 - inward.x * run * t;
+      const z = SUMP.z + 3 - inward.z * run * t;
       pipePts.push(new THREE.Vector3(x, heightAt(x, z) + 0.32, z));
     }
-    const pipe = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pipePts), 160, 0.3, 8), m.rubber);
+    const pipe = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pipePts), 480, 0.3, 8), m.rubber);
     this.root.add(pipe);
 
     // ── Slope stability radar on the south crest ─────────────
@@ -180,7 +183,10 @@ export class OpenPitZone implements Zone {
     dish.position.x = 0.4;
     this.radarHead.add(dish, box(0.8, 0.8, 0.8, m.steelDark));
     radar.add(this.radarHead);
-    const radarDir = Math.atan2(-((PIT.cz - PIT.rz * 0.82) - LAYOUT.radar.z), PIT.cx + 10 - LAYOUT.radar.x);
+    // Faces the monitored highwall section (mid-height of the bench stack).
+    const wallMid = LAYOUT.wall.crest.clone().addScaledVector(inward, PIT.pitch * PIT.benches * 0.5);
+    const radarDir = Math.atan2(-(wallMid.z - LAYOUT.radar.z), wallMid.x - LAYOUT.radar.x);
+    const wallRange = Math.hypot(wallMid.x - LAYOUT.radar.x, wallMid.z - LAYOUT.radar.z);
     radar.rotation.y = radarDir;
     snapToGround(radar, LAYOUT.radar.x, LAYOUT.radar.z, 3, 1.4);
     tagPickable(radar, 'RAD-01', 'machine');
@@ -195,8 +201,8 @@ export class OpenPitZone implements Zone {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const beamGeo = new THREE.ConeGeometry(16, 200, 3, 1, true);
-    beamGeo.translate(0, -100, 0);
+    const beamGeo = new THREE.ConeGeometry(wallRange * 0.12, wallRange, 3, 1, true);
+    beamGeo.translate(0, -wallRange / 2, 0);
     beamGeo.rotateZ(Math.PI / 2);
     beamGeo.scale(1, 0.15, 1);
     this.radarBeam = new THREE.Mesh(beamGeo, this.radarBeamMat);
@@ -204,16 +210,16 @@ export class OpenPitZone implements Zone {
     this.radarBeam.userData.noPick = true;
     this.radarHead.add(this.radarBeam);
 
-    // North-wall deformation overlay (visible when radar alarms)
-    const wallGeo = new THREE.PlaneGeometry(110, 40, 40, 16);
+    // Highwall deformation overlay (visible when radar alarms): a 220 m stretch
+    // of the monitored wall, from just below the crest to the bench toe.
+    const wallGeo = new THREE.PlaneGeometry(220, 40, 88, 48);
     const wp = wallGeo.attributes.position as THREE.BufferAttribute;
+    const W = LAYOUT.wall;
     for (let i = 0; i < wp.count; i++) {
       const lx = wp.getX(i);
-      const ly = wp.getY(i);
-      // Map plane onto the north wall surface via the heightfield.
-      const x = PIT.cx + 10 + lx;
-      const zr = -PIT.rz * (0.62 + (ly + 20) / 40 * 0.4);
-      const z = PIT.cz + zr * Math.sqrt(Math.max(0.05, 1 - ((x - PIT.cx) / PIT.rx) ** 2));
+      const d = 20 + ((wp.getY(i) + 20) / 40) * (PIT.pitch * PIT.benches - 30);
+      const x = W.crest.x + W.along.x * lx + W.inward.x * d;
+      const z = W.crest.z + W.along.z * lx + W.inward.z * d;
       wp.setXYZ(i, x, heightAt(x, z) + 0.35, z);
     }
     wallGeo.computeVertexNormals();
@@ -226,13 +232,13 @@ export class OpenPitZone implements Zone {
     this.root.add(this.wallOverlay);
 
     // ── Lighting towers & ground crew ────────────────────────
-    this.root.add(buildLightTower(-286, 30, 0.6));
-    this.root.add(buildLightTower(-336, -8, -0.4));
-    this.root.add(buildLightTower(-168, 18, 1.4));
+    this.root.add(buildLightTower(lf.x + 16, lf.z + 30, 0.6));
+    this.root.add(buildLightTower(lf.x - 40, lf.z - 6, -0.4));
+    this.root.add(buildLightTower(LAYOUT.rampFoot.x + 20, LAYOUT.rampFoot.z - 25, 1.4));
     const crew: [number, number, boolean][] = [
-      [-305, 24, true],
-      [-308, 26, true],
-      [-271, -22, true],
+      [lf.x - 22, lf.z + 26, true],
+      [lf.x - 25, lf.z + 28, true],
+      [lf.x + 32, lf.z - 20, true],
     ];
     for (const [x, z, ok] of crew) {
       const w = buildWorker(ok);
@@ -242,7 +248,7 @@ export class OpenPitZone implements Zone {
     }
 
     const label = makeLabel(ZONE_LABELS.pit, { px: 1.15 });
-    label.position.set(PIT.cx, 30, PIT.cz - PIT.rz - 10);
+    label.position.set(LAYOUT.pitCenter.x, PIT.crestY + 70, LAYOUT.pitCenter.z);
     this.root.add(label);
   }
 
@@ -288,7 +294,7 @@ export class OpenPitZone implements Zone {
     }
 
     // Sump level drives the water plane height (bowl depth 3.2 m).
-    const floor = -PIT_DEPTH - SUMP.depth;
+    const floor = SUMP.y - SUMP.depth;
     this.sumpWater.position.y = floor + 0.15 + plant.sumpLevel * (SUMP.depth - 0.4);
     this.sumpMat.uniforms.uTime.value = ctx.t;
 

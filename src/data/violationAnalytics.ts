@@ -1,6 +1,15 @@
 import { create } from 'zustand';
 import { CCTV } from './cctvConfig';
-import { pitD, PADS, PORT_SHIFT } from '../scene/terrain/heightfield';
+import { inPit } from '../scene/terrain/heightfield';
+import { CHECKPOINTS, CPP_PAD, LAYOUT, PORT_PAD } from './siteLayout';
+
+// Named spots the detection hotspots cluster around (scene metres).
+const pl = (x: number, z: number) => ({ x: LAYOUT.plantOrigin.x + x, z: LAYOUT.plantOrigin.z + z });
+const LF = LAYOUT.loadFace;
+const at = (p: { x: number; z: number }, dx = 0, dz = 0) => ({ x: p.x + dx, z: p.z + dz });
+const ramp = (t: number) => ({ x: LAYOUT.rampTop.x + (LAYOUT.rampFoot.x - LAYOUT.rampTop.x) * t, z: LAYOUT.rampTop.z + (LAYOUT.rampFoot.z - LAYOUT.rampTop.z) * t });
+const MT = CHECKPOINTS[0].pos;
+const TK = CHECKPOINTS[1].pos;
 import { telemetry, type AlertEvent } from './mockTelemetryStream';
 
 /**
@@ -11,17 +20,7 @@ import { telemetry, type AlertEvent } from './mockTelemetryStream';
 
 export type ViolationGroup = 'traffic' | 'people' | 'equipment' | 'fire';
 export type ViolationTypeId =
-  | 'overspeed'
-  | 'cycle-time'
-  | 'illegal-access'
-  | 'left-overtake'
-  | 'person-proximity'
-  | 'no-ppe'
-  | 'machine-proximity'
-  | 'overheat'
-  | 'smoke'
-  | 'fire'
-  | 'oil-spill';
+  'overspeed' | 'cycle-time' | 'illegal-access' | 'left-overtake' | 'person-proximity' | 'no-ppe' | 'machine-proximity' | 'overheat' | 'smoke' | 'fire' | 'oil-spill';
 
 export type Zone = 'pit' | 'haul' | 'plant' | 'port';
 export type Severity = 'critical' | 'warning' | 'info';
@@ -72,9 +71,11 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => night(h) * (h >= 17 && h <= 19 ? 1.3 : 1),
     trend: (t) => 0.9 + t * 0.25,
     anchors: [
-      { x: -150, z: 4, spread: 22, w: 3 },
-      { x: -80, z: 36, spread: 26, w: 2 },
-      { x: 0, z: 48, spread: 18, w: 1.2 },
+      { ...ramp(0.35), spread: 22, w: 3 },
+      { ...pl(-80, 36), spread: 26, w: 2 },
+      { ...pl(0, 48), spread: 18, w: 1.2 },
+      { ...at(MT, 0, 60), spread: 60, w: 1.6 },
+      { ...at(TK, 0, 120), spread: 80, w: 1.2 },
     ],
   },
   {
@@ -87,8 +88,8 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => shiftChange(h),
     trend: () => 1,
     anchors: [
-      { x: -318, z: 16, spread: 12, w: 2 },
-      { x: 30, z: 12, spread: 10, w: 1.5 },
+      { ...at(LF, 6, 2), spread: 12, w: 2 },
+      { ...pl(30, 12), spread: 10, w: 1.5 },
     ],
   },
   {
@@ -101,9 +102,9 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => dayWork(h),
     trend: (t) => 1.2 - t * 0.3,
     anchors: [
-      { x: -28, z: 58, spread: 10, w: 2 },
-      { x: 20, z: 42, spread: 12, w: 1 },
-      { x: 380 + PORT_SHIFT, z: 60, spread: 14, w: 1 },
+      { ...pl(-28, 58), spread: 10, w: 2 },
+      { ...pl(20, 42), spread: 12, w: 1 },
+      { ...at(LAYOUT.transferTower, -10, -12), spread: 14, w: 1 },
     ],
   },
   {
@@ -116,8 +117,8 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => night(h) * shiftChange(h) * 0.8,
     trend: () => 1,
     anchors: [
-      { x: -105, z: 22, spread: 20, w: 2 },
-      { x: -45, z: 52, spread: 16, w: 1.5 },
+      { ...ramp(0.1), spread: 20, w: 2 },
+      { ...pl(-45, 52), spread: 16, w: 1.5 },
     ],
   },
   {
@@ -130,10 +131,10 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => dayWork(h) * shiftChange(h),
     trend: (t) => 1.1 - t * 0.2,
     anchors: [
-      { x: -321, z: 28, spread: 9, w: 2.5 },
-      { x: -282, z: -18, spread: 9, w: 1.5 },
-      { x: 35, z: 6, spread: 9, w: 1.5 },
-      { x: 450 + PORT_SHIFT, z: -8, spread: 10, w: 1 },
+      { ...at(LF, -2, 14), spread: 9, w: 2.5 },
+      { ...at(LF, -75, -35), spread: 9, w: 1.5 },
+      { ...pl(35, 6), spread: 9, w: 1.5 },
+      { ...at(LAYOUT.shiploader), spread: 10, w: 1 },
     ],
   },
   {
@@ -146,10 +147,10 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => dayWork(h) * afternoonHeat(h),
     trend: (t) => 1.35 - t * 0.55, // site PPE campaign is working
     anchors: [
-      { x: 30, z: 15, spread: 9, w: 2.5 },
-      { x: 118, z: 4, spread: 10, w: 2 },
-      { x: 430 + PORT_SHIFT, z: -8, spread: 12, w: 1.2 },
-      { x: 88, z: -32, spread: 8, w: 1 },
+      { ...pl(30, 15), spread: 9, w: 2.5 },
+      { ...pl(118, 4), spread: 10, w: 2 },
+      { ...at(LAYOUT.shiploader, -12, 0), spread: 12, w: 1.2 },
+      { ...pl(88, -32), spread: 8, w: 1 },
     ],
   },
   {
@@ -162,9 +163,9 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => night(h) * shiftChange(h),
     trend: () => 1,
     anchors: [
-      { x: -318, z: 14, spread: 12, w: 2.5 },
-      { x: -205, z: 0, spread: 20, w: 1.5 },
-      { x: 205, z: -8, spread: 18, w: 1 },
+      { ...at(LF, 6, 0), spread: 12, w: 2.5 },
+      { ...ramp(0.7), spread: 20, w: 1.5 },
+      { ...pl(205, -8), spread: 18, w: 1 },
     ],
   },
   {
@@ -177,9 +178,9 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => afternoonHeat(h) * 1.2,
     trend: (t) => 0.9 + t * 0.2,
     anchors: [
-      { x: 62, z: -8, spread: 8, w: 2 },
-      { x: 92, z: -8, spread: 14, w: 1.2 },
-      { x: -205, z: 0, spread: 24, w: 1.5 },
+      { ...pl(62, -8), spread: 8, w: 2 },
+      { ...pl(92, -8), spread: 14, w: 1.2 },
+      { ...ramp(0.7), spread: 24, w: 1.5 },
     ],
   },
   {
@@ -192,9 +193,9 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => afternoonHeat(h),
     trend: (t) => 0.8 + t * 0.4,
     anchors: [
-      { x: 205, z: -8, spread: 18, w: 2 },
-      { x: 70, z: -58, spread: 14, w: 1.2 },
-      { x: 320 + PORT_SHIFT, z: 30, spread: 16, w: 1.5 },
+      { ...pl(205, -8), spread: 18, w: 2 },
+      { ...pl(70, -58), spread: 14, w: 1.2 },
+      { ...at(LAYOUT.portStockB), spread: 16, w: 1.5 },
     ],
   },
   {
@@ -207,8 +208,8 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => afternoonHeat(h),
     trend: () => 1,
     anchors: [
-      { x: 205, z: -8, spread: 14, w: 2 },
-      { x: -62, z: 82, spread: 6, w: 0.6 },
+      { ...pl(205, -8), spread: 14, w: 2 },
+      { ...pl(-62, 82), spread: 6, w: 0.6 },
     ],
   },
   {
@@ -221,10 +222,10 @@ export const VIOLATION_TYPES: ViolationType[] = [
     hourly: (h) => dayWork(h),
     trend: () => 1,
     anchors: [
-      { x: -62, z: 82, spread: 9, w: 2 },
-      { x: -168, z: 18, spread: 10, w: 1 },
-      { x: 450 + PORT_SHIFT, z: -8, spread: 10, w: 1 },
-      { x: -282, z: -18, spread: 8, w: 0.8 },
+      { ...pl(-62, 82), spread: 9, w: 2 },
+      { ...ramp(0.55), spread: 10, w: 1 },
+      { ...at(LAYOUT.shiploader), spread: 10, w: 1 },
+      { ...at(LF, -75, -35), spread: 8, w: 0.8 },
     ],
   },
 ];
@@ -245,13 +246,12 @@ export interface ViolationEvent {
 }
 
 export function zoneOf(x: number, z: number): Zone {
-  if (pitD(x, z) < 1.05) return 'pit';
-  if (x < 20) return 'haul';
-  if (x < 265) return 'plant';
-  // Between the CPP and the port stockyard: the CHR-1 coal haul road.
-  const port = PADS[1];
-  if (x < port.x - port.rx - 10) return 'haul';
-  return 'port';
+  if (inPit(x, z)) return 'pit';
+  // Port: the stockyard and everything seaward of it.
+  if (z > PORT_PAD.z - PORT_PAD.rz - 40) return 'port';
+  // CPP pad (from the ROM hopper east); HR-1 and CHR-1 elsewhere count as haul.
+  if (Math.hypot((x - CPP_PAD.x) / CPP_PAD.rx, (z - CPP_PAD.z) / CPP_PAD.rz) < 1.1 && x > LAYOUT.hopper.x - 8) return 'plant';
+  return 'haul';
 }
 
 function nearestCamera(x: number, z: number) {
@@ -399,12 +399,7 @@ export function filterEvents(events: ViolationEvent[], f: Filters, now: number, 
   const span = RANGE_MS[f.range];
   const hi = now - span * offsetPeriods;
   const lo = hi - span;
-  return events.filter(
-    (e) =>
-      (ignoreRange || (e.ts > lo && e.ts <= hi)) &&
-      (f.zone === 'all' || e.zone === f.zone) &&
-      f.groups.has(TYPE_BY_ID[e.type].group),
-  );
+  return events.filter((e) => (ignoreRange || (e.ts > lo && e.ts <= hi)) && (f.zone === 'all' || e.zone === f.zone) && f.groups.has(TYPE_BY_ID[e.type].group));
 }
 
 export { HOUR, DAY };

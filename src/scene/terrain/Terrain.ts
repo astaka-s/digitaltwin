@@ -1,24 +1,11 @@
 import * as THREE from 'three';
 import { patchTerrainMaterial } from './terrainShader';
-import {
-  heightAt,
-  pitD,
-  distToRoad,
-  rampWeight,
-  PADS,
-  PIT,
-  PIT_DEPTH,
-  RIVER,
-  SUMP,
-  TERRAIN_BOUNDS,
-  smoothstep,
-} from './heightfield';
+import { groundAt, heightAt, padD, PADS, PIT, pitInset, roadQuery, SEA_Y, smoothstep, SUMP, TERRAIN_BOUNDS } from './heightfield';
+import { site } from './siteData';
 
 const C = (hex: string) => new THREE.Color(hex);
 const PAL = {
   forest: C('#2c4223'),
-  forest2: C('#3d5a2c'),
-  grass: C('#5d6e38'),
   cleared: C('#8a6a48'),
   overburden: C('#9a6b45'),
   sandstone: C('#a89070'),
@@ -26,23 +13,22 @@ const PAL = {
   coal: C('#17171a'),
   benchTop: C('#a3876a'),
   road: C('#8b5e3c'),
-  roadWorn: C('#a07454'),
   pad: C('#77736b'),
   mud: C('#4e4031'),
-  riverBed: C('#3b3226'),
+  seabed: C('#5a5440'),
 };
 
 function strataColor(depth: number, out: THREE.Color) {
-  // depth in metres below crest (positive)
+  // depth in metres below the pit crest (positive)
   const seams = [
-    [13.5, 16.5],
-    [29, 33],
-    [44, 49],
+    [24, 27.5],
+    [52, 57],
+    [96, 112],
   ];
   for (const [a, b] of seams) if (depth > a && depth < b) return out.copy(PAL.coal);
   const band = Math.sin(depth * 0.9) * 0.5 + 0.5;
-  if (depth < 8) return out.copy(PAL.overburden).lerp(PAL.cleared, band * 0.4);
-  if (depth < 26) return out.copy(PAL.sandstone).lerp(PAL.claystone, band * 0.6);
+  if (depth < 10) return out.copy(PAL.overburden).lerp(PAL.cleared, band * 0.4);
+  if (depth < 45) return out.copy(PAL.sandstone).lerp(PAL.claystone, band * 0.6);
   return out.copy(PAL.claystone).lerp(PAL.sandstone, band * 0.35);
 }
 
@@ -51,102 +37,173 @@ function hash(x: number, z: number) {
   return s - Math.floor(s);
 }
 
+const CHUNK = 400;
+
+/** Grid spacing for one tile: fine where the pit benches are, coarse over plantation and sea. */
+function tileStep(x0: number, z0: number) {
+  let pit = false;
+  let pitEdge = false;
+  let busy = false;
+  let land = false;
+  for (let i = 0; i <= 8; i++)
+    for (let j = 0; j <= 8; j++) {
+      const x = x0 + (i / 8) * CHUNK;
+      const z = z0 + (j / 8) * CHUNK;
+      const d = pitInset(x, z);
+      if (d > -70) pit = true;
+      if (d > -70 && d < PIT.deepInset + 30) pitEdge = true;
+      if (roadQuery(x, z).d < 70 || PADS.some((p) => padD(p, x, z) < 1.8)) busy = true;
+      if (groundAt(x, z) > SEA_Y - 0.5) land = true;
+    }
+  if (pitEdge) return 5;
+  if (pit) return 10;
+  if (busy) return 8;
+  return land ? 25 : 50;
+}
+
 export function buildTerrain() {
   const { minX, maxX, minZ, maxZ } = TERRAIN_BOUNDS;
-  const step = 1.6;
-  const nx = Math.round((maxX - minX) / step);
-  const nz = Math.round((maxZ - minZ) / step);
-  const geo = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ, nx, nz);
-  geo.rotateX(-Math.PI / 2);
-  geo.translate((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
-
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  // Pass 1: heights, then normals from the mesh itself (cheaper than sampling the field).
-  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
-  geo.computeVertexNormals();
-  const nrm = geo.attributes.normal as THREE.BufferAttribute;
-
-  const colors = new Float32Array(pos.count * 3);
-  const mask = new Float32Array(pos.count * 4);
-  const roadD = new Float32Array(pos.count);
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const colors: number[] = [];
+  const mask: number[] = [];
+  const roadD: number[] = [];
+  const index: number[] = [];
   const col = new THREE.Color();
   const tmp = new THREE.Color();
 
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const y = pos.getY(i);
-    const slope = 1 - nrm.getY(i);
-    const d = pitD(x, z);
+  const pushVertex = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
+    const slope = 1 - ny;
     const noise = hash(Math.floor(x / 3), Math.floor(z / 3));
-    const dr = distToRoad(x, z);
-    let padW = 0;
+    const cut = groundAt(x, z) - y;
+    const d = pitInset(x, z);
+    const pitW = d > -45 ? smoothstep(0.6, 2.5, cut) : 0;
+    const r = roadQuery(x, z);
 
-    if (d < 1.0) {
-      // Pit: strata on faces, dusty bench tops, haul ramp.
-      const depth = -y;
+    // Pit: strata on faces, dusty bench tops, coal floor, sump mud.
+    if (pitW > 0) {
+      const depth = PIT.crestY - y;
       if (slope > 0.06) strataColor(depth, col);
-      else col.copy(PAL.benchTop).lerp(PAL.claystone, (depth / PIT_DEPTH) * 0.6);
-      if (depth > PIT_DEPTH - 1) col.copy(PAL.coal).lerp(PAL.claystone, 0.25 + noise * 0.15);
-      const rw = rampWeight(x, z);
-      if (rw > 0.5) col.lerp(PAL.road, rw * 0.85);
+      else col.copy(PAL.benchTop).lerp(PAL.claystone, Math.min(1, depth / (PIT.crestY - PIT.deepY)) * 0.6);
+      if (y < PIT.deepY + 1.5) col.copy(PAL.coal).lerp(PAL.claystone, 0.25 + noise * 0.15);
       const sd = Math.hypot(x - SUMP.x, z - SUMP.z) / SUMP.r;
-      if (sd < 1.15) col.lerp(PAL.mud, smoothstep(1.15, 0.7, sd));
-    } else {
-      // Natural ground: forest floor -> cleared buffer near pit/pads/road.
-      col.copy(PAL.forest).lerp(PAL.forest2, noise * 0.7);
-      if (noise > 0.82) col.lerp(PAL.grass, 0.5);
-      const pitBuffer = smoothstep(1.28, 1.02, d);
-      col.lerp(PAL.cleared, pitBuffer);
-      for (const p of PADS) {
-        const pd = Math.hypot((x - p.x) / p.rx, (z - p.z) / p.rz);
-        const w = smoothstep(1.12, 0.96, pd);
-        padW = Math.max(padW, w);
-        col.lerp(PAL.pad, w);
-        col.lerp(PAL.cleared, smoothstep(1.35, 1.12, pd) * 0.65 * (pd > 1.12 ? 1 : 0));
-      }
+      if (sd < 1.4) col.lerp(PAL.mud, smoothstep(1.4, 0.8, sd));
+      col.lerp(PAL.cleared, 1 - pitW);
+    } else col.copy(PAL.cleared);
+
+    // Pads: compacted gravel with a cleared ring.
+    let padW = 0;
+    let ring = 0;
+    for (const p of PADS) {
+      const pd = padD(p, x, z);
+      padW = Math.max(padW, smoothstep(1.12, 0.96, pd));
+      ring = Math.max(ring, smoothstep(1.45, 1.1, pd));
     }
-    // Haul road (on top of everything except river).
-    let roadT = 0;
-    if (dr < 13) {
-      roadT = smoothstep(11, 8.5, dr);
-      tmp.copy(PAL.road).lerp(PAL.roadWorn, Math.abs(Math.sin(dr * 0.9)) * 0.4 + noise * 0.15);
-      col.lerp(tmp, roadT);
-      col.lerp(PAL.cleared, smoothstep(13, 10.5, dr) * (1 - roadT) * 0.8);
-    }
-    const ramp = d < 1 ? rampWeight(x, z) : 0;
-    // River banks / bed.
-    const bank = smoothstep(RIVER.x0 - 34, RIVER.x0 + 6, x);
-    col.lerp(PAL.mud, bank);
-    if (y < RIVER.waterY - 1) col.lerp(PAL.riverBed, 0.8);
+    col.lerp(PAL.pad, padW * (1 - pitW));
+
+    // Roads: running surface under the road mesh, cleared shoulders.
+    const roadT = smoothstep(r.half + 2, r.half - 1, r.d);
+    const shoulder = smoothstep(r.half + 12, r.half + 3, r.d);
+    tmp.copy(PAL.road).lerp(PAL.cleared, noise * 0.2);
+    col.lerp(tmp, roadT);
+
+    const sea = smoothstep(SEA_Y - 0.2, SEA_Y - 1.2, y);
+    col.lerp(PAL.seabed, sea);
 
     const v = 0.9 + noise * 0.2;
-    colors[i * 3] = col.r * v;
-    colors[i * 3 + 1] = col.g * v;
-    colors[i * 3 + 2] = col.b * v;
+    colors.push(col.r * v, col.g * v, col.b * v);
+    const proc = Math.max(pitW, padW, roadT, sea);
+    // Imagery weight: natural ground; cleared rings/shoulders keep a faded image.
+    const nat = (1 - proc) * (1 - 0.55 * Math.max(ring * (1 - padW), shoulder * (1 - roadT)));
+    mask.push(roadT, pitW, padW, nat);
+    roadD.push(Math.min(r.d, 40));
+    pos.push(x, y, z);
+    nrm.push(nx, ny, nz);
+  };
 
-    const pitW = smoothstep(1.02, 0.98, d);
-    const cleared = Math.max(smoothstep(1.28, 1.02, d), smoothstep(16, 11, dr));
-    mask[i * 4] = Math.max(roadT, ramp);
-    mask[i * 4 + 1] = pitW * (1 - ramp);
-    mask[i * 4 + 2] = padW;
-    mask[i * 4 + 3] = (1 - pitW) * (1 - padW) * (1 - roadT) * (1 - bank) * (1 - cleared * 0.7);
-    // Ruts follow the in-pit ramp too: measure across the ramp there.
-    roadD[i] = ramp > 0.5 ? Math.abs(z - PIT.cz) : Math.min(dr, 40);
+  let tiles = 0;
+  for (let z0 = minZ; z0 < maxZ - 1; z0 += CHUNK) {
+    for (let x0 = minX; x0 < maxX - 1; x0 += CHUNK) {
+      const w = Math.min(CHUNK, maxX - x0);
+      const dpt = Math.min(CHUNK, maxZ - z0);
+      const step = tileStep(x0, z0);
+      const nx = Math.max(1, Math.round(w / step));
+      const nz = Math.max(1, Math.round(dpt / step));
+      const sx = w / nx;
+      const sz = dpt / nz;
+      // Heights with a one-cell border so normals match across tile seams.
+      const H = new Float32Array((nx + 3) * (nz + 3));
+      for (let j = -1; j <= nz + 1; j++) for (let i = -1; i <= nx + 1; i++) H[(j + 1) * (nx + 3) + (i + 1)] = heightAt(x0 + i * sx, z0 + j * sz);
+      const h = (i: number, j: number) => H[(j + 1) * (nx + 3) + (i + 1)];
+      const base = pos.length / 3;
+      for (let j = 0; j <= nz; j++) {
+        for (let i = 0; i <= nx; i++) {
+          const ddx = (h(i + 1, j) - h(i - 1, j)) / (2 * sx);
+          const ddz = (h(i, j + 1) - h(i, j - 1)) / (2 * sz);
+          const l = Math.hypot(ddx, 1, ddz);
+          pushVertex(x0 + i * sx, h(i, j), z0 + j * sz, -ddx / l, 1 / l, -ddz / l);
+        }
+      }
+      const row = nx + 1;
+      for (let j = 0; j < nz; j++)
+        for (let i = 0; i < nx; i++) {
+          const a = base + j * row + i;
+          index.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+        }
+      // Skirts: hang each tile edge down so resolution changes never open cracks.
+      const drop = 2.5 + step * 0.3;
+      const edges: number[][] = [
+        Array.from({ length: row }, (_, i) => base + i), // north
+        Array.from({ length: row }, (_, i) => base + nz * row + (nx - i)), // south (reversed)
+        Array.from({ length: nz + 1 }, (_, j) => base + (nz - j) * row), // west (reversed)
+        Array.from({ length: nz + 1 }, (_, j) => base + j * row + nx), // east
+      ];
+      for (const e of edges) {
+        const sb = pos.length / 3;
+        for (const vi of e) {
+          pos.push(pos[vi * 3], pos[vi * 3 + 1] - drop, pos[vi * 3 + 2]);
+          nrm.push(nrm[vi * 3], nrm[vi * 3 + 1], nrm[vi * 3 + 2]);
+          colors.push(colors[vi * 3], colors[vi * 3 + 1], colors[vi * 3 + 2]);
+          mask.push(mask[vi * 4], mask[vi * 4 + 1], mask[vi * 4 + 2], mask[vi * 4 + 3]);
+          roadD.push(roadD[vi]);
+        }
+        for (let k = 0; k < e.length - 1; k++) {
+          // Both windings: the gap a skirt covers can be seen from either side.
+          index.push(e[k], e[k + 1], sb + k, e[k + 1], sb + k + 1, sb + k);
+          index.push(e[k], sb + k, e[k + 1], e[k + 1], sb + k, sb + k + 1);
+        }
+      }
+      tiles++;
+    }
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setAttribute('aMask', new THREE.BufferAttribute(mask, 4));
-  geo.setAttribute('aRoadD', new THREE.BufferAttribute(roadD, 1));
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('aMask', new THREE.Float32BufferAttribute(mask, 4));
+  geo.setAttribute('aRoadD', new THREE.Float32BufferAttribute(roadD, 1));
+  geo.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(index, 1) : new THREE.Uint16BufferAttribute(index, 1));
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+
+  const s = site();
+  const imagery = new THREE.Texture(s.imagery);
+  imagery.colorSpace = THREE.SRGBColorSpace;
+  imagery.flipY = false;
+  imagery.anisotropy = 8;
+  imagery.generateMipmaps = true;
+  imagery.minFilter = THREE.LinearMipmapLinearFilter;
+  imagery.wrapS = imagery.wrapT = THREE.ClampToEdgeWrapping;
+  imagery.needsUpdate = true;
 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  const uniforms = patchTerrainMaterial(mat);
+  const uniforms = patchTerrainMaterial(mat, imagery, s.bounds);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.name = 'terrain';
   mesh.userData.isTerrain = true;
   mesh.userData.uniforms = uniforms;
+  mesh.userData.stats = { tiles, vertices: pos.length / 3, triangles: index.length / 3 };
   return mesh;
 }
-
-export const PIT_RIM_Y = 0;
-export { PIT };

@@ -75,7 +75,10 @@ export class Stockpile {
   private thermal: THREE.ShaderMaterial;
   private thermalOn = false;
 
-  constructor(public state: StockpileState, private stream: MockTelemetryStream) {
+  constructor(
+    public state: StockpileState,
+    private stream: MockTelemetryStream,
+  ) {
     const { radius, height, center } = state;
     const geo = new THREE.ConeGeometry(radius, height, 64, 14, true);
     geo.translate(0, height / 2, 0);

@@ -9,6 +9,7 @@ import { CctvPip } from './CctvPip';
 import { CameraWall } from './CameraWall';
 import { SafetyKpiPanel } from './SafetyKpiPanel';
 import { AnalyticsDashboard } from '../Analytics/AnalyticsDashboard';
+import { site } from '../../scene/terrain/siteData';
 
 const KEY_PRESETS: Record<string, PresetId> = { '0': 'overview', '1': 'pit', '2': 'haul', '3': 'plant', '4': 'coal', '5': 'port' };
 
@@ -56,30 +57,35 @@ export function HUD() {
       {view === 'analytics' ? (
         <AnalyticsDashboard />
       ) : (
-      <div className="flex min-h-0 flex-1 gap-3">
-        <div className="scroll-thin pointer-events-auto flex w-[244px] shrink-0 flex-col gap-3 overflow-y-auto">
-          <SafetyKpiPanel />
-          <CameraPresets />
-          <ViewModeToggles />
-          <SimulationControls />
-        </div>
-        <div className="relative flex min-w-0 flex-1 flex-col justify-end">
-          <div className="absolute left-0 top-0">
-            <HoverChip />
+        <div className="flex min-h-0 flex-1 gap-3">
+          <div className="scroll-thin pointer-events-auto flex w-[244px] shrink-0 flex-col gap-3 overflow-y-auto">
+            <SafetyKpiPanel />
+            <CameraPresets />
+            <ViewModeToggles />
+            <SimulationControls />
           </div>
-          <div className="flex items-end justify-between gap-3">
-            <ObjectInspector />
-            <span className="flex-1" />
-            <CctvPip />
+          <div className="relative flex min-w-0 flex-1 flex-col justify-end">
+            <div className="absolute left-0 top-0">
+              <HoverChip />
+            </div>
+            <div className="flex items-end justify-between gap-3">
+              <ObjectInspector />
+              <span className="flex-1" />
+              <CctvPip />
+            </div>
+          </div>
+          <div className="flex min-h-0 w-[360px] shrink-0 flex-col gap-3">
+            <div className="flex min-h-0 flex-1 flex-col">
+              <AlertFeed />
+            </div>
+            <CameraWall />
           </div>
         </div>
-        <div className="flex min-h-0 w-[360px] shrink-0 flex-col gap-3">
-          <div className="flex min-h-0 flex-1 flex-col">
-            <AlertFeed />
-          </div>
-          <CameraWall />
+      )}
+      {view !== 'analytics' && (
+        <div className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-ink-950/55 px-2 py-0.5 text-[10px] text-ink-200">
+          {site().attribution}
         </div>
-      </div>
       )}
       {!ready && (
         <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-ink-950">

@@ -3,3 +3,4 @@ dist
 verify-out
 .DS_Store
 .claude/
+.site-cache

@@ -1,109 +1,22 @@
 /**
- * Analytic site heightfield. Every placed asset (buildings, conveyors, trucks,
- * cameras) queries `heightAt` so geometry sits exactly on the rendered terrain
- * mesh, which is generated from the same function.
+ * Site heightfield: the real elevation model (scripts/build-site.py) with the
+ * mine's earthworks applied on top: the benched open pit cut into the surveyed
+ * crest outline, roads graded to smooth profiles and flat working pads. Every
+ * placed asset queries `heightAt`, and the terrain mesh is generated from the
+ * same function, so geometry sits exactly on the rendered ground.
  *
- * Scene units are metres in the floating-origin frame (see core/geo.ts).
+ * Scene units are metres in the floating-origin frame (see core/geo.ts);
+ * y = 0 is the CPP pad level.
  */
-
-export const PIT = {
-  cx: -300,
-  cz: 0,
-  rx: 150,
-  rz: 112,
-  floorD: 0.3, // normalised radius of the pit floor
-  benches: 6,
-  benchH: 8,
-  rampHalfWidth: 7,
-} as const;
-
-export const PIT_DEPTH = PIT.benches * PIT.benchH;
-
-/**
- * How far east the river port sits beyond its original spot. The clean coal
- * goes CPP → port by road, so the plant–port distance is set longer than the
- * pit–plant haul (≈ 590 m vs ≈ 400 m one way).
- */
-export const PORT_SHIFT = 420;
-
-export const RIVER = {
-  x0: 440 + PORT_SHIFT, // west bank toe
-  waterY: -5,
-  bedY: -11,
-} as const;
-
-export const SUMP = { x: -322, z: -28, r: 13, depth: 3.2 } as const;
-
-/** Flat working pads (plant, port, fuel bay). */
-export const PADS: { x: number; z: number; rx: number; rz: number }[] = [
-  { x: 105, z: 0, rx: 140, rz: 95 }, // CPP
-  { x: 330 + PORT_SHIFT, z: 0, rx: 105, rz: 85 }, // port stockyard
-  { x: -60, z: 80, rx: 32, rz: 24 }, // fuel bay
-];
+import { SITE_ORIGIN } from '../core/geo';
+import { SITE_POINTS } from '../../data/sitePoints';
+import { demAt, site } from './siteData';
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const smoothstep = (e0: number, e1: number, x: number) => {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
-
-/**
- * Road centrelines (haul road HR-1, coal haul road CHR-1), registered by the
- * layout so terrain flattens under them and vegetation keeps clear.
- */
-interface RoadLine {
-  pts: { x: number; z: number }[];
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
-const roads: RoadLine[] = [];
-export function registerRoadCenterline(pts: { x: number; z: number }[]) {
-  roads.push({
-    pts,
-    minX: Math.min(...pts.map((p) => p.x)),
-    maxX: Math.max(...pts.map((p) => p.x)),
-    minZ: Math.min(...pts.map((p) => p.z)),
-    maxZ: Math.max(...pts.map((p) => p.z)),
-  });
-}
-
-export function distToRoad(x: number, z: number): number {
-  let best = Infinity;
-  for (const r of roads) {
-    // Skip a road whose bounding box is already farther than the best hit.
-    const bx = Math.max(r.minX - x, 0, x - r.maxX);
-    const bz = Math.max(r.minZ - z, 0, z - r.maxZ);
-    if (bx * bx + bz * bz >= best) continue;
-    const pts = r.pts;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const abx = b.x - a.x;
-      const abz = b.z - a.z;
-      const t = clamp(((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1), 0, 1);
-      const dx = a.x + abx * t - x;
-      const dz = a.z + abz * t - z;
-      const d = dx * dx + dz * dz;
-      if (d < best) best = d;
-    }
-  }
-  return Math.sqrt(best);
-}
-
-/** Normalised elliptical distance from pit centre (1 = crest). */
-export function pitD(x: number, z: number) {
-  const dx = (x - PIT.cx) / PIT.rx;
-  const dz = (z - PIT.cz) / PIT.rz;
-  return Math.sqrt(dx * dx + dz * dz);
-}
-
-/** Smooth (ramp) profile through the pit: 0 at crest, -depth at floor. */
-export function pitSmooth(x: number, z: number) {
-  const t = clamp((1 - pitD(x, z)) / (1 - PIT.floorD), 0, 1);
-  return -PIT_DEPTH * t;
-}
 
 /** Deterministic smooth value noise in [0, 1]. */
 function hash2(i: number, j: number) {
@@ -124,73 +37,297 @@ export function vnoise(x: number, z: number) {
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
+export const TERRAIN_BOUNDS = { ...site().bounds };
+
+// ── Vertical datum and sea ───────────────────────────────────────────────
+
+const CPP = SITE_POINTS.cpp;
+/** Mean ground elevation over the CPP pad: scene y = 0. */
+const DATUM = (() => {
+  let sum = 0;
+  let n = 0;
+  for (let dx = -120; dx <= 120; dx += 20) for (let dz = -80; dz <= 80; dz += 20) ((sum += demAt(CPP.x + dx, CPP.z + dz)), n++);
+  return Math.round((sum / n) * 10) / 10;
+})();
+SITE_ORIGIN.elevation = DATUM;
+
+/** Sea level in scene y. */
+export const SEA_Y = -DATUM;
+
 /**
- * Terraced pit with as-mined irregularity: each bench crest wanders a little,
- * faces are rough, and a safety windrow (bund) runs along every crest.
+ * The elevation source has no bathymetry (the sea reads 0 m), so the seabed is
+ * modelled: it shelves away from the coastline, found per DEM column scanning
+ * south from the land.
  */
-function pitTerraced(x: number, z: number) {
-  const t = clamp((1 - pitD(x, z)) / (1 - PIT.floorD), 0, 1);
-  if (t >= 1) return -PIT_DEPTH + (vnoise(x * 0.08, z * 0.08) - 0.5) * 0.5;
-  const s = t * PIT.benches;
-  const idx = Math.floor(s);
-  const f = s - idx;
-  const ang = Math.atan2((z - PIT.cz) / PIT.rz, (x - PIT.cx) / PIT.rx);
-  const wobble = (vnoise(ang * 7 + idx * 3.1, idx * 1.7) - 0.5) * 0.14 + (vnoise(ang * 31, idx * 5.3) - 0.5) * 0.05;
-  const crest = 0.62 + wobble;
+const coastZ = (() => {
+  const d = site();
+  const out = new Float32Array(d.demW).fill(Infinity);
+  for (let i = 0; i < d.demW; i++) {
+    for (let j = Math.floor((12000 - d.bounds.minZ) / d.cell); j < d.demH; j++) {
+      if (d.dem[j * d.demW + i] <= 0.3) {
+        out[i] = d.bounds.minZ + (j + 0.5) * d.cell;
+        break;
+      }
+    }
+  }
+  return out;
+})();
+function coastAt(x: number) {
+  const d = site();
+  return coastZ[clamp(Math.round((x - d.bounds.minX) / d.cell - 0.5), 0, d.demW - 1)];
+}
+
+/** Natural ground (or seabed) before any earthworks, scene y. */
+export function groundAt(x: number, z: number) {
+  const e = demAt(x, z);
+  const off = z - coastAt(x);
+  if (off > -30) {
+    // Beach to shelving seabed: ~1:80 out to 12 m depth.
+    const bed = -1.2 - clamp(off * 0.0125, 0, 11);
+    return e * smoothstep(20, -30, off) + bed * smoothstep(-30, 20, off) - DATUM;
+  }
+  return e - DATUM;
+}
+
+// ── Open pit ─────────────────────────────────────────────────────────────
+
+const POLY = SITE_POINTS.pit;
+
+/** Signed distance (m) to the pit crest outline: positive inside. */
+export function pitInset(x: number, z: number) {
+  let best = Infinity;
+  let inside = false;
+  for (let i = 0, j = POLY.length - 1; i < POLY.length; j = i++) {
+    const a = POLY[j];
+    const b = POLY[i];
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const t = clamp(((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz), 0, 1);
+    best = Math.min(best, Math.hypot(a.x + abx * t - x, a.z + abz * t - z));
+  }
+  return inside ? best : -best;
+}
+export const inPit = (x: number, z: number) => pitInset(x, z) > 0;
+
+/** Crest level: upper quartile of the natural ground along the outline. */
+const CREST_Y = (() => {
+  const v: number[] = [];
+  for (let i = 0; i < POLY.length; i++) {
+    const a = POLY[i];
+    const b = POLY[(i + 1) % POLY.length];
+    for (let t = 0; t < 1; t += 0.01) v.push(groundAt(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t));
+  }
+  v.sort((p, q) => p - q);
+  return Math.round(v[Math.floor(v.length * 0.75)]);
+})();
+
+/**
+ * Pit design: a highwall of 10 m benches (24 m pitch: ~18 m berm + face) down
+ * to the working floor, then three wide 10 m stages to the coal floor.
+ */
+export const PIT = {
+  poly: POLY,
+  crestY: CREST_Y,
+  benchH: 10,
+  pitch: 24,
+  benches: 8,
+  stagePitch: 140,
+  stages: 3,
+  /** Level at the foot of the highwall. */
+  get floorY() {
+    return this.crestY - this.benchH * this.benches;
+  },
+  /** Coal floor (deepest level). */
+  get deepY() {
+    return this.crestY - this.benchH * (this.benches + this.stages);
+  },
+  /** Inset at which the coal floor starts. */
+  get deepInset() {
+    return this.pitch * this.benches + this.stagePitch * this.stages;
+  },
+};
+export const PIT_DEPTH = PIT.crestY - PIT.deepY;
+
+/** Terraced pit level at inset `d`, with as-mined irregularity. */
+function pitTerrace(x: number, z: number, d: number): number {
+  if (d <= 0) return PIT.crestY - d * 0.9; // outside: only trims ground above the crest
+  const hw = PIT.pitch * PIT.benches;
+  let idx: number;
+  let f: number;
+  let crest: number;
+  let h: number;
+  if (d < hw) {
+    const s = d / PIT.pitch;
+    idx = Math.floor(s);
+    f = s - idx;
+    const wobble = (vnoise(x * 0.011 + idx * 3.1, z * 0.011 + idx * 1.7) - 0.5) * 0.16 + (vnoise(x * 0.05, z * 0.05 + idx * 5.3) - 0.5) * 0.06;
+    crest = 0.7 + wobble;
+    h = PIT.benchH;
+  } else {
+    const s = (d - hw) / PIT.stagePitch;
+    idx = Math.floor(s);
+    if (idx >= PIT.stages) return PIT.deepY + (vnoise(x * 0.04, z * 0.04) - 0.5) * 0.8;
+    f = s - idx;
+    crest = 0.9 + (vnoise(x * 0.008 + idx * 2.3, z * 0.008) - 0.5) * 0.05;
+    idx += PIT.benches;
+    h = PIT.benchH;
+  }
   const drop = smoothstep(crest, 1.0, f);
   const face = drop * (1 - drop) * 4; // 0 on bench tops, 1 mid-face
-  const rough = (vnoise(x * 0.32, z * 0.32 + idx * 9) - 0.5) * 1.6 * face;
-  const windrow = idx > 0 || f < crest ? 1.05 * Math.exp(-(((f - (crest - 0.07)) / 0.045) ** 2)) : 0;
+  const rough = (vnoise(x * 0.32, z * 0.32 + idx * 9) - 0.5) * 1.8 * face;
+  const windrow = 1.05 * Math.exp(-(((f - (crest - 0.035)) / 0.025) ** 2)) * (idx < PIT.benches ? 1 : 0.6);
   const scuff = (vnoise(x * 0.12, z * 0.12) - 0.5) * 0.35 * (1 - face);
-  return -PIT.benchH * (idx + drop) + rough + windrow + scuff;
+  return PIT.crestY - h * (idx + drop) + rough + windrow + scuff;
 }
 
-/** Weight of the haul ramp cut: straight radial ramp on the +x side of the pit. */
-export function rampWeight(x: number, z: number) {
-  if (x < PIT.cx + PIT.rx * PIT.floorD - 6) return 0;
-  return smoothstep(PIT.rampHalfWidth + 4, PIT.rampHalfWidth, Math.abs(z - PIT.cz));
+/** Dewatering sump on the coal floor (placed by the layout). */
+export const SUMP = { x: 0, z: 0, r: 16, depth: 3.5, y: 0 };
+export function setSump(x: number, z: number) {
+  SUMP.x = x;
+  SUMP.z = z;
+  SUMP.y = PIT.deepY;
 }
 
-function rolling(x: number, z: number) {
-  return (
-    2.6 * Math.sin(x * 0.011 + 1.3) * Math.cos(z * 0.014 - 0.4) +
-    1.4 * Math.sin(x * 0.027 - z * 0.019) +
-    0.6 * Math.sin(x * 0.061 + z * 0.047) +
-    2.2
-  );
-}
+// ── Roads: graded profiles, spatially indexed ───────────────────────────
 
-/** 0 where terrain must be flat (pads, road, pit surroundings), 1 in natural ground. */
-function naturalMask(x: number, z: number) {
-  let m = 1;
-  for (const p of PADS) {
-    const dx = (x - p.x) / p.rx;
-    const dz = (z - p.z) / p.rz;
-    m = Math.min(m, smoothstep(1.0, 1.35, Math.sqrt(dx * dx + dz * dz)));
+interface Seg {
+  ax: number;
+  az: number;
+  ay: number;
+  bx: number;
+  bz: number;
+  by: number;
+  half: number;
+}
+const segs: Seg[] = [];
+const CELL = 50;
+const REACH = 80; // queries beyond this distance report "far"
+const grid = new Map<number, number[]>();
+const key = (i: number, j: number) => i * 100003 + j;
+
+/**
+ * Register a road centreline with its finished surface level `y` at every
+ * point (scene y) and half-width. Terrain grades to it; vegetation keeps clear.
+ */
+export function registerRoad(pts: { x: number; y: number; z: number }[], halfWidth: number) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const idx = segs.push({ ax: a.x, az: a.z, ay: a.y, bx: b.x, bz: b.z, by: b.y, half: halfWidth }) - 1;
+    const i0 = Math.floor((Math.min(a.x, b.x) - REACH) / CELL);
+    const i1 = Math.floor((Math.max(a.x, b.x) + REACH) / CELL);
+    const j0 = Math.floor((Math.min(a.z, b.z) - REACH) / CELL);
+    const j1 = Math.floor((Math.max(a.z, b.z) + REACH) / CELL);
+    for (let ii = i0; ii <= i1; ii++)
+      for (let jj = j0; jj <= j1; jj++) {
+        const k = key(ii, jj);
+        let list = grid.get(k);
+        if (!list) grid.set(k, (list = []));
+        list.push(idx);
+      }
   }
-  m = Math.min(m, smoothstep(1.0, 1.25, pitD(x, z)));
-  if (roads.length) m = Math.min(m, smoothstep(9, 26, distToRoad(x, z)));
-  return m;
 }
+
+const hit = { d: Infinity, y: 0, half: 0 };
+/** Nearest road: distance to centreline, its surface level there and its half-width. */
+export function roadQuery(x: number, z: number) {
+  hit.d = Infinity;
+  const list = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+  if (!list) return hit;
+  let best = Infinity;
+  for (const i of list) {
+    const s = segs[i];
+    const abx = s.bx - s.ax;
+    const abz = s.bz - s.az;
+    const t = clamp(((x - s.ax) * abx + (z - s.az) * abz) / (abx * abx + abz * abz || 1), 0, 1);
+    const dx = s.ax + abx * t - x;
+    const dz = s.az + abz * t - z;
+    const d = dx * dx + dz * dz;
+    if (d < best) {
+      best = d;
+      hit.y = s.ay + (s.by - s.ay) * t;
+      hit.half = s.half;
+    }
+  }
+  hit.d = Math.sqrt(best);
+  return hit;
+}
+export const distToRoad = (x: number, z: number) => roadQuery(x, z).d;
+
+/**
+ * Road design level along a centreline: the current surface (ground, pit,
+ * pads, earlier roads) smoothed over ±`win` metres, then grade-limited to
+ * `maxGrade` (cut through rises, fill dips). Register pads first.
+ */
+export function gradedProfile(pts: { x: number; z: number }[], win = 70, maxGrade = 0.06) {
+  const n = pts.length;
+  const cum = [0];
+  for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  const g = pts.map((p) => heightAt(p.x, p.z));
+  const sm = new Array<number>(n);
+  let lo = 0;
+  let hi = 0;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    while (hi < n && cum[hi] <= cum[i] + win) sum += g[hi++];
+    while (cum[lo] < cum[i] - win) sum -= g[lo++];
+    sm[i] = sum / (hi - lo);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 1; i < n; i++) sm[i] = clamp(sm[i], sm[i - 1] - maxGrade * (cum[i] - cum[i - 1]), sm[i - 1] + maxGrade * (cum[i] - cum[i - 1]));
+    for (let i = n - 2; i >= 0; i--) sm[i] = clamp(sm[i], sm[i + 1] - maxGrade * (cum[i + 1] - cum[i]), sm[i + 1] + maxGrade * (cum[i + 1] - cum[i]));
+  }
+  return sm;
+}
+
+// ── Pads ─────────────────────────────────────────────────────────────────
+
+export interface Pad {
+  x: number;
+  z: number;
+  rx: number;
+  rz: number;
+  y: number;
+}
+/** Flat working pads (plant, stockyards, fuel bay). */
+export const PADS: Pad[] = [];
+/** Register a pad; its level defaults to the mean natural ground under it. */
+export function registerPad(p: { x: number; z: number; rx: number; rz: number; y?: number }) {
+  let y = p.y;
+  if (y === undefined) {
+    let s = 0;
+    let n = 0;
+    for (let u = -1; u <= 1; u += 0.25) for (let v = -1; v <= 1; v += 0.25) if (u * u + v * v <= 1) ((s += groundAt(p.x + u * p.rx, p.z + v * p.rz)), n++);
+    y = Math.round((s / n) * 10) / 10;
+  }
+  const pad = { x: p.x, z: p.z, rx: p.rx, rz: p.rz, y };
+  PADS.push(pad);
+  return pad;
+}
+export const padD = (p: Pad, x: number, z: number) => Math.hypot((x - p.x) / p.rx, (z - p.z) / p.rz);
+
+// ── Height ───────────────────────────────────────────────────────────────
+
+const SHOULDER = 12;
 
 export function heightAt(x: number, z: number): number {
-  // River channel on the east side.
-  const bank = smoothstep(RIVER.x0 - 30, RIVER.x0 + 25, x);
-  let h: number;
-  const d = pitD(x, z);
-  if (d < 1) {
-    const terr = pitTerraced(x, z);
-    const w = rampWeight(x, z);
-    h = terr * (1 - w) + pitSmooth(x, z) * w;
-    // Dewatering sump: bowl cut into the floor.
-    const sd = Math.hypot(x - SUMP.x, z - SUMP.z) / SUMP.r;
-    if (sd < 1) h -= SUMP.depth * smoothstep(1, 0.45, sd);
-  } else {
-    // Rolling ground with micro-relief (hummocks, drainage lines) away from pads and roads.
-    const micro = (vnoise(x * 0.07, z * 0.07) - 0.5) * 1.4 + (vnoise(x * 0.23, z * 0.23) - 0.5) * 0.45;
-    h = (rolling(x, z) + micro) * naturalMask(x, z);
+  let h = groundAt(x, z);
+  const d = pitInset(x, z);
+  if (d > -45) {
+    h = Math.min(h, pitTerrace(x, z, d));
+    if (d > 0) {
+      const sd = Math.hypot(x - SUMP.x, z - SUMP.z) / SUMP.r;
+      if (sd < 1) h -= SUMP.depth * smoothstep(1, 0.45, sd);
+    }
   }
-  return h * (1 - bank) + RIVER.bedY * bank;
+  for (const p of PADS) {
+    const pd = padD(p, x, z);
+    if (pd < 1.4) h += (p.y - h) * smoothstep(1.4, 1.0, pd);
+  }
+  const r = roadQuery(x, z);
+  if (r.d < r.half + SHOULDER) h += (r.y - 0.05 - h) * smoothstep(r.half + SHOULDER, r.half + 1, r.d);
+  return h;
 }
 
 /** Surface normal by central differences. */
@@ -203,5 +340,3 @@ export function normalAt(x: number, z: number): [number, number, number] {
   const l = Math.hypot(nx, 1, nz);
   return [nx / l, 1 / l, nz / l];
 }
-
-export const TERRAIN_BOUNDS = { minX: -520, maxX: 620 + PORT_SHIFT, minZ: -330, maxZ: 330 };

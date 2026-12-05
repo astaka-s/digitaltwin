@@ -83,7 +83,12 @@ export class ProcessingPlantZone implements Zone {
     const L = LAYOUT;
     // Inclined belt conveyors between sub-assemblies.
     const cv01 = buildConveyor('CV-01', new THREE.Vector3(L.crusher.x + 7, 2.2, L.crusher.z), new THREE.Vector3(L.screens.x - 7.5, 17.2, L.screens.z));
-    const cv02 = buildConveyor('CV-02', new THREE.Vector3(L.chuteCV02.x + 1.5, 15.6, L.chuteCV02.z), new THREE.Vector3(L.cleanStockpile.x - 1, 20.5, L.cleanStockpile.z), { supportSpacing: 12 });
+    const cv02 = buildConveyor(
+      'CV-02',
+      new THREE.Vector3(L.chuteCV02.x + 1.5, 15.6, L.chuteCV02.z),
+      new THREE.Vector3(L.cleanStockpile.x - 1, 20.5, L.cleanStockpile.z),
+      { supportSpacing: 12 },
+    );
     this.conveyors.push(cv01, cv02);
     this.addAssembly('CV-01', 'CV-01 · Inclined Feed Conveyor', cv01.group, new THREE.Vector3(0, 30, -20));
     this.addAssembly('CV-02', 'CV-02 · Clean Coal Stacker', cv02.group, new THREE.Vector3(0, 26, -26));
@@ -99,10 +104,10 @@ export class ProcessingPlantZone implements Zone {
     // Plant control room + MCC building
     const cr = buildContainerHut(14, 7, m.cladding);
     cr.rotation.y = Math.PI;
-    snapToGround(cr, 100, 38, 7.5, 4);
+    snapToGround(cr, L.controlRoom.x, L.controlRoom.z, 7.5, 4);
     this.root.add(cr);
     const mcc = buildContainerHut(10, 5, m.tankWhite);
-    snapToGround(mcc, 88, -32, 5.5, 3);
+    snapToGround(mcc, L.mcc.x, L.mcc.z, 5.5, 3);
     this.root.add(mcc);
 
     // Crew around the hopper (one non-compliant for the PPE analytics demo)
@@ -124,7 +129,7 @@ export class ProcessingPlantZone implements Zone {
     }
 
     const label = makeLabel(ZONE_LABELS.plant, { px: 1.15 });
-    label.position.set(120, 46, -8);
+    label.position.set(L.plantOrigin.x + 120, 46, L.plantOrigin.z - 8);
     this.root.add(label);
   }
 
@@ -176,7 +181,8 @@ export class ProcessingPlantZone implements Zone {
       [4, -4],
       [-4, 4],
       [4, 4],
-    ]) g.add(box(0.6, 5.6, 0.6, m.steel, x, 2.2, z));
+    ])
+      g.add(box(0.6, 5.6, 0.6, m.steel, x, 2.2, z));
     // Rock-breaker boom on the wall
     g.add(cyl(0.6, 0.8, 1.6, m.yellow, 10, 6, 3.6, -7));
     g.add(strut(new THREE.Vector3(6, 4.2, -7), new THREE.Vector3(2, 6.5, -3), 0.3, m.yellow));
@@ -185,7 +191,12 @@ export class ProcessingPlantZone implements Zone {
     this.addAssembly('HP-01', 'HP-01 · ROM Receiving Hopper', g, new THREE.Vector3(-14, 18, 18));
     // Apron feeder from hopper discharge up to the crusher feed chute.
     const hy = heightAt(L.hopper.x, L.hopper.z);
-    const af = buildConveyor('HP-01', new THREE.Vector3(L.hopper.x, hy + 1.6, L.hopper.z), new THREE.Vector3(L.crusher.x - 6, heightAt(L.crusher.x, L.crusher.z) + 9.5, L.crusher.z), { width: 2.0, supportSpacing: 9 });
+    const af = buildConveyor(
+      'HP-01',
+      new THREE.Vector3(L.hopper.x, hy + 1.6, L.hopper.z),
+      new THREE.Vector3(L.crusher.x - 6, heightAt(L.crusher.x, L.crusher.z) + 9.5, L.crusher.z),
+      { width: 2.0, supportSpacing: 9 },
+    );
     this.conveyors.push(af);
     this.addAssembly('AF-01', 'AF-01 · Apron Feeder', af.group, new THREE.Vector3(-7, 23, 17));
   }
@@ -299,7 +310,11 @@ export class ProcessingPlantZone implements Zone {
     water.userData.noXray = true;
     g.add(water);
     // Launder ring
-    g.add(mesh(new THREE.TorusGeometry(r - 0.4, 0.3, 6, 64), m.galv).rotateX(Math.PI / 2).translateZ(-4.0));
+    g.add(
+      mesh(new THREE.TorusGeometry(r - 0.4, 0.3, 6, 64), m.galv)
+        .rotateX(Math.PI / 2)
+        .translateZ(-4.0),
+    );
     // Bridge to centre drive + rotating rake arms
     g.add(box(r, 0.6, 1.6, m.steel, r / 2, 4.8, 0));
     g.add(box(r, 0.05, 0.05, m.orange, r / 2, 5.9, 0.8));

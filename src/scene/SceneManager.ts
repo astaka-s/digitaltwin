@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildTerrain } from './terrain/Terrain';
 import { TRUCK_SCALE } from './zones/truckModel';
 import { buildVegetation, type Vegetation } from './terrain/vegetation';
-import { heightAt, PORT_SHIFT, RIVER, TERRAIN_BOUNDS } from './terrain/heightfield';
+import { groundAt, heightAt, SEA_Y, TERRAIN_BOUNDS } from './terrain/heightfield';
+import { imageryMean } from './terrain/siteData';
 import { OpenPitZone } from './zones/OpenPitZone';
 import { HaulCorridorZone } from './zones/HaulCorridorZone';
 import { ProcessingPlantZone } from './zones/ProcessingPlantZone';
@@ -22,7 +23,7 @@ import { setTerrainDetail, terrainNoiseTexture } from './terrain/terrainShader';
 import { REBASE_DISTANCE } from './core/geo';
 import type { Zone, ZoneContext } from './core/zone';
 import { telemetry } from '../data/mockTelemetryStream';
-import { LAYOUT } from '../data/siteLayout';
+import { CHECKPOINTS, JETTY, LAYOUT } from '../data/siteLayout';
 import { useTwinStore, type PresetId, type Selection } from '../store/useTwinStore';
 
 /**
@@ -30,13 +31,27 @@ import { useTwinStore, type PresetId, type Selection } from '../store/useTwinSto
  * view modes, alert beacons and the CCTV picture-in-picture pass.
  */
 
-export const PRESETS: Record<PresetId, { label: string; pos: [number, number, number]; target: [number, number, number] }> = {
-  overview: { label: 'Pit-to-Port Overview', pos: [110, 640, 820], target: [190, -20, -20] },
-  pit: { label: 'Open Pit & Excavators', pos: [-205, 78, 150], target: [-300, -38, 5] },
-  haul: { label: 'Haul Road & Weighbridge', pos: [-10, 62, 140], target: [-50, 0, 40] },
-  plant: { label: 'Crushing & Wash Plant', pos: [175, 82, 125], target: [115, 8, -5] },
-  coal: { label: 'Coal Haul Road to Port', pos: [300, 190, 330], target: [470, 0, 90] },
-  port: { label: 'River Barge Jetty', pos: [365 + PORT_SHIFT, 70, 120], target: [455 + PORT_SHIFT, 0, -5] },
+type Preset = { label: string; pos: [number, number, number]; target: [number, number, number] };
+/** Camera at `target` + offset, both lifted to the ground at the target. */
+function view(label: string, t: { x: number; z: number }, off: [number, number, number], lift = 0): Preset {
+  const y = heightAt(t.x, t.z) + lift;
+  return { label, target: [t.x, y, t.z], pos: [t.x + off[0], y + off[1], t.z + off[2]] };
+}
+const lf = LAYOUT.loadFace;
+const mt = CHECKPOINTS[0].pos;
+const head = JETTY.toScene(-30, 0);
+export const PRESETS: Record<PresetId, Preset> = {
+  overview: { label: 'Pit-to-Port Overview', pos: [9800, 7600, 17600], target: [1500, 0, 6600] },
+  pit: view('Open Pit & Excavators', { x: lf.x - 40, z: lf.z + 160 }, [-260, 230, -520]),
+  haul: view('Haul Road & Weighbridge', LAYOUT.weighbridge, [38, 62, 86]),
+  plant: view('Crushing & Wash Plant', { x: LAYOUT.plantOrigin.x + 115, z: LAYOUT.plantOrigin.z - 5 }, [60, 82, 130], 8),
+  coal: view('Hauling Road · Pos Martani', { x: mt.x - 20, z: mt.z + 20 }, [-150, 150, 190]),
+  // From the sea, looking back up the trestle to the shore stockpiles.
+  port: {
+    label: 'Bunati Port & Jetty',
+    pos: [head.x + 520, JETTY.deckY + 300, head.z + 560],
+    target: [head.x + (JETTY.start.x - head.x) * 0.35, JETTY.deckY, head.z + (JETTY.start.z - head.z) * 0.35],
+  },
 };
 
 const SUN_DIR = new THREE.Vector3(-0.45, 0.78, 0.43).normalize();
@@ -112,7 +127,7 @@ export class SceneManager {
     container.appendChild(r.domElement);
     this.renderer = r;
 
-    this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 6000);
+    this.camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 60000);
     const ov = PRESETS.overview;
     this.camera.position.set(...ov.pos);
     this.controls = new OrbitControls(this.camera, r.domElement);
@@ -121,7 +136,7 @@ export class SceneManager {
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.minDistance = 12;
-    this.controls.maxDistance = 1500;
+    this.controls.maxDistance = 26000;
     this.controls.screenSpacePanning = false;
 
     this.scene.add(this.world);
@@ -238,6 +253,9 @@ export class SceneManager {
     sky.userData.noPick = true;
     sky.userData.noXray = true;
     sky.frustumCulled = false;
+    // Drawn first with no depth test: at 50 km it would otherwise fight the far ground for depth.
+    sky.renderOrder = -1000;
+    (sky.material as THREE.ShaderMaterial).depthTest = false;
     this.scene.add(sky);
     this.sky = sky;
 
@@ -255,19 +273,13 @@ export class SceneManager {
     const hemi = new THREE.HemisphereLight('#dfe9f3', '#5b4a35', 0.9);
     this.scene.add(hemi);
     const sun = new THREE.DirectionalLight('#fff1d6', 2.7);
-    // Shadow frustum centred on the pit → port corridor.
-    const cx = 60 + PORT_SHIFT / 2;
-    sun.position.copy(SUN_DIR).multiplyScalar(900).add(new THREE.Vector3(cx, 0, 0));
-    sun.target.position.set(cx, 0, 0);
+    // Shadow frustum follows the camera target and scales with view distance
+    // (see updateAtmosphere): the site is far larger than one shadow map.
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
     const sc = sun.shadow.camera;
-    sc.left = -720 - PORT_SHIFT / 2;
-    sc.right = 720 + PORT_SHIFT / 2;
-    sc.top = 480;
-    sc.bottom = -480;
-    sc.near = 100;
-    sc.far = 2000;
+    sc.near = 10;
+    sc.far = 6000;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.8;
     this.scene.add(sun, sun.target);
@@ -408,7 +420,13 @@ export class SceneManager {
       const t = u.def.target.clone();
       const from = u.camera.position.clone();
       const back = from.clone().sub(t).normalize();
-      this.flyTo(from.clone().addScaledVector(back, 20).add(new THREE.Vector3(0, 10, 0)), t);
+      this.flyTo(
+        from
+          .clone()
+          .addScaledVector(back, 20)
+          .add(new THREE.Vector3(0, 10, 0)),
+        t,
+      );
       useTwinStore.getState().setActivePreset(null);
       return;
     }
@@ -560,6 +578,7 @@ export class SceneManager {
     this.updateSelectionRing(selId);
     this.updateCamera(dt);
     this.rebaseIfNeeded();
+    this.updateAtmosphere();
 
     // Main pass
     const r = this.renderer;
@@ -619,6 +638,49 @@ export class SceneManager {
     if (this.camera.position.y < cg + 4) this.camera.position.y = cg + 4;
   }
 
+  /**
+   * Scale-dependent atmosphere for a 17 km site viewed from 15 m to 25 km:
+   * clip planes, fog density, sky dome and the shadow frustum all follow the
+   * camera's distance to its orbit target.
+   */
+  private updateAtmosphere() {
+    const cam = this.camera;
+    const t = this.controls.target;
+    const dist = cam.position.distanceTo(t);
+    const near = THREE.MathUtils.clamp(dist * 0.002, 0.5, 25);
+    const far = Math.max(9000, dist * 3.2 + 14000);
+    if (Math.abs(cam.near - near) / near > 0.05 || cam.far !== far) {
+      cam.near = near;
+      cam.far = far;
+      cam.updateProjectionMatrix();
+    }
+    (this.scene.fog as THREE.FogExp2).density = 0.25 / (dist + 400);
+    this.sky.position.copy(cam.position);
+    this.sky.scale.setScalar((far * 0.9) / 4000);
+    // Shadow box around the target, sized to what is on screen, snapped to
+    // shadow-map texels so it doesn't shimmer as the camera moves.
+    const half = THREE.MathUtils.clamp(dist * 1.1, 160, 3500);
+    const sun = this.sun;
+    const sc = sun.shadow.camera;
+    const texel = (2 * half) / sun.shadow.mapSize.x;
+    const cx = Math.round(t.x / texel) * texel;
+    const cz = Math.round(t.z / texel) * texel;
+    if (sc.right !== half || sun.target.position.x !== cx || sun.target.position.z !== cz) {
+      sc.left = -half;
+      sc.right = half;
+      sc.top = half;
+      sc.bottom = -half;
+      sc.far = 2 * half + 1500;
+      sc.updateProjectionMatrix();
+      sun.target.position.set(cx, t.y, cz);
+      sun.position
+        .copy(SUN_DIR)
+        .multiplyScalar(half + 700)
+        .add(sun.target.position);
+      sun.target.updateMatrixWorld();
+    }
+  }
+
   /** Floating-origin guard: shift the world back toward the render origin. */
   private rebaseIfNeeded() {
     const d = this.controls.target.clone().add(this.world.position);
@@ -636,7 +698,7 @@ export class SceneManager {
     }
     ring.visible = true;
     const radius = id.startsWith('HT-') ? 8 : id.startsWith('DT-') ? 5 : id.startsWith('EX-') ? 10 : id.startsWith('BG-') ? 46 : id.startsWith('SP-') ? 34 : 16;
-    ring.position.set(this.tmp.x, (id.startsWith('BG-') ? -4.8 : heightAt(this.tmp.x, this.tmp.z)) + 0.5, this.tmp.z);
+    ring.position.set(this.tmp.x, (id.startsWith('BG-') ? SEA_Y + 0.2 : heightAt(this.tmp.x, this.tmp.z)) + 0.5, this.tmp.z);
     const s = radius * (1 + Math.sin(this.wall * 4) * 0.04);
     ring.scale.set(s, 1, s);
   }
@@ -875,7 +937,12 @@ export class SceneManager {
     if (prof === 'chute') {
       const c = LAYOUT.chuteCV02.clone().setY(LAYOUT.chuteCV02.y + 1);
       box.setFromCenterAndSize(c, new THREE.Vector3(4, 5, 4));
-      add(box, p.chuteBlocked ? `CHUTE BLOCKAGE · fill ${(p.chuteLevel * 100).toFixed(0)}%` : `Chute flow clear · fill ${(p.chuteLevel * 100).toFixed(0)}%`, 0.97, p.chuteBlocked ? 'alarm' : 'ok');
+      add(
+        box,
+        p.chuteBlocked ? `CHUTE BLOCKAGE · fill ${(p.chuteLevel * 100).toFixed(0)}%` : `Chute flow clear · fill ${(p.chuteLevel * 100).toFixed(0)}%`,
+        0.97,
+        p.chuteBlocked ? 'alarm' : 'ok',
+      );
     }
     if (prof === 'barge-trim') {
       for (const b of telemetry.barges) {
@@ -979,47 +1046,26 @@ function projectBox(b: THREE.Box3, cam: THREE.PerspectiveCamera) {
 
 /** Distant ground strips beyond the survey area so the horizon never shows a void. */
 function buildFarGround() {
-  const { minX, maxX, minZ, maxZ } = TERRAIN_BOUNDS;
-  // Distant rainforest canopy: mottled crown texture so the horizon reads as forest, not a slab.
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const g2 = c.getContext('2d')!;
-  g2.fillStyle = '#26361f';
-  g2.fillRect(0, 0, 512, 512);
-  let seed = 4242;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  for (let i = 0; i < 2600; i++) {
-    const x = rnd() * 512;
-    const y = rnd() * 512;
-    const r = 3 + rnd() * 9;
-    const l = 14 + rnd() * 14;
-    const grad = g2.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
-    grad.addColorStop(0, `hsl(${85 + rnd() * 25}, ${28 + rnd() * 15}%, ${l + 8}%)`);
-    grad.addColorStop(1, `hsla(${90 + rnd() * 20}, 30%, ${l - 6}%, 0)`);
-    g2.fillStyle = grad;
-    g2.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(60, 60);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  const { minX, maxX, minZ } = TERRAIN_BOUNDS;
+  // Flat ground in the imagery's mean tone (the terrain shader fades its edge to the same colour).
+  // Drawn right after the sky with no depth test: it is background ground below the survey edge, and at
+  // 30-50 km it otherwise streaks with depth-precision artefacts. Everything else paints over it.
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(...imageryMean(), THREE.SRGBColorSpace), depthTest: false, depthWrite: false });
   const g = new THREE.Group();
-  const strip = (x0: number, x1: number, z0: number, z1: number, y = 4) => {
+  const strip = (x0: number, x1: number, z0: number, z1: number, y: number) => {
     const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2);
-    // World-scaled UVs so every strip shares the same canopy scale.
-    const uv = geo.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * (x1 - x0)) / 6000, (uv.getY(i) * (z1 - z0)) / 6000);
     const m = new THREE.Mesh(geo, mat);
     m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
     m.userData.noPick = true;
+    m.renderOrder = -999;
     g.add(m);
   };
-  const landEdge = RIVER.x0 - 30;
-  strip(-6000, minX + 1, -6000, 6000); // west
-  strip(minX, landEdge, -6000, minZ + 1); // north
-  strip(minX, landEdge, maxZ - 1, 6000); // south
-  strip(maxX + 380, 7000, -6000, 6000, 5); // east bank across the river
+  // Each strip sits just below the mean ground along its edge of the imagery.
+  const edgeY = (pts: [number, number][]) => pts.reduce((s, [x, z]) => s + groundAt(x, z), 0) / pts.length - 2;
+  const along = (n: number, f: (t: number) => [number, number]) => Array.from({ length: n }, (_, i) => f(i / (n - 1)));
+  const coast = 12900; // land/sea split for the east and west strips
+  strip(-30000, minX + 1, -30000, coast, edgeY(along(40, (t) => [minX, minZ + t * (coast - minZ)]))); // west
+  strip(maxX - 1, 30000, -30000, coast, edgeY(along(40, (t) => [maxX, minZ + t * (coast - minZ)]))); // east
+  strip(minX, maxX, -30000, minZ + 1, edgeY(along(40, (t) => [minX + t * (maxX - minX), minZ]))); // north
   return g;
 }

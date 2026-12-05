@@ -20,8 +20,8 @@ const HEAD = /* glsl */ `
 uniform float uFocus;
 vec3 focusEnv(vec3 c){
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  vec3 m = mix(vec3(l), c, 0.3);                     // mostly desaturated, a hint of hue kept
-  m = mix(m, vec3(0.2, 0.205, 0.215), 0.3);          // flatten contrast toward a cool mid grey
+  vec3 m = mix(vec3(l), c, 0.55);                    // muted, but the satellite imagery still reads
+  m = mix(m, vec3(0.2, 0.205, 0.215), 0.18);         // flatten contrast toward a cool mid grey
   return mix(c, m, uFocus);
 }
 vec3 focusPop(vec3 c){
@@ -105,7 +105,8 @@ export function applyFocusClasses(root: THREE.Object3D, rules: FocusRules) {
       const overlay = mat.blending === THREE.AdditiveBlending || o.userData.noFocus;
       if (!overlay) {
         let cls: FocusClass | null;
-        if (k === 'stockpile') cls = null; // monitored by thermal; left as-is
+        if (k === 'stockpile')
+          cls = null; // monitored by thermal; left as-is
         else if (o.userData.truckPart || pop || ((k === 'machine' || k === 'barge') && i !== 'SUMP-01')) cls = 'pop';
         else cls = 'env';
         if (cls) assign(m, cls);

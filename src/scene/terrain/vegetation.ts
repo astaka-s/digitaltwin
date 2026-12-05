@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { heightAt, pitD, distToRoad, PADS, RIVER, TERRAIN_BOUNDS, vnoise } from './heightfield';
+import { distToRoad, groundAt, heightAt, padD, PADS, pitInset, SEA_Y, vnoise } from './heightfield';
+import { vegAt } from './siteData';
+import { COAL_ROAD_CENTER, LAYOUT, ROAD_CENTER, CHECKPOINTS } from '../../data/siteLayout';
 import { terrainNoiseTexture } from './terrainShader';
 
 /**
@@ -122,11 +124,9 @@ function foliageMaterial(uniforms: { uTime: { value: number }; uNoise: { value: 
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, side });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLeafP;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLeafP;').replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 iPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         #else
@@ -136,12 +136,10 @@ function foliageMaterial(uniforms: { uTime: { value: number }; uNoise: { value: 
         transformed.x += sway * max(transformed.y - 0.3, 0.0);
         transformed.z += sway * 0.6 * max(transformed.y - 0.3, 0.0);
         vLeafP = transformed * 3.0 + iPos * 0.37;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nvarying vec3 vLeafP;')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+    );
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nvarying vec3 vLeafP;').replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
         {
           // Leaf clumps: two noise scales break up the smooth blob into foliage masses.
           float a = texture2D(uNoise, vLeafP.xz * 0.06 + vLeafP.y * 0.04).r;
@@ -150,7 +148,7 @@ function foliageMaterial(uniforms: { uTime: { value: number }; uNoise: { value: 
           diffuseColor.rgb *= 0.5 + 0.95 * clump * clump * 1.4;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, 1.1, 0.7), smoothstep(0.62, 0.8, b) * 0.5);
         }`,
-      );
+    );
   };
   m.customProgramCacheKey = () => `foliage-${side}`;
   return m;
@@ -191,33 +189,70 @@ export function buildVegetation(keepClear: { x: number; z: number; r: number }[]
   const frondGeo = palmFronds();
   const palmTrunk = new THREE.CylinderGeometry(0.06, 0.08, 1, 7).translate(0, 0.5, 0);
 
-  const { minX, maxX, minZ, maxZ } = TERRAIN_BOUNDS;
-  // Open, cleared land around the operation: forest starts ~100 m back from
-  // the pit crest, well outside the plant/port pads and ~60 m off haul roads.
-  const OPEN_PIT = 1.75;
-  const OPEN_PAD = 1.9;
+  // 3D vegetation where the eye goes: bands around the pit, plant, checkpoints,
+  // stockpiles and port, and along both roads. Everywhere else the satellite
+  // imagery carries the canopy. Trees only grow where the imagery shows
+  // vegetation; palms stand on the plantation's 9 m grid.
+  const discs = [
+    { x: 0, z: 0, r: 2400 }, // pit and its surrounds
+    { x: LAYOUT.plantOrigin.x + 100, z: LAYOUT.plantOrigin.z, r: 650 },
+    ...CHECKPOINTS.map((c) => ({ x: c.pos.x, z: c.pos.z, r: 380 })),
+    { x: LAYOUT.northStockpile.x, z: LAYOUT.northStockpile.z, r: 420 },
+    { x: LAYOUT.portStockA.x + 60, z: LAYOUT.portStockA.z, r: 650 },
+  ];
+  const roads = [ROAD_CENTER, COAL_ROAD_CENTER];
   const okSpot = (x: number, z: number, clearance: number) =>
-    x < RIVER.x0 - 45 &&
-    pitD(x, z) > OPEN_PIT &&
-    !PADS.some((pd) => Math.hypot((x - pd.x) / pd.rx, (z - pd.z) / pd.rz) < OPEN_PAD) &&
-    distToRoad(x, z) > clearance;
+    pitInset(x, z) < -45 &&
+    !PADS.some((pd) => padD(pd, x, z) < 1.6) &&
+    distToRoad(x, z) > clearance &&
+    groundAt(x, z) > SEA_Y + 1.5 &&
+    !keepClear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r);
+  /** Candidate point: half from the work-area discs, half from 160 m road bands. */
+  const candidate = (g: number): [number, number] => {
+    if (hash(g, 0.37) < 0.5) {
+      const d = discs[Math.floor(hash(g, 1.1) * discs.length)];
+      const a = hash(g, 2.3) * Math.PI * 2;
+      const r = Math.sqrt(hash(3.7, g)) * d.r;
+      return [d.x + Math.cos(a) * r, d.z + Math.sin(a) * r];
+    }
+    const road = roads[hash(g, 4.9) < 0.25 ? 0 : 1];
+    const i = Math.floor(hash(g, 5.3) * (road.length - 1));
+    const a = road[i];
+    const b = road[i + 1];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const side = (hash(g, 6.1) < 0.5 ? -1 : 1) * (18 + hash(7.7, g) * 150);
+    return [a.x + ((b.z - a.z) / len) * side, a.z - ((b.x - a.x) / len) * side];
+  };
+  const plantation = (x: number, z: number) => vnoise(x * 0.0016 + 3.1, z * 0.0016) > 0.42;
 
   // Instance buckets.
   type Inst = { x: number; z: number; y: number; h: number; w: number; rot: number; hue: number };
   const trees: Inst[][] = crowns.map(() => []);
   const shrubs: Inst[] = [];
   const palms: Inst[] = [];
+  const palmCells = new Set<number>();
 
-  const TREE_COUNT = 2400;
+  const TREE_COUNT = 6000;
+  const PALM_COUNT = 9000;
   let placed = 0;
-  for (let g = 0; placed < TREE_COUNT && g < TREE_COUNT * 30; g++) {
-    const x = minX + 6 + hash(g, 1.7) * (maxX - minX - 12);
-    const z = minZ + 6 + hash(2.3, g) * (maxZ - minZ - 12);
-    // Forest is patchy: density follows a noise field (logged areas, gaps).
-    const density = vnoise(x * 0.012, z * 0.012);
-    if (hash(g, 5.5) > 0.35 + density * 0.9) continue;
-    if (!okSpot(x, z, 60)) continue;
-    if (keepClear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
+  for (let g = 0; (placed < TREE_COUNT || palms.length < PALM_COUNT) && g < 400000; g++) {
+    let [x, z] = candidate(g);
+    const veg = vegAt(x, z);
+    if (hash(g, 5.5) > veg * 1.15) continue;
+    if (plantation(x, z)) {
+      if (palms.length >= PALM_COUNT) continue;
+      // Snap to the plantation grid (9 m triangular spacing, rows north–south).
+      const col = Math.round(x / 9);
+      const row = Math.round(z / 7.8);
+      x = col * 9 + (row % 2) * 4.5;
+      z = row * 7.8;
+      const key = col * 100003 + row;
+      if (palmCells.has(key) || !okSpot(x, z, 22)) continue;
+      palmCells.add(key);
+      palms.push({ x, z, y: heightAt(x, z), h: 9 + hash(z, x) * 4, w: 7 + hash(x, z * 3) * 2, rot: hash(x, z) * 6.28, hue: hash(x * 5, z) });
+      continue;
+    }
+    if (placed >= TREE_COUNT || !okSpot(x, z, 26)) continue;
     const y = heightAt(x, z);
     const emergent = hash(x, z * 1.3) > 0.86;
     const h = emergent ? 22 + hash(z, x) * 12 : 11 + hash(z, x) * 9;
@@ -226,44 +261,16 @@ export function buildVegetation(keepClear: { x: number; z: number; r: number }[]
     trees[v].push({ x, z, y, h, w, rot: hash(x * 2, z) * Math.PI * 2, hue: hash(x, 3) });
     placed++;
   }
-  // Forest continues past the survey area onto the far-ground plane (y = FAR_Y)
-  // so the horizon reads as canopy, not a flat slab.
-  const FAR_Y = 4;
-  for (let g = 0, n = 0; n < 2600 && g < 40000; g++) {
-    const x = minX - 420 + hash(g, 31.7) * (maxX - minX + 840);
-    const z = minZ - 420 + hash(47.3, g) * (maxZ - minZ + 840);
-    const inside = x > minX - 4 && x < maxX && z > minZ - 4 && z < maxZ + 4;
-    const riverBand = x > RIVER.x0 - 70 && x < maxX + 400;
-    if (inside || riverBand) continue;
-    const eastBank = x >= maxX + 400;
-    const h = 14 + hash(z, x) * 14;
-    far.push({ x, z, y: eastBank ? 5 : FAR_Y, h, w: h * 0.6, rot: hash(x * 2, z) * Math.PI * 2, hue: hash(x, 3) });
-    n++;
-  }
 
-  // Shrubs and saplings along clearing edges (regrowth at the forest margin).
-  for (let g = 0; shrubs.length < 1100 && g < 60000; g++) {
-    const x = minX + 4 + hash(g, 8.1) * (maxX - minX - 8);
-    const z = minZ + 4 + hash(9.7, g) * (maxZ - minZ - 8);
-    if (!okSpot(x, z, 40)) continue;
+  // Shrubs and saplings along clearing edges (regrowth at road shoulders and pads).
+  for (let g = 0; shrubs.length < 1800 && g < 120000; g++) {
+    const [x, z] = candidate(g + 7919);
+    if (!okSpot(x, z, 14)) continue;
     const dr = distToRoad(x, z);
-    const dp = pitD(x, z);
-    const edge = Math.min(Math.abs(dr - 58) / 10, Math.abs(dp - OPEN_PIT - 0.05) * 8);
-    if (edge > 1 && hash(g, 4.4) > 0.25) continue;
+    if (dr > 40 && hash(g, 4.4) > 0.2) continue;
     const s = 1.4 + hash(x, z) * 2.6;
     shrubs.push({ x, z, y: heightAt(x, z), h: s, w: s * (1.1 + hash(z, x) * 0.6), rot: hash(x, z * 2) * 6.28, hue: hash(z, 7) });
   }
-  // Oil palm stand west of the pit and a row along the access road.
-  for (let g = 0; palms.length < 300 && g < 20000; g++) {
-    const row = Math.floor(g / 26);
-    const col = g % 26;
-    const x = -505 + col * 8.5 + (row % 2) * 4.2;
-    const z = -320 + row * 7.4;
-    if (z > 320) break;
-    if (!okSpot(x, z, 45) || hash(x, z) < 0.12) continue;
-    palms.push({ x, z, y: heightAt(x, z), h: 9 + hash(z, x) * 4, w: 7 + hash(x, z * 3) * 2, rot: hash(x, z) * 6.28, hue: hash(x * 5, z) });
-  }
-
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const s = new THREE.Vector3();

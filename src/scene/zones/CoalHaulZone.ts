@@ -1,17 +1,10 @@
 import * as THREE from 'three';
 import type { Zone, ZoneContext } from '../core/zone';
 import { materials } from '../core/materials';
-import { box, cyl, makeLabel, tagPickable } from '../core/builders';
-import { buildLightTower } from '../core/props';
+import { box, cyl, makeLabel, snapToGround, tagPickable } from '../core/builders';
+import { buildContainerHut, buildLightTower } from '../core/props';
 import { heightAt } from '../terrain/heightfield';
-import {
-  COAL_DUMP_POSE,
-  COAL_LOAD_POSE,
-  COAL_ROAD_CENTER,
-  COAL_ROAD_WIDTH,
-  LAYOUT,
-  ZONE_LABELS,
-} from '../../data/siteLayout';
+import { CHECKPOINTS, COAL_DUMP_POSE, COAL_LOAD_POSE, COAL_ROAD_CENTER, COAL_ROAD_WIDTH, LAYOUT, ZONE_LABELS } from '../../data/siteLayout';
 import { COAL_TRUCK_COUNT, type TruckState } from '../../data/mockTelemetryStream';
 import { TRUCK_SCALE } from './truckModel';
 import { tipperParts, TIPPER_HINGE, TIPPER_LOAD_BASE } from './tipperModel';
@@ -124,11 +117,39 @@ export class CoalHaulZone implements Zone {
     this.buildLoadout();
     this.root.add(this.dust.points);
 
-    const mid = COAL_ROAD_CENTER[Math.floor(COAL_ROAD_CENTER.length * 0.48)];
+    const mid = COAL_ROAD_CENTER[Math.floor(COAL_ROAD_CENTER.length * 0.3)];
     const label = makeLabel(ZONE_LABELS.coal, { px: 1.0 });
-    label.position.set(mid.x, 20, mid.z + 6);
+    label.position.set(mid.x, mid.y + 40, mid.z);
     this.root.add(label);
+    this.buildCheckpoints();
     this.root.add(buildLightTower(COAL_DUMP_POSE.pos.x + 16, COAL_DUMP_POSE.pos.z + 14, 0.6));
+  }
+
+  /** Pos Martani / Simpang Telkom: guard post, boom gate across the road, label. */
+  private buildCheckpoints() {
+    const m = materials();
+    for (const cp of CHECKPOINTS) {
+      const side = new THREE.Vector3(-cp.dir.z, 0, cp.dir.x);
+      const yaw = Math.atan2(-cp.dir.z, cp.dir.x);
+      const hutX = cp.pos.x + side.x * (COAL_ROAD_WIDTH / 2 + 7);
+      const hutZ = cp.pos.z + side.z * (COAL_ROAD_WIDTH / 2 + 7);
+      const g = new THREE.Group();
+      g.rotation.y = yaw;
+      const hut = buildContainerHut(6, 3, m.tankWhite);
+      g.add(hut);
+      // Boom gate post at the road edge, arm across the inbound lane (raised).
+      g.add(box(0.5, 1.4, 0.5, m.steel, 2.5, 0.7, -4.2));
+      const arm = box(0.16, 0.16, 6.2, m.red, 2.5, 1.35, -7.4);
+      arm.rotation.x = -0.9;
+      g.add(arm);
+      g.add(box(4.2, 0.12, 3.2, m.cladding, 0, 3.1, 0)); // canopy
+      snapToGround(g, hutX, hutZ, 3, 1.6);
+      tagPickable(g, cp.id, 'machine');
+      this.root.add(g);
+      const l = makeLabel(cp.name, { px: 0.95, color: '#f5b301' });
+      l.position.set(cp.pos.x, cp.pos.y + 22, cp.pos.z);
+      this.root.add(l);
+    }
   }
 
   private buildLoadout() {
@@ -206,7 +227,13 @@ export class CoalHaulZone implements Zone {
 
       const alert = this.truckAlerts.get(t.id);
       const k = alert ? 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(ctx.wall * 5)) : 0;
-      const tintFor = (base: THREE.Color) => (alert ? this.tint.copy(base).lerp(alert, k).multiplyScalar(1 + k * 0.6) : base);
+      const tintFor = (base: THREE.Color) =>
+        alert
+          ? this.tint
+              .copy(base)
+              .lerp(alert, k)
+              .multiplyScalar(1 + k * 0.6)
+          : base;
       P.cab.setColorAt(i, tintFor(CAB_COLORS[i % CAB_COLORS.length]));
       P.body.setColorAt(i, tintFor(BODY_COLORS[i % BODY_COLORS.length]));
       P.chassis.setColorAt(i, tintFor(this.white));
@@ -260,6 +287,11 @@ export class CoalHaulZone implements Zone {
     }
     if (id === 'WL-01') {
       out.copy(this.loader.root.position);
+      return true;
+    }
+    const cp = CHECKPOINTS.find((c) => c.id === id);
+    if (cp) {
+      out.copy(cp.pos);
       return true;
     }
     return false;

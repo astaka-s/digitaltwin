@@ -59,7 +59,11 @@ export class CameraFrustums {
     for (const def of CCTV) {
       const root = new THREE.Group();
       root.name = def.id;
-      snapToGround(root, def.base.x, def.base.z, 0.6, 0.6);
+      if (def.deckY !== undefined) {
+        // Mounted on a structure (jetty deck), not on the ground.
+        root.position.set(def.base.x, def.deckY, def.base.z);
+        root.userData.grounded = { halfW: 0, halfD: 0, skip: true };
+      } else snapToGround(root, def.base.x, def.base.z, 0.6, 0.6);
       // Mast with concrete footing (embedded) and junction box
       root.add(box(1.2, 0.8, 1.2, m.concrete, 0, 0.1, 0));
       root.add(cyl(0.14, 0.2, def.mastHeight + 0.4, m.galv, 8, 0, def.mastHeight / 2 - 0.2, 0));

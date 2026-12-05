@@ -102,10 +102,7 @@ function GraphicsQualityPicker() {
   const setQ = useTwinStore((s) => s.setQuality);
   return (
     <div className="mt-1.5 border-t border-ink-700/60 px-3 pt-2">
-      <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.14em] text-ink-400">
-        Graphics
-        
-      </div>
+      <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.14em] text-ink-400">Graphics</div>
       <div role="radiogroup" aria-label="Graphics quality" className="flex rounded-md bg-ink-800 p-0.5">
         {QUALITIES.map((o) => (
           <button
@@ -141,11 +138,7 @@ export function SimulationControls() {
   return (
     <CollapsiblePanel
       title="Simulation"
-      right={
-        <span className={`shrink-0 text-[10px] font-mono ${paused ? 'text-warn' : 'text-ok'}`}>
-          {paused ? '■ PAUSED' : `● LIVE ${timeScale}×`}
-        </span>
-      }
+      right={<span className={`shrink-0 text-[10px] font-mono ${paused ? 'text-warn' : 'text-ok'}`}>{paused ? '■ PAUSED' : `● LIVE ${timeScale}×`}</span>}
     >
       <div className="flex items-center gap-1.5 px-3 pb-2">
         <button

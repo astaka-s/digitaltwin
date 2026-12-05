@@ -99,7 +99,10 @@ export class DustSystem {
       while (a >= 1) {
         a -= 1;
         for (const s of [-1, 1]) {
-          this.tmp.copy(t.pos).addScaledVector(t.dir, -this.opts.rear).addScaledVector(this.side, s * this.opts.side);
+          this.tmp
+            .copy(t.pos)
+            .addScaledVector(t.dir, -this.opts.rear)
+            .addScaledVector(this.side, s * this.opts.side);
           this.emit(this.tmp.x, this.tmp.y + 0.5, this.tmp.z, -t.dir.x * v * 0.15, -t.dir.z * v * 0.15);
         }
       }

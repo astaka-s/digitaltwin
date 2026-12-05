@@ -67,7 +67,9 @@ function rim(x: number, z: number, outer: boolean, r = 1.35, w = 0.95) {
   const face = (outer ? 1 : -1) * side;
   const parts: G[] = [
     cy(r * 0.56, r * 0.56, w * 0.98, 16).rotateX(Math.PI / 2),
-    cy(r * 0.3, r * 0.34, 0.25, 12).rotateX(Math.PI / 2).translate(0, 0, face * (w / 2 + 0.05)), // hub
+    cy(r * 0.3, r * 0.34, 0.25, 12)
+      .rotateX(Math.PI / 2)
+      .translate(0, 0, face * (w / 2 + 0.05)), // hub
   ];
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
@@ -151,22 +153,8 @@ export function truckParts() {
     bx(1.5, 0.85, 0.05, 3.15, 5.65, -2.94),
   ]);
 
-  const wheels = merge([
-    tyre(3.0, 2.4),
-    tyre(3.0, -2.4),
-    tyre(-2.9, 1.95),
-    tyre(-2.9, 3.0),
-    tyre(-2.9, -1.95),
-    tyre(-2.9, -3.0),
-  ]);
-  const rims = merge([
-    rim(3.0, 2.4, true),
-    rim(3.0, -2.4, true),
-    rim(-2.9, 3.0, true),
-    rim(-2.9, -3.0, true),
-    rim(-2.9, 1.95, false),
-    rim(-2.9, -1.95, false),
-  ]);
+  const wheels = merge([tyre(3.0, 2.4), tyre(3.0, -2.4), tyre(-2.9, 1.95), tyre(-2.9, 3.0), tyre(-2.9, -1.95), tyre(-2.9, -3.0)]);
+  const rims = merge([rim(3.0, 2.4, true), rim(3.0, -2.4, true), rim(-2.9, 3.0, true), rim(-2.9, -3.0, true), rim(-2.9, 1.95, false), rim(-2.9, -1.95, false)]);
 
   // Exhaust stacks, mirrors, radiator grille (dark parts).
   const trim = merge([
@@ -177,7 +165,12 @@ export function truckParts() {
     bx(0.05, 1.3, 2.1, 4.88, 3.2, 0), // grille
   ]);
 
-  const lights = merge([bx(0.1, 0.28, 0.5, 4.9, 4.05, 1.0), bx(0.1, 0.28, 0.5, 4.9, 4.05, -1.0), bx(0.1, 0.28, 0.5, 4.9, 4.05, 2.4), bx(0.1, 0.28, 0.5, 4.9, 4.05, -2.4)]);
+  const lights = merge([
+    bx(0.1, 0.28, 0.5, 4.9, 4.05, 1.0),
+    bx(0.1, 0.28, 0.5, 4.9, 4.05, -1.0),
+    bx(0.1, 0.28, 0.5, 4.9, 4.05, 2.4),
+    bx(0.1, 0.28, 0.5, 4.9, 4.05, -2.4),
+  ]);
 
   const load = new THREE.ConeGeometry(3.4, 2.2, 6, 2).rotateY(Math.PI / 6);
   const lp = load.attributes.position as THREE.BufferAttribute;

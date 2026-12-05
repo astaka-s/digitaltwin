@@ -127,13 +127,12 @@ export function CctvPip() {
         </div>
       </div>
       <div className="flex items-center gap-2 bg-ink-900/95 px-3 py-2 text-[11px]">
-        <button
-          onClick={() => twinApi.get()?.flyToEntity(def.id)}
-          className="flex items-center gap-1 rounded-md bg-ink-700 px-2 py-1 text-ink-100 hover:bg-ink-600"
-        >
+        <button onClick={() => twinApi.get()?.flyToEntity(def.id)} className="flex items-center gap-1 rounded-md bg-ink-700 px-2 py-1 text-ink-100 hover:bg-ink-600">
           <Icon name="target" className="w-3.5 h-3.5" /> Locate camera
         </button>
-        <span className="text-ink-400">Range {def.range} m · mast {def.mastHeight} m</span>
+        <span className="text-ink-400">
+          Range {def.range} m · mast {def.mastHeight} m
+        </span>
       </div>
     </div>
   );

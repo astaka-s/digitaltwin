@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { HAUL_LOOP, STATIONS, COAL_LOOP, COAL_STATIONS, LAYOUT, sampleRoute, type RoutePolyline } from './siteLayout';
+import { HAUL_LOOP, STATIONS, COAL_LOOP, COAL_STATIONS, JETTY, LAYOUT, sampleRoute, type RoutePolyline } from './siteLayout';
 import { sceneToLatLon } from '../scene/core/geo';
-import { heightAt, PIT } from '../scene/terrain/heightfield';
+import { heightAt, inPit, PIT } from '../scene/terrain/heightfield';
 
 /**
  * Simulated MQTT/WebSocket telemetry broker. Topics follow
@@ -128,7 +128,7 @@ const TRUCK_CAPACITY = 91; // t, rigid-frame mine haul truck
 const QUEUE_GAP = 16;
 
 /** Contractor coal tippers on CHR-1 (CPP → port). */
-export const COAL_TRUCK_COUNT = 10;
+export const COAL_TRUCK_COUNT = 36;
 const COAL_TRUCK_CAPACITY = 30; // t, 6×4 road tipper
 const COAL_QUEUE_GAP = 12;
 
@@ -246,6 +246,7 @@ export class MockTelemetryStream {
     this.stockpiles = [
       sp('SP-ROM', 'ROM Stockpile', LAYOUT.romStockpile, 27, 13, 60_000, [41, 47, 39]),
       sp('SP-CLN', 'Clean Coal Stockpile', LAYOUT.cleanStockpile, 30, 15, 80_000, [44, 52, 40]),
+      sp('SP-NTH', 'North Stockpile', LAYOUT.northStockpile, 34, 12, 90_000, [39, 45, 41]),
       sp('SP-PA', 'Port Stockpile A', LAYOUT.portStockA, 30, 13, 70_000, [38, 49, 42]),
       sp('SP-PB', 'Port Stockpile B', LAYOUT.portStockB, 30, 13, 70_000, [37, 43, 55]),
     ];
@@ -317,7 +318,7 @@ export class MockTelemetryStream {
   /** CHR-1: 50 km/h on the open road, 20 km/h near the loadout and stockyard. */
   coalSpeedLimit(t: TruckState) {
     const L = COAL_LOOP.length;
-    const near = (st: number) => Math.min(((t.s - st) % L + L) % L, ((st - t.s) % L + L) % L) < 45;
+    const near = (st: number) => Math.min((((t.s - st) % L) + L) % L, (((st - t.s) % L) + L) % L) < 45;
     return near(COAL_STATIONS.load) || near(COAL_STATIONS.dump) ? 5.6 : 13.9;
   }
 
@@ -341,14 +342,13 @@ export class MockTelemetryStream {
 
   private isLoadedSegment(s: number, spec: FleetSpec) {
     const L = spec.route.length;
-    const a = ((s - spec.stations.load) % L + L) % L;
-    const b = ((spec.stations.dump - spec.stations.load) % L + L) % L;
+    const a = (((s - spec.stations.load) % L) + L) % L;
+    const b = (((spec.stations.dump - spec.stations.load) % L) + L) % L;
     return a < b;
   }
 
   private speedLimit(t: TruckState) {
-    const inPit = t.pos.y < -2;
-    const base = inPit ? 6.9 : 11.1; // 25 km/h in pit, 40 km/h on HR-1
+    const base = inPit(t.pos.x, t.pos.z) ? 6.9 : 11.1; // 25 km/h in pit, 40 km/h on HR-1
     const grade = Math.abs(t.dir.y);
     const loadPenalty = t.loaded && t.dir.y > 0.02 ? 0.55 : 1;
     return base * loadPenalty * (1 - Math.min(0.3, grade * 2));
@@ -405,7 +405,7 @@ export class MockTelemetryStream {
     for (let i = 0; i < order.length; i++) {
       const t = order[i];
       const ahead = order[(i + 1) % order.length];
-      const gap = ((ahead.s - t.s) % L + L) % L;
+      const gap = (((ahead.s - t.s) % L) + L) % L;
 
       if (t.phase === 'loading' || t.phase === 'dumping') {
         t.dwell -= dt;
@@ -442,8 +442,8 @@ export class MockTelemetryStream {
         const prev = t.s;
         let next = t.s + t.speed * dt;
         const crossed = (st: number) => {
-          const a = ((prev - st) % L + L) % L;
-          const b = ((next - st) % L + L) % L;
+          const a = (((prev - st) % L) + L) % L;
+          const b = (((next - st) % L) + L) % L;
           return a > L / 2 && b < L / 2;
         };
         if (!t.loaded && crossed(ST.load)) {
@@ -590,11 +590,30 @@ export class MockTelemetryStream {
 
   hotspotWorld(sp: StockpileState, h: Hotspot) {
     const r = sp.radius * h.rf;
-    return new THREE.Vector3(
-      sp.center.x + Math.cos(h.ang) * r,
-      sp.center.y + sp.height * (1 - h.rf),
-      sp.center.z + Math.sin(h.ang) * r,
-    );
+    return new THREE.Vector3(sp.center.x + Math.cos(h.ang) * r, sp.center.y + sp.height * (1 - h.rf), sp.center.z + Math.sin(h.ang) * r);
+  }
+
+  /** Hauling-road checkpoint: tippers past it today and loaded/empty split on the road now. */
+  private checkpointInfo(id: string, name: string, at: number): EntityMetrics {
+    const L = COAL_LOOP.length;
+    const near = this.coalFleet.filter((t) => {
+      const u = ((((t.s - COAL_STATIONS.load) % L) + L) % L) / L;
+      return Math.abs(u - at / 2) < 0.08 || Math.abs(u - (1 - at / 2)) < 0.08;
+    }).length;
+    const loaded = this.coalFleet.filter((t) => t.loaded).length;
+    return {
+      id,
+      title: `Checkpoint · ${name}`,
+      kind: 'Hauling road guard post · ANPR gate',
+      zone: 'Hauling Road CHR-1',
+      health: 97,
+      status: 'Manned',
+      metrics: [
+        { label: 'Tipper passes today', value: String(this.kpi.coalLoadsToday * 2 + 14) },
+        { label: 'Within 1 km now', value: String(near) },
+        { label: 'Loaded / empty on road', value: `${loaded} / ${this.coalFleet.length - loaded}` },
+      ],
+    };
   }
 
   triggerFault(kind: FaultKind) {
@@ -635,12 +654,13 @@ export class MockTelemetryStream {
       }
       case 'highwall-movement': {
         this.plant.radarAlarmUntil = this.simTime + 60;
-        const x = PIT.cx + 10;
-        const z = PIT.cz - PIT.rz * 0.82;
+        const w = LAYOUT.wall;
+        const x = w.crest.x + w.inward.x * PIT.pitch * 3;
+        const z = w.crest.z + w.inward.z * PIT.pitch * 3;
         return this.emit({
           kind,
           title: 'Highwall Slope Movement',
-          detail: 'SSR radar: north wall bench 3 displacement accelerating to 14.5 mm/day. Evacuate loading face below.',
+          detail: 'SSR radar: south highwall bench 3 displacement accelerating to 14.5 mm/day. Evacuate the coal floor below.',
           severity: 'critical',
           zone: 'pit',
           position: [x, heightAt(x, z) + 2, z],
@@ -663,7 +683,7 @@ export class MockTelemetryStream {
               ? `${t.id} at ${(this.speedLimit(t) * 1.75 * 3.6).toFixed(0)} km/h in a ${(this.speedLimit(t) * 3.6).toFixed(0)} km/h zone. Haul road HR-1.`
               : `In-cab DSS: eyes closed 2.4 s, head-nod ×3 in 60 s. Operator ${t.id} instructed to pull over.`,
           severity: kind === 'truck-speeding' ? 'warning' : 'critical',
-          zone: t.pos.y < -2 ? 'pit' : 'haul',
+          zone: inPit(t.pos.x, t.pos.z) ? 'pit' : 'haul',
           position: [t.pos.x, t.pos.y + 8, t.pos.z],
           entityId: t.id,
           confidence: kind === 'truck-speeding' ? 0.99 : 0.88,
@@ -692,7 +712,7 @@ export class MockTelemetryStream {
         detail: 'Ground worker inside EX-01 exclusion radius (15 m).',
         severity: 'warning',
         zone: 'pit',
-        position: [-330, -46, 2],
+        position: [LAYOUT.loadFace.x - 12, heightAt(LAYOUT.loadFace.x - 12, LAYOUT.loadFace.z + 6) + 2, LAYOUT.loadFace.z + 6],
         entityId: 'EX-01',
         confidence: +rand(0.8, 0.93).toFixed(2),
         source: 'CAM-01 · Exclusion Zone',
@@ -703,7 +723,7 @@ export class MockTelemetryStream {
         detail: 'LV without flag/beacon entering HR-1 at weighbridge.',
         severity: 'info',
         zone: 'haul',
-        position: [-28, 3, 54],
+        position: [LAYOUT.weighbridge.x, heightAt(LAYOUT.weighbridge.x, LAYOUT.weighbridge.z) + 3, LAYOUT.weighbridge.z],
         confidence: +rand(0.86, 0.97).toFixed(2),
         source: 'CAM-04 · Object Detection',
       }),
@@ -713,7 +733,7 @@ export class MockTelemetryStream {
         detail: 'Spill over barge coaming during trimming pass.',
         severity: 'info',
         zone: 'port',
-        position: [LAYOUT.bargeA.x, 2, LAYOUT.bargeA.z],
+        position: [LAYOUT.bargeA.x, LAYOUT.bargeA.y + 4, LAYOUT.bargeA.z],
         entityId: 'BG-01',
         confidence: +rand(0.78, 0.9).toFixed(2),
         source: 'CAM-08 · Spillage',
@@ -725,95 +745,116 @@ export class MockTelemetryStream {
     };
     const sp = (id: string) => this.stockpiles.find((s) => s.id === id)!;
     const extra: [number, () => Omit<AlertEvent, 'id' | 'ts'>][] = [
-      [3, () => {
-        const t = hauler();
-        return {
-          kind: 'left-overtake',
-          title: `Left Overtaking · ${t.id}`,
-          detail: `${t.id} overtook on the left on HR-1. Overtaking on the left is prohibited.`,
+      [
+        3,
+        () => {
+          const t = hauler();
+          return {
+            kind: 'left-overtake',
+            title: `Left Overtaking · ${t.id}`,
+            detail: `${t.id} overtook on the left on HR-1. Overtaking on the left is prohibited.`,
+            severity: 'warning',
+            zone: inPit(t.pos.x, t.pos.z) ? 'pit' : 'haul',
+            position: [t.pos.x, t.pos.y + 2, t.pos.z],
+            entityId: t.id,
+            confidence: +rand(0.84, 0.95).toFixed(2),
+            source: 'CAM-03 · Lane Discipline',
+          };
+        },
+      ],
+      [
+        3,
+        () => ({
+          kind: 'machine-proximity',
+          title: 'Heavy Equipment Too Close',
+          detail: 'EX-01 bucket swing within 6 m of a queued haul truck (min. 10 m).',
+          severity: 'critical',
+          zone: 'pit',
+          position: [LAYOUT.loadFace.x - 4, heightAt(LAYOUT.loadFace.x - 4, LAYOUT.loadFace.z + 18) + 2, LAYOUT.loadFace.z + 18],
+          entityId: 'EX-01',
+          confidence: +rand(0.82, 0.94).toFixed(2),
+          source: 'CAM-01 · Machine Proximity',
+        }),
+      ],
+      [
+        2,
+        () => ({
+          kind: 'overheat',
+          title: 'Overheat · CR-01 Drive',
+          detail: 'Crusher gearbox surface 96°C on IR (limit 85°C).',
           severity: 'warning',
-          zone: t.pos.y < -2 ? 'pit' : 'haul',
-          position: [t.pos.x, t.pos.y + 2, t.pos.z],
-          entityId: t.id,
-          confidence: +rand(0.84, 0.95).toFixed(2),
-          source: 'CAM-03 · Lane Discipline',
-        };
-      }],
-      [3, () => ({
-        kind: 'machine-proximity',
-        title: 'Heavy Equipment Too Close',
-        detail: 'EX-01 bucket swing within 6 m of a queued haul truck (min. 10 m).',
-        severity: 'critical',
-        zone: 'pit',
-        position: [-320, -46, 22],
-        entityId: 'EX-01',
-        confidence: +rand(0.82, 0.94).toFixed(2),
-        source: 'CAM-01 · Machine Proximity',
-      })],
-      [2, () => ({
-        kind: 'overheat',
-        title: 'Overheat · CR-01 Drive',
-        detail: 'Crusher gearbox surface 96°C on IR (limit 85°C).',
-        severity: 'warning',
-        zone: 'plant',
-        position: [LAYOUT.crusher.x, 8, LAYOUT.crusher.z],
-        entityId: 'CR-01',
-        confidence: +rand(0.86, 0.97).toFixed(2),
-        source: 'CAM-05 · Thermal',
-      })],
-      [1.5, () => {
-        const s = sp('SP-ROM');
-        return {
-          kind: 'smoke',
-          title: 'Smoke Detected · ROM Stockpile',
-          detail: 'Light smoke plume rising from the ROM stockpile toe.',
-          severity: 'critical',
           zone: 'plant',
-          position: [s.center.x, s.center.y + 6, s.center.z],
-          entityId: s.id,
-          confidence: +rand(0.8, 0.93).toFixed(2),
-          source: 'CAM-05 · Smoke & Fire',
-        };
-      }],
-      [0.4, () => {
-        const s = sp('SP-PB');
-        return {
-          kind: 'fire',
-          title: 'Fire Detected · Port Stockpile B',
-          detail: 'Open flame on the stockpile face. Water cannon and dozer dispatched.',
-          severity: 'critical',
-          zone: 'port',
-          position: [s.center.x, s.center.y + 6, s.center.z],
-          entityId: s.id,
-          confidence: +rand(0.88, 0.97).toFixed(2),
-          source: 'CAM-08 · Smoke & Fire',
-        };
-      }],
-      [1.5, () => ({
-        kind: 'oil-spill',
-        title: 'Oil Spill · Fuel Bay',
-        detail: 'Hydrocarbon sheen beside dispenser 2. Spill kit required.',
-        severity: 'warning',
-        zone: 'haul',
-        position: [LAYOUT.fuelBay.x, 2, LAYOUT.fuelBay.z],
-        entityId: 'FB-01',
-        confidence: +rand(0.8, 0.92).toFixed(2),
-        source: 'CAM-04 · Spill Detection',
-      })],
-      [2, () => {
-        const t = hauler();
-        return {
-          kind: 'cycle-time',
-          title: `Cycle Time Deviation · ${t.id}`,
-          detail: `${t.id} cycle ${(t.lastCycle * 1.3).toFixed(1)} min vs 29 min target. Ritase behind plan.`,
-          severity: 'info',
-          zone: t.pos.y < -2 ? 'pit' : 'haul',
-          position: [t.pos.x, t.pos.y + 2, t.pos.z],
-          entityId: t.id,
-          confidence: 0.99,
-          source: 'Fleet dispatch + CAM-01',
-        };
-      }],
+          position: [LAYOUT.crusher.x, heightAt(LAYOUT.crusher.x, LAYOUT.crusher.z) + 8, LAYOUT.crusher.z],
+          entityId: 'CR-01',
+          confidence: +rand(0.86, 0.97).toFixed(2),
+          source: 'CAM-05 · Thermal',
+        }),
+      ],
+      [
+        1.5,
+        () => {
+          const s = sp('SP-ROM');
+          return {
+            kind: 'smoke',
+            title: 'Smoke Detected · ROM Stockpile',
+            detail: 'Light smoke plume rising from the ROM stockpile toe.',
+            severity: 'critical',
+            zone: 'plant',
+            position: [s.center.x, s.center.y + 6, s.center.z],
+            entityId: s.id,
+            confidence: +rand(0.8, 0.93).toFixed(2),
+            source: 'CAM-05 · Smoke & Fire',
+          };
+        },
+      ],
+      [
+        0.4,
+        () => {
+          const s = sp('SP-PB');
+          return {
+            kind: 'fire',
+            title: 'Fire Detected · Port Stockpile B',
+            detail: 'Open flame on the stockpile face. Water cannon and dozer dispatched.',
+            severity: 'critical',
+            zone: 'port',
+            position: [s.center.x, s.center.y + 6, s.center.z],
+            entityId: s.id,
+            confidence: +rand(0.88, 0.97).toFixed(2),
+            source: 'CAM-08 · Smoke & Fire',
+          };
+        },
+      ],
+      [
+        1.5,
+        () => ({
+          kind: 'oil-spill',
+          title: 'Oil Spill · Fuel Bay',
+          detail: 'Hydrocarbon sheen beside dispenser 2. Spill kit required.',
+          severity: 'warning',
+          zone: 'haul',
+          position: [LAYOUT.fuelBay.x, heightAt(LAYOUT.fuelBay.x, LAYOUT.fuelBay.z) + 2, LAYOUT.fuelBay.z],
+          entityId: 'FB-01',
+          confidence: +rand(0.8, 0.92).toFixed(2),
+          source: 'CAM-04 · Spill Detection',
+        }),
+      ],
+      [
+        2,
+        () => {
+          const t = hauler();
+          return {
+            kind: 'cycle-time',
+            title: `Cycle Time Deviation · ${t.id}`,
+            detail: `${t.id} cycle ${(t.lastCycle * 1.3).toFixed(1)} min vs 29 min target. Ritase behind plan.`,
+            severity: 'info',
+            zone: inPit(t.pos.x, t.pos.z) ? 'pit' : 'haul',
+            position: [t.pos.x, t.pos.y + 2, t.pos.z],
+            entityId: t.id,
+            confidence: 0.99,
+            source: 'Fleet dispatch + CAM-01',
+          };
+        },
+      ],
     ];
     // Base routine options weight 2 each; extras by their own weight.
     const pool: [number, () => Omit<AlertEvent, 'id' | 'ts'>][] = [...options.map((o) => [2, o] as [number, typeof o]), ...extra];
@@ -876,7 +917,7 @@ export class MockTelemetryStream {
         id,
         title: `Haul Truck ${id}`,
         kind: '91 t Rigid Dump Truck',
-        zone: truck.pos.y < -2 ? 'Open Pit' : 'Haul Road HR-1',
+        zone: inPit(truck.pos.x, truck.pos.z) ? 'Open Pit' : 'Haul Road HR-1',
         health: truck.health,
         status: phaseLabel[truck.phase],
         latLon: sceneToLatLon(truck.pos.x, truck.pos.z),
@@ -900,7 +941,7 @@ export class MockTelemetryStream {
         id,
         title: sp.name,
         kind: 'Coal Stockpile',
-        zone: id.startsWith('SP-P') ? 'Port Stockyard' : 'CPP',
+        zone: id.startsWith('SP-P') ? 'Port Stockyard' : id === 'SP-NTH' ? 'Hauling Road CHR-1' : 'CPP',
         health: max > 65 ? 40 : max > 55 ? 70 : 95,
         status: max > 65 ? 'SELF-HEATING' : max > 55 ? 'Elevated temp' : 'Normal',
         metrics: [
@@ -1027,7 +1068,7 @@ export class MockTelemetryStream {
         metrics: [
           { label: 'Displacement rate', value: f(p.radarDisp, 2), unit: 'mm/day', level: lvl(p.radarDisp, 5, 10), bar: Math.min(1, p.radarDisp / 20) },
           { label: 'Scan interval', value: '4', unit: 'min' },
-          { label: 'Coverage', value: '1.2', unit: 'km²' },
+          { label: 'Coverage', value: '2.6', unit: 'km²' },
         ],
       }),
       'SUMP-01': () => ({
@@ -1090,13 +1131,41 @@ export class MockTelemetryStream {
         id,
         title: 'Tug TB Sungai Kutai',
         kind: '1,600 HP Harbour Tug',
-        zone: 'River',
+        zone: 'Bunati Port',
         health: 86,
         status: 'Standby',
         metrics: [
           { label: 'Bollard pull', value: '20', unit: 't' },
           { label: 'Fuel', value: '57', unit: '%', bar: 0.57 },
-          { label: 'River current', value: '1.4', unit: 'kn' },
+          { label: 'Sea state', value: '0.6', unit: 'm Hs' },
+        ],
+      }),
+      'TT-01': () => ({
+        id,
+        title: 'Shore Transfer Tower',
+        kind: 'CV-04 transfer · 2,000 t/h',
+        zone: 'Bunati Port',
+        health: 93,
+        status: p.cv['CV-04'] > 200 ? 'Transferring' : 'Idle',
+        metrics: [
+          { label: 'Belt load', value: f(p.cv['CV-04']), unit: 't/h', bar: p.cv['CV-04'] / 2000 },
+          { label: 'Chute liner wear', value: '38', unit: '%', bar: 0.38 },
+          { label: 'Dust suppression', value: 'On' },
+        ],
+      }),
+      'CP-MTN': () => this.checkpointInfo(id, 'Pos Martani', 0.25),
+      'CP-TLK': () => this.checkpointInfo(id, 'Simpang Telkom', 0.55),
+      'JT-01': () => ({
+        id,
+        title: 'Bunati Barge Jetty',
+        kind: `Pile trestle ${Math.round(JETTY.length)} m + loading head`,
+        zone: 'Bunati Port',
+        health: 95,
+        status: 'Operational',
+        metrics: [
+          { label: 'Trestle length', value: String(Math.round(JETTY.length)), unit: 'm' },
+          { label: 'Berth depth', value: '7.5', unit: 'm' },
+          { label: 'Tide', value: '+1.2', unit: 'm' },
         ],
       }),
     };
@@ -1129,9 +1198,7 @@ export class MockTelemetryStream {
         status: i === 0 ? 'Loading coal trucks' : 'Overburden stripping',
         metrics: [
           { label: 'Dig cycle', value: f(p.excavatorCycle[i], 1), unit: 's' },
-          i === 0
-            ? { label: 'Productivity (coal)', value: f(1520), unit: 't/h' }
-            : { label: 'Productivity (OB)', value: f(self.kpi.obRateBcmh * 0.32), unit: 'bcm/h' },
+          i === 0 ? { label: 'Productivity (coal)', value: f(1520), unit: 't/h' } : { label: 'Productivity (OB)', value: f(self.kpi.obRateBcmh * 0.32), unit: 'bcm/h' },
           { label: 'Bucket fill factor', value: f(0.92 + Math.sin(self.simTime * 0.3 + i) * 0.04, 2) },
           { label: 'Hydraulic oil temp', value: f(71 + i * 4 + Math.sin(self.simTime * 0.1) * 2, 1), unit: '°C' },
           { label: 'Engine hours', value: i === 0 ? '18,402' : '22,915' },

@@ -105,7 +105,10 @@ export function AlertFeed() {
                         </button>
                       )}
                       {!a.acknowledged && (
-                        <button onClick={() => ack(a.id)} className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-300 hover:bg-ink-700 hover:text-ink-100">
+                        <button
+                          onClick={() => ack(a.id)}
+                          className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-300 hover:bg-ink-700 hover:text-ink-100"
+                        >
                           <Icon name="check" className="w-3.5 h-3.5" /> Ack
                         </button>
                       )}

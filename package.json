@@ -1,13 +1,14 @@
 {
-  "name": "oculusmining-digital-twin",
+  "name": "oculusmining-platform",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "dev": "npm run dev -w @platform/console",
+    "dev:studio": "npm run dev -w @platform/studio",
+    "typecheck": "tsc --noEmit -p packages/contracts && tsc --noEmit -p packages/runtime && tsc --noEmit -p packages/sdk && tsc --noEmit -p packages/coal-mining && npm run typecheck --workspaces --if-present",
+    "build": "npm run typecheck && npm run build --workspaces --if-present",
+    "preview": "vite preview --outDir dist"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
@@ -25,5 +27,9 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

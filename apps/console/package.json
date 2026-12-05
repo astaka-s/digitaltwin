@@ -1,0 +1,17 @@
+{
+  "name": "@platform/console",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@platform/contracts": "*",
+    "@platform/runtime": "*",
+    "@platform/sdk": "*",
+    "@platform/coal-mining": "*"
+  }
+}

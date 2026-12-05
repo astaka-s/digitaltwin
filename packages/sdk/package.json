@@ -1,0 +1,16 @@
+{
+  "name": "@platform/sdk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@platform/contracts": "*",
+    "@platform/runtime": "*"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  }
+}

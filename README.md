@@ -36,11 +36,11 @@ The **AI analytics** tab (top bar) is a violations dashboard covering 11 detecti
 
 The twin is built on a 6.8 × 17 km area on the South Kalimantan coast (south of the pit, down to the Bunati coast). The mine is fictional: only the ground under it is real.
 
-- **Site points** live in [`src/data/sitePoints.ts`](src/data/sitePoints.ts) as WGS84 lat/lon: the pit crest outline, the Pos Martani and Simpang Telkom checkpoints, North Stockpile, Bunati stockpile, the port conveyor and the barge jetty. Everything else (pit benches and ramp, haul roads, pads, conveyors, cameras) is derived from them in [`src/data/siteLayout.ts`](src/data/siteLayout.ts).
+- **Site points** live in [`src/data/sitePoints.ts`](apps/console/src/data/sitePoints.ts) as WGS84 lat/lon: the pit crest outline, the Pos Martani and Simpang Telkom checkpoints, North Stockpile, Bunati stockpile, the port conveyor and the barge jetty. Everything else (pit benches and ramp, haul roads, pads, conveyors, cameras) is derived from them in [`src/data/siteLayout.ts`](apps/console/src/data/siteLayout.ts).
 - **Assumed, not surveyed:** the CPP location (the cleared compound between the pit's south-east corner and Pos Martani), the hauling-road route between the checkpoints (it follows existing plantation tracks), the pit design (8 benches × 10 m, then a deeper central cut) and the seabed (the elevation data has no bathymetry, so the sea floor is modelled).
 - **Scene frame:** origin at the pit centroid, +X east, +Z south, metres; y = 0 is the CPP pad level (≈ 15 m above sea level).
-- **Streamed ground:** the 3D ground streams as map tiles at run time ([`src/scene/terrain/Terrain.ts`](src/scene/terrain/Terrain.ts)): Esri World Imagery draped on AWS Terrain Tiles elevation, about 230 km across, refined around the camera and the CCTV cameras down to ~1.2 m imagery. Nothing is pre-built: the app needs internet access, and tiles load as you fly.
-- **Site area** (`SITE_BOUNDS` in [`siteData.ts`](src/scene/terrain/siteData.ts)): at start-up the elevation and imagery tiles covering it (~40 small tiles) are resampled onto a 10 m grid. Every asset, road and the pit is placed on that grid, and the streamed tiles take their heights from it inside the site, so the earthworks are cut into the streamed ground. Outside it, a 0 m elevation reading counts as sea unless the imagery shows vegetation there.
+- **Streamed ground:** the 3D ground streams as map tiles at run time ([`src/scene/terrain/Terrain.ts`](apps/console/src/scene/terrain/Terrain.ts)): Esri World Imagery draped on AWS Terrain Tiles elevation, about 230 km across, refined around the camera and the CCTV cameras down to ~1.2 m imagery. Nothing is pre-built: the app needs internet access, and tiles load as you fly.
+- **Site area** (`SITE_BOUNDS` in [`siteData.ts`](apps/console/src/scene/terrain/siteData.ts)): at start-up the elevation and imagery tiles covering it (~40 small tiles) are resampled onto a 10 m grid. Every asset, road and the pit is placed on that grid, and the streamed tiles take their heights from it inside the site, so the earthworks are cut into the streamed ground. Outside it, a 0 m elevation reading counts as sea unless the imagery shows vegetation there.
 - **Your own survey data:** a drone or LiDAR elevation model (GeoTIFF DSM/DTM) and orthophoto can replace the online sources over the site area; that import is not built yet.
 
 Imagery © Esri, Maxar, Earthstar Geographics and the GIS user community. Elevation: AWS Terrain Tiles (Mapzen terrarium; SRTM and other sources). For a commercial deployment, use the imagery through an ArcGIS account under Esri's terms.
@@ -72,7 +72,7 @@ and the menu re-opens closed panels and cards or resets the role's default.
 
 ## Deploying to GitHub Pages
 
-The build uses relative asset paths (`base: './'` in `vite.config.ts`), so it runs from any sub-path, and `.github/workflows/deploy-pages.yml` builds and publishes it on every push to `main`.
+The build uses relative asset paths (`base: './'` in `apps/console/vite.config.ts`) and writes to `dist/` at the repository root, so it runs from any sub-path, and `.github/workflows/deploy-pages.yml` builds and publishes it on every push to `main`.
 
 1. Create a GitHub repository and push this folder to its `main` branch.
 2. In the repository, go to **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**.
@@ -82,23 +82,26 @@ On a free GitHub plan, Pages requires the repository to be public, so the source
 
 ## Architecture
 
+The repository is a small platform (npm workspaces). Apps never read sources directly: sources produce records, published mappings turn them into **objects** of the **ontology**, and apps read objects and run **actions** through the SDK.
+
 ```
-src/
-  data/
-    mockTelemetryStream.ts   MQTT-style broker + fleet/plant/port simulator, fault injection
-    siteLayout.ts            HR-1 and CHR-1 routes, stations, asset coordinates (shared by sim and scene)
-    cctvConfig.ts            camera placements and analytics profiles
-    violationAnalytics.ts    violation classes, seeded history, live bridge, filters
-  scene/
-    SceneManager.ts          renderer, fly-to camera, picking, view grades, PiP pass, audit
-    core/                    geo (floating origin), materials, builders, conveyor, stockpile, water, batcher
-    terrain/                 analytic heightfield + terrain mesh + vegetation
-    zones/                   OpenPit, HaulCorridor, ProcessingPlant, CoalHaul, BargePort; truck models, roads, dust
-    surveillance/            CameraFrustums, ObjectHighlights, AlertBeacons, PiP detections
-  store/useTwinStore.ts      UI state (zustand), bridged to telemetry topics
-  components/HUD/            KPI bar, control rail, alert feed, inspector, CCTV PiP, camera wall
-  components/Analytics/      violations dashboard and its charts
+apps/
+  console/                 the operating app: 3D twin, dashboards, alerts (this is the live site)
+    src/twin/              platform bootstrap, SceneData (objects → what the scene animates), alert/KPI views
+    src/demo/              site simulator + its connector (the demo source; nothing else reads it)
+    src/scene/             renderer, zones, terrain, surveillance overlays
+    src/components/        HUD panels and analytics
+packages/
+  contracts/               shared shapes: object/link/action types, sources, mappings, packages, envelopes
+  runtime/                 object store, mapping engine, connector host, registry (versions), actions + audit
+  sdk/                     what apps use: useObject, useObjects, useObjectCard, useDefinition, platform()
+  coal-mining/             the Coal Mining package: ontology, demo source + mappings, KPIs, functions
 ```
+
+- **Definitions are data.** Object types, properties (units, thresholds, who owns the value), mappings, actions and KPIs are plain JSON in `packages/coal-mining`. The registry keeps published versions; in the demo they are stored in the browser (`BrowserRegistryStorage`) and a server adapter can replace that without app changes.
+- **Object cards** (inspector, vehicle tags) are generated from the type definitions by `describeObject`, so a label, unit or threshold changed in the definitions shows everywhere.
+- **Actions** (e.g. acknowledge alert) are validated and audited by the runtime (`platform.audit`).
+- **Dev helpers:** `window.__platform` (runtime), `window.__sim` (demo simulator), `window.__twin` (scene).
 
 - **Grounding.** Terrain and every placed asset come from the same `heightAt()` function. `window.__twin.audit()` (dev only) reports how far any asset sits from the terrain.
 - **Floating origin.** Survey coordinates (UTM 50S) are rebased to a site origin in `core/geo.ts`, and the world root re-centers itself if the camera drifts past 4 km.
@@ -110,7 +113,7 @@ src/
   - The pipeline is in `core/postfx.ts`. It makes one MSAA scene pass, computes half-resolution GTAO, then composites in a single pass.
 - **Terrain realism.** The heightfield adds irregular bench crests, safety windrows, rough pit walls and micro-relief. `terrain/terrainShader.ts` adds strata, erosion gullies, tyre ruts, wet patches, scrub mottling and drifting cloud shadows. It is driven by a baked noise texture.
 - **Vegetation** (`terrain/vegetation.ts`): about 2,400 instanced rainforest trees with near/far LOD, oil palms, shrubs and a far-ring canopy that runs to the horizon. Crowns sway in the wind. The forest is held back from the pit, pads and roads, so the operation sits in open, cleared land.
-- **Fleets.** Two simulated fleets share one queue/load/tip model in `mockTelemetryStream.ts`:
+- **Fleets.** Two simulated fleets share one queue/load/tip model in `apps/console/src/demo/simulator.ts`:
   - **HT-01…14**, mine haul trucks (`zones/truckModel.ts`) on HR-1: pit loading face → ROM hopper.
   - **DT-01…10**, contractor 30 t 6×4 tippers (`zones/tipperModel.ts`) on the coal haul road CHR-1: the clean coal stockpile at the CPP, loaded by wheel loader WL-01, to the port stockyard. The port sits further east than the plant (`PORT_SHIFT` in `terrain/heightfield.ts`), so CHR-1 is a fairly direct road about 1.5× the length of HR-1 (≈ 590 m vs ≈ 400 m one way). It replaces the former overland conveyor CV-03.
   - Both models are generic designs, not any manufacturer's. They are drawn at a shared scale (`TRUCK_SCALE`) that suits this compact pit, and both fleets kick up speed-driven dust (`zones/dust.ts`).

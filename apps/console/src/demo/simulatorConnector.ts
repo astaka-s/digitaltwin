@@ -1,0 +1,271 @@
+import type { Envelope } from '@platform/contracts';
+import type { Connector, ConnectorContext } from '@platform/runtime';
+import { MockTelemetryStream, type AlertCleared, type AlertEvent, type FaultKind, type TruckState } from './simulator';
+import { JETTY } from '../data/siteLayout';
+import { inPit } from '../scene/terrain/heightfield';
+
+/**
+ * The demo simulator as a connector plugin. It emits records on the streams
+ * declared by the demo source (haul-truck-state, crusher, barge, alert …), the
+ * same shape a real fleet system, PLC gateway or video-analytics engine would
+ * send after its own connector. Mappings in the published definition turn them
+ * into objects; replacing this source with real ones needs no app change.
+ */
+
+/** The running simulator, for demo-only controls and debugging. */
+export let simulator: MockTelemetryStream | null = null;
+
+export const simulatorConnector: Connector = {
+  manifest: {
+    id: 'simulator',
+    label: 'Site simulator',
+    version: '1.0.0',
+    category: 'demo',
+    description: 'Simulated fleet telematics, plant PLCs, thermal cameras and AI detections for demos and training.',
+    settingsSchema: {
+      type: 'object',
+      properties: { speed: { type: 'number', title: 'Speed multiplier', default: 1, minimum: 0.25, maximum: 8 } },
+    },
+    capabilities: ['stream', 'command'],
+    runsOn: ['browser'],
+  },
+  start(ctx) {
+    const sim = new MockTelemetryStream();
+    simulator = sim;
+    const emitter = new Emitter(sim, ctx);
+    const offs = [
+      sim.subscribe('site/fleet/+/gps', (m) => {
+        const id = m.topic.split('/')[2];
+        const g = m.payload as { lat: number; lon: number; heading: number };
+        emitter.send(id.startsWith('HT-') ? 'haul-truck-gps' : 'tipper-gps', id, { lat: g.lat, lon: g.lon, heading: g.heading }, m.ts);
+      }),
+      sim.subscribe('site/alerts/#', (m) => {
+        const a = m.payload as AlertEvent;
+        emitter.send('alert', a.entityId, { ...a, entityId: a.entityId ?? null } as unknown as Record<string, unknown>, a.ts);
+      }),
+      sim.subscribe('site/alert-status/cleared', (m) => {
+        const c = m.payload as AlertCleared;
+        emitter.send('alert-cleared', undefined, { ...c }, c.ts);
+      }),
+      sim.subscribe('site/kpi/summary', (m) => {
+        emitter.send('site-kpi', 'SITE', { name: 'Block A · Pit-to-Port', ...(m.payload as Record<string, unknown>) }, m.ts);
+      }),
+    ];
+    // Initial snapshot, like a real source's first full read, so objects exist before the first tick.
+    emitter.all(0, true);
+    emitter.send('site-kpi', 'SITE', { name: 'Block A · Pit-to-Port', ...sim.kpiSnapshot() });
+    return {
+      tick(dt) {
+        if (dt <= 0) return; // paused
+        sim.update(dt);
+        emitter.all(dt, false);
+      },
+      command(name, args) {
+        if (name === 'triggerFault') return sim.triggerFault(args as FaultKind);
+        throw new Error(`Unknown simulator command "${name}"`);
+      },
+      stop() {
+        offs.forEach((o) => o());
+        if (simulator === sim) simulator = null;
+      },
+    };
+  },
+};
+
+const sin = Math.sin;
+
+class Emitter {
+  private acc = new Map<string, number>();
+  constructor(
+    private sim: MockTelemetryStream,
+    private ctx: ConnectorContext,
+  ) {}
+
+  send(type: string, subject: string | undefined, data: Record<string, unknown>, time = Date.now()) {
+    const e: Envelope = { source: this.ctx.source.id, type, subject, time, data };
+    this.ctx.emit(e);
+  }
+
+  /** True when a stream with this rate is due (always on the first call). */
+  private due(stream: string, hz: number, dt: number, first: boolean) {
+    if (first) return true;
+    const a = (this.acc.get(stream) ?? 0) + dt;
+    if (a < 1 / hz) {
+      this.acc.set(stream, a);
+      return false;
+    }
+    this.acc.set(stream, 0);
+    return true;
+  }
+
+  all(dt: number, first: boolean) {
+    const s = this.sim;
+    const p = s.plant;
+    const t = s.simTime;
+    const due = (stream: string, hz: number) => this.due(stream, hz, dt, first);
+    const fixed = (type: string, id: string, name: string, model: string, zone: string, state: string, health: number, data: Record<string, unknown>) =>
+      this.send(type, id, { name, model, zone, state, health, ...data });
+
+    for (const v of s.fleet) this.send('haul-truck-state', v.id, this.vehicle(v, s.speedLimit(v), inPit(v.pos.x, v.pos.z) ? 'Open Pit' : 'Haul Road HR-1', '91 t Rigid Dump Truck', 'EX-01'));
+    for (const v of s.coalFleet) this.send('tipper-state', v.id, this.vehicle(v, s.coalSpeedLimit(v), 'Coal Haul Road CHR-1', '30 t 6×4 Tipper · contractor', 'WL-01'));
+
+    ['EX-01', 'EX-02'].forEach((id, i) =>
+      fixed('excavator', id, `Hydraulic Excavator ${id}`, '250 t Face Shovel / Backhoe', 'Open Pit', 'Running', p.excavatorHealth[i], {
+        activity: i === 0 ? 'Loading coal trucks' : 'Overburden stripping',
+        digCycle: p.excavatorCycle[i],
+        ...(i === 0 ? { productivityCoal: 1520 } : { productivityOb: s.kpi.obRateBcmh * 0.32 }),
+        bucketFill: 0.92 + sin(t * 0.3 + i) * 0.04,
+        hydOilTemp: 71 + i * 4 + sin(t * 0.1) * 2,
+        engineHours: i === 0 ? '18,402' : '22,915',
+        maintHealth: p.excavatorHealth[i],
+      }),
+    );
+    fixed('crusher', 'CR-01', 'Rotary Breaker CR-01', 'Primary Rotary Crusher', 'CPP', p.chuteBlocked ? 'Overload — downstream blocked' : 'Running', p.crusherHealth, {
+      amps: p.crusherAmps,
+      throughput: p.cv['CV-01'],
+      bearingTemp: 61 + sin(t * 0.1) * 2,
+      vibration: 3.2 + sin(t) * 0.2,
+      nextPm: 38,
+    });
+    for (const id of Object.keys(p.cv)) {
+      const tripped = id === 'CV-02' && p.chuteBlocked;
+      fixed('conveyor', id, `Belt Conveyor ${id}`, id === 'CV-04' ? 'Jetty Conveyor' : 'Inclined Troughed Conveyor', id === 'CV-04' ? 'River Jetty' : 'CPP', tripped ? 'TRIPPED — chute blocked' : 'Running', p.cvHealth[id], {
+        throughput: p.cv[id],
+        beltSpeed: tripped ? 0 : 4.2,
+        ...(id === 'CV-02' ? { chuteFill: p.chuteLevel, chuteBlocked: p.chuteBlocked } : {}),
+        idlerTemp: 44 + sin(t * 0.2) * 3,
+      });
+    }
+    const loading = s.barges.some((b) => b.status === 'loading');
+    fixed('shiploader', 'SL-01', 'Luffing Shiploader SL-01', 'Travelling Luffing Shiploader', 'River Jetty', loading ? 'Loading' : 'Standby', 91, {
+      loadRate: p.cv['CV-04'],
+      boomLuff: -4 + p.shiploaderBoom * 10,
+      chuteHeight: 3.2 + p.shiploaderBoom,
+      boom: p.shiploaderBoom,
+      slew: p.shiploaderSlew,
+    });
+    for (const b of s.barges) {
+      this.send('barge', b.id, {
+        name: b.name,
+        model: '300 ft Coal Barge',
+        zone: 'River Jetty',
+        health: 92,
+        state: b.status,
+        active: b.active,
+        tonnes: b.tonnes,
+        capacity: b.capacity,
+        draft: b.draft,
+        trim: b.trim,
+        loadRate: b.active ? p.cv['CV-04'] : 0,
+        loader: 'SL-01',
+      });
+    }
+
+    if (due('stockpile', 4)) {
+      for (const sp of s.stockpiles) {
+        this.send('stockpile', sp.id, {
+          name: sp.name,
+          model: 'Coal Stockpile',
+          zone: sp.id.startsWith('SP-P') ? 'Port Stockyard' : sp.id === 'SP-NTH' ? 'Hauling Road CHR-1' : 'CPP',
+          position: [sp.center.x, sp.center.y, sp.center.z],
+          radius: sp.radius,
+          height: sp.height,
+          tonnes: sp.tonnes,
+          capacity: sp.capacity,
+          hotspots: sp.hotspots.map((h) => ({ ang: h.ang, rf: h.rf, temp: h.temp })),
+          daysInStorage: sp.id === 'SP-PB' ? 23 : 9,
+        });
+      }
+    }
+
+    if (due('plant-slow', 2)) {
+      fixed('hopper', 'HP-01', 'ROM Receiving Hopper', 'Dump Hopper 150 t', 'CPP', 'Receiving', 97, {
+        level: 45 + sin(t * 0.3) * 20,
+        feedRate: p.romFeedTph,
+        dumpsPerHour: 16,
+      });
+      fixed('screen', 'SC-01', 'Sizing Screens SC-01/02', 'Double-deck Banana Screens', 'CPP', 'Running', 89, { vibration: p.screenVib, feed: p.cv['CV-01'], oversize: 18, deckWear: 62 });
+      fixed('cyclone', 'DMC-01', 'Dense-Medium Cyclones', 'DMC Module ×3', 'CPP', 'Running', 94, {
+        mediumRd: p.dmcDensity,
+        inletPressure: 118 + sin(t * 0.4) * 4,
+        yield: p.yieldPct,
+        magnetiteLoss: 0.42,
+      });
+      fixed('thickener', 'TH-01', 'Thickener TH-01', 'Ø28 m High-rate Thickener', 'CPP', 'Running', 90, { rakeTorque: p.thickenerTorque, turbidity: p.thickenerTurbidity, underflowDensity: 1.38 });
+      fixed('slope-radar', 'RAD-01', 'Slope Stability Radar RAD-01', 'Real-aperture SSR', 'Open Pit', p.radarDisp > 8 ? 'ALARM — accelerating' : 'Monitoring', 98, {
+        displacement: p.radarDisp,
+        scanInterval: 4,
+        coverage: 2.6,
+        alarmUntil: p.radarAlarmUntil,
+      });
+      fixed('sump', 'SUMP-01', 'Pit Dewatering Sump', 'Sump + 2× diesel pumps', 'Open Pit', `${p.pumpsRunning} pumps running`, 88, { level: p.sumpLevel, pumpFlow: 640, rain24h: 18, pumpsRunning: p.pumpsRunning });
+      const busy = s.coalFleet.some((v) => v.phase === 'loading');
+      fixed('wheel-loader', 'WL-01', 'Wheel Loader WL-01', '20 t Wheel Loader · 5.5 m³ bucket', 'CPP Loadout · CHR-1', busy ? 'Loading tipper' : 'Waiting for truck', 92, {
+        loadsToday: s.kpi.coalLoadsToday,
+        haulRate: p.chrTph,
+        queued: s.coalFleet.filter((v) => v.phase === 'queued').length,
+        fuel: 63,
+      });
+      fixed('transfer-tower', 'TT-01', 'Shore Transfer Tower', 'CV-04 transfer · 2,000 t/h', 'Bunati Port', p.cv['CV-04'] > 200 ? 'Transferring' : 'Idle', 93, {
+        beltLoad: p.cv['CV-04'],
+        linerWear: 38,
+        dustSuppression: 'On',
+      });
+    }
+
+    if (due('road', 1)) {
+      fixed('weighbridge', 'WB-01', 'Weighbridge WB-01', '120 t Pitless Weighbridge', 'Haul Road', 'Online', 99, {
+        trucksToday: s.fleet.reduce((a, v) => a + v.cycles, 0),
+        avgPayload: 90.6,
+        calibration: 'Valid',
+      });
+      const loaded = s.coalFleet.filter((v) => v.loaded).length;
+      for (const [id, name, at] of [
+        ['CP-MTN', 'Pos Martani', 0.25],
+        ['CP-TLK', 'Simpang Telkom', 0.55],
+      ] as const) {
+        fixed('checkpoint', id, `Checkpoint · ${name}`, 'Hauling road guard post · ANPR gate', 'Hauling Road CHR-1', 'Manned', 97, {
+          passesToday: s.kpi.coalLoadsToday * 2 + 14,
+          nearNow: s.checkpointNear(at),
+          loadedEmpty: `${loaded} / ${s.coalFleet.length - loaded}`,
+        });
+      }
+    }
+
+    if (due('static', 0.2)) {
+      fixed('fuel-station', 'FB-01', 'Fuel Bay FB-01', 'Diesel Station 2×110 kL', 'Haul Road', 'Available', 95, { tankA: 68, tankB: 41, issuedToday: 18250 });
+      fixed('tug', 'TB-01', 'Tug TB Sungai Kutai', '1,600 HP Harbour Tug', 'Bunati Port', 'Standby', 86, { bollardPull: 20, fuel: 57, seaState: 0.6 });
+      fixed('jetty', 'JT-01', 'Bunati Barge Jetty', `Pile trestle ${Math.round(JETTY.length)} m + loading head`, 'Bunati Port', 'Operational', 95, {
+        length: Math.round(JETTY.length),
+        berthDepth: 7.5,
+        tide: '+1.2',
+      });
+    }
+  }
+
+  private vehicle(v: TruckState, limit: number, zone: string, model: string, loader: string): Record<string, unknown> {
+    return {
+      model,
+      zone,
+      health: v.health,
+      phase: v.phase,
+      status: v.status,
+      overspeed: this.sim.simTime < v.speedingUntil,
+      position: [v.pos.x, v.pos.y, v.pos.z],
+      direction: [v.dir.x, v.dir.y, v.dir.z],
+      routeDistance: v.s,
+      speed: v.speed,
+      speedLimit: limit,
+      payload: v.payload,
+      capacity: model.startsWith('91') ? 91 : 30,
+      loaded: v.loaded,
+      bedTilt: v.bedTilt,
+      fuel: v.fuel,
+      engineTemp: v.engineTemp,
+      lastCycle: v.lastCycle,
+      cycles: v.cycles,
+      fatigue: v.fatigue,
+      loader,
+    };
+  }
+}

@@ -1,0 +1,289 @@
+/**
+ * Platform contracts (v0, unstable until the Pipelines phase).
+ *
+ * Every app (Console, Studio, Field), connector plugin and outside system
+ * talks to the platform in these shapes only. Definitions are plain JSON, so
+ * they can be stored, versioned, diffed, exported and generated as JSON Schema
+ * without code. Nothing here depends on a vendor or a library.
+ */
+
+export const CONTRACTS_VERSION = '0.1.0';
+
+export type Level = 'ok' | 'warn' | 'alarm';
+
+// ───────────────────────── ontology ─────────────────────────
+
+export type PropertyType = 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'timestamp' | 'vec3' | 'geopoint' | 'json';
+
+/** Who owns a value. Prevents two systems overwriting each other. */
+export type SystemOfRecord = 'sensor' | 'platform' | 'erp' | 'person' | 'derived' | 'static';
+
+export interface EnumValue {
+  value: string;
+  label: string;
+  level?: Level;
+}
+
+export interface PropertyDef {
+  id: string;
+  label: string;
+  type: PropertyType;
+  unit?: string;
+  description?: string;
+  /** Decimal places when shown. */
+  decimals?: number;
+  enum?: EnumValue[];
+  range?: { min?: number; max?: number };
+  /** Status from the value: above warn / alarm (or below, for e.g. fuel). */
+  thresholds?: { warn: number; alarm: number; direction?: 'above' | 'below' };
+  /** Status from a function (e.g. speed against a zone limit). Function id in the package. */
+  levelFn?: string;
+  /** Shown as a bar: value / max, where max is a number or another property id. */
+  bar?: { max: number | string };
+  /** Display multiplier, e.g. 100 to show a 0–1 fraction as %. */
+  displayScale?: number;
+  /** Computed from other properties by a package function. */
+  derive?: string;
+  systemOfRecord?: SystemOfRecord;
+  /** Position in the object card; omitted = not shown there (still readable). */
+  cardOrder?: number;
+}
+
+export interface InterfaceDef {
+  id: string;
+  label: string;
+  description?: string;
+  /** Property ids every implementing type must have. */
+  properties: string[];
+}
+
+export type Render3d =
+  | { kind: 'builtin'; ref: string }
+  | { kind: 'model'; assetId: string }
+  | { kind: 'marker' }
+  | { kind: 'none' };
+
+export interface ObjectTypeDef {
+  id: string;
+  label: string;
+  plural: string;
+  description?: string;
+  icon?: string;
+  interfaces?: string[];
+  /** Card title, e.g. "Haul Truck {id}" or "{name}". */
+  titleTemplate: string;
+  /** Property holding the model / kind line, the area, the status and the health. */
+  kindProperty?: string;
+  zoneProperty?: string;
+  statusProperty?: string;
+  healthProperty?: string;
+  properties: PropertyDef[];
+  render3d?: Render3d;
+}
+
+export interface LinkTypeDef {
+  id: string;
+  label: string;
+  from: string;
+  to: string;
+  cardinality: 'one-to-one' | 'one-to-many' | 'many-to-one' | 'many-to-many';
+  /** How links are found: a property holding the other object's id, or a function. */
+  resolve: { by: 'property'; property: string } | { by: 'function'; fn: string };
+}
+
+export interface ParamDef {
+  id: string;
+  label: string;
+  type: PropertyType | 'object';
+  objectType?: string;
+  required?: boolean;
+}
+
+export type ValueExpr = { const: unknown } | { param: string } | { now: true } | { actor: true };
+
+export interface ActionTypeDef {
+  id: string;
+  label: string;
+  description?: string;
+  /** Object type the action changes; its id comes from the param named `target`. */
+  objectType: string;
+  params: ParamDef[];
+  /** Only allowed when the target's property matches (e.g. status = open). */
+  when?: { property: string; equals: unknown };
+  effects: { set: Record<string, ValueExpr> }[];
+  roles?: string[];
+}
+
+export interface RuleDef {
+  id: string;
+  label: string;
+  objectType: string;
+  /** Expression over the object's properties, e.g. "speedKmh > speedLimitKmh * 1.15". */
+  when: string;
+  forSeconds?: number;
+  severity: 'critical' | 'warning' | 'info';
+  autoClear: boolean;
+  message: string;
+  enabled: boolean;
+}
+
+export interface KpiDef {
+  id: string;
+  label: string;
+  objectId: string;
+  property: string;
+  unit?: string;
+  decimals?: number;
+  /** Plan value: a number or a property id on the same object. */
+  plan?: number | string;
+  thresholds?: PropertyDef['thresholds'];
+}
+
+// ───────────────────────── sources ─────────────────────────
+
+export interface FieldDef {
+  path: string;
+  type: PropertyType;
+  unit?: string;
+  description?: string;
+}
+
+export interface StreamDef {
+  id: string;
+  label: string;
+  description?: string;
+  /** Expected messages per second for one subject (for health). */
+  rateHz?: number;
+  fields: FieldDef[];
+}
+
+export interface SourceDef {
+  id: string;
+  label: string;
+  /** Connector plugin id, e.g. "simulator", "mqtt", "rest". */
+  connector: string;
+  /** Settings validated by the connector's settings schema. Secrets are referenced, never inlined. */
+  settings: Record<string, unknown>;
+  streams: StreamDef[];
+  owner?: string;
+  location?: string;
+  /** Where it runs. */
+  runsOn?: 'cloud' | 'agent' | 'browser';
+  enabled: boolean;
+}
+
+export type Transform =
+  | { kind: 'scale'; factor: number; offset?: number }
+  | { kind: 'round'; decimals: number }
+  | { kind: 'lookup'; table: Record<string, unknown>; fallback?: unknown };
+
+export interface FieldMapping {
+  property: string;
+  /** Dot path into the record's data. */
+  path?: string;
+  const?: unknown;
+  transform?: Transform[];
+  /** 'if-empty': only write when the object has no value yet (another system or a person set it first). */
+  write?: 'always' | 'if-empty';
+}
+
+export interface MappingDef {
+  id: string;
+  source: string;
+  stream: string;
+  objectType: string;
+  /** Object id: the record's subject, or a field in its data. */
+  key: { from: 'subject' } | { from: 'field'; path: string };
+  /** upsert creates or updates; patch only updates existing objects. */
+  mode: 'upsert' | 'patch';
+  fields: FieldMapping[];
+}
+
+// ───────────────────────── packages ─────────────────────────
+
+/** Everything that describes one kind of operation; reusable across sites. */
+export interface PackageDef {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  interfaces: InterfaceDef[];
+  objectTypes: ObjectTypeDef[];
+  linkTypes: LinkTypeDef[];
+  actionTypes: ActionTypeDef[];
+  rules: RuleDef[];
+  kpis: KpiDef[];
+  sources: SourceDef[];
+  mappings: MappingDef[];
+}
+
+/** A published, immutable version of a workspace's definitions. */
+export interface PublishedVersion {
+  version: number;
+  publishedAt: number;
+  publishedBy: string;
+  note: string;
+  definition: PackageDef;
+}
+
+// ───────────────────────── runtime records ─────────────────────────
+
+/** One record from a source (CloudEvents-style envelope). */
+export interface Envelope<T = Record<string, unknown>> {
+  /** Source id. */
+  source: string;
+  /** Stream id within the source. */
+  type: string;
+  /** Entity the record is about, if any (truck id, sensor tag…). */
+  subject?: string;
+  /** Device / event time, ms since epoch. */
+  time: number;
+  data: T;
+}
+
+export interface ObjectRecord {
+  id: string;
+  type: string;
+  props: Record<string, unknown>;
+  updatedAt: number;
+  version: number;
+}
+
+export interface SourceStatus {
+  sourceId: string;
+  state: 'ok' | 'degraded' | 'down' | 'off';
+  /** Records per second over the last window. */
+  rate: number;
+  lastSeen: number | null;
+  errors: number;
+  lastError?: string;
+  /** Latest record per stream, for previews. */
+  samples: Record<string, Envelope>;
+}
+
+export interface AuditEntry {
+  id: string;
+  ts: number;
+  actor: string;
+  action: string;
+  params: Record<string, unknown>;
+  objectIds: string[];
+  ok: boolean;
+  message?: string;
+}
+
+// ───────────────────────── plugins ─────────────────────────
+
+export type ConnectorCapability = 'test' | 'discover' | 'preview' | 'read' | 'stream' | 'write' | 'command';
+
+export interface ConnectorManifest {
+  id: string;
+  label: string;
+  version: string;
+  category: 'sensors' | 'database' | 'api' | 'files' | 'cameras' | 'video-analytics' | 'erp' | 'forms' | 'external' | 'demo';
+  description: string;
+  /** JSON Schema of the settings; the setup form is generated from it. */
+  settingsSchema: Record<string, unknown>;
+  capabilities: ConnectorCapability[];
+  runsOn: ('cloud' | 'agent' | 'browser')[];
+}

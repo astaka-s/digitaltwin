@@ -1,0 +1,175 @@
+import type { ObjectTypeDef, PackageDef, PublishedVersion } from '@platform/contracts';
+
+/**
+ * Storage port for definitions. The demo uses the browser (localStorage plus a
+ * BroadcastChannel so the Studio and Console tabs see each other's changes);
+ * a server adapter (Supabase, Postgres, Git) implements the same interface.
+ */
+export interface RegistryStorage {
+  load(): { versions: PublishedVersion[]; draft: PackageDef | null } | null;
+  saveVersions(versions: PublishedVersion[]): void;
+  saveDraft(draft: PackageDef | null): void;
+  /** Called when another tab or client changed the stored definitions. */
+  onExternalChange(cb: () => void): () => void;
+}
+
+export class MemoryRegistryStorage implements RegistryStorage {
+  private state: { versions: PublishedVersion[]; draft: PackageDef | null } | null = null;
+  load() {
+    return this.state;
+  }
+  saveVersions(versions: PublishedVersion[]) {
+    this.state = { versions, draft: this.state?.draft ?? null };
+  }
+  saveDraft(draft: PackageDef | null) {
+    this.state = { versions: this.state?.versions ?? [], draft };
+  }
+  onExternalChange() {
+    return () => {};
+  }
+}
+
+export class BrowserRegistryStorage implements RegistryStorage {
+  private key: string;
+  private channel: BroadcastChannel | null;
+
+  constructor(workspace: string) {
+    this.key = `platform.registry.${workspace}`;
+    this.channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(this.key) : null;
+  }
+
+  load() {
+    try {
+      const raw = localStorage.getItem(this.key);
+      return raw ? (JSON.parse(raw) as { versions: PublishedVersion[]; draft: PackageDef | null }) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private write(patch: Partial<{ versions: PublishedVersion[]; draft: PackageDef | null }>) {
+    const cur = this.load() ?? { versions: [], draft: null };
+    try {
+      localStorage.setItem(this.key, JSON.stringify({ ...cur, ...patch }));
+    } catch {
+      /* storage full or blocked: the in-memory copy still works for this tab */
+    }
+    this.channel?.postMessage('changed');
+  }
+
+  saveVersions(versions: PublishedVersion[]) {
+    // Keep the 30 most recent versions in the browser.
+    this.write({ versions: versions.slice(-30) });
+  }
+
+  saveDraft(draft: PackageDef | null) {
+    this.write({ draft });
+  }
+
+  onExternalChange(cb: () => void) {
+    const onMsg = () => cb();
+    this.channel?.addEventListener('message', onMsg);
+    return () => this.channel?.removeEventListener('message', onMsg);
+  }
+}
+
+/**
+ * The published definitions of one workspace: a list of immutable versions,
+ * the newest of which is live, plus an optional draft being edited.
+ */
+export class Registry {
+  private versions: PublishedVersion[] = [];
+  private draftDef: PackageDef | null = null;
+  private listeners = new Set<() => void>();
+  private typeIndex = new Map<string, ObjectTypeDef>();
+
+  constructor(
+    private storage: RegistryStorage,
+    /** Used when the workspace has never been published (first run). */
+    private seed: PackageDef,
+  ) {
+    this.reload();
+    storage.onExternalChange(() => {
+      this.reload();
+      this.emit();
+    });
+  }
+
+  private reload() {
+    const s = this.storage.load();
+    const untouched = s?.versions.length === 1 && s.versions[0].publishedBy === 'system';
+    if (s?.versions.length && !(untouched && s.versions[0].definition.version !== this.seed.version)) {
+      // Stored definitions win: once anyone has published, they are the client's.
+      this.versions = s.versions;
+      this.draftDef = s.draft;
+    } else {
+      // First run, or a newer package release over an install nobody has edited.
+      this.versions = [{ version: 1, publishedAt: Date.now(), publishedBy: 'system', note: `Installed package ${this.seed.name} ${this.seed.version}`, definition: this.seed }];
+      this.draftDef = s?.draft ?? null;
+      this.storage.saveVersions(this.versions);
+    }
+    this.index();
+  }
+
+  private index() {
+    this.typeIndex = new Map(this.current.definition.objectTypes.map((t) => [t.id, t]));
+  }
+
+  get current(): PublishedVersion {
+    return this.versions[this.versions.length - 1];
+  }
+
+  get definition(): PackageDef {
+    return this.current.definition;
+  }
+
+  history(): readonly PublishedVersion[] {
+    return this.versions;
+  }
+
+  get draft(): PackageDef | null {
+    return this.draftDef;
+  }
+
+  objectType(id: string): ObjectTypeDef | undefined {
+    return this.typeIndex.get(id);
+  }
+
+  setDraft(def: PackageDef | null) {
+    this.draftDef = def;
+    this.storage.saveDraft(def);
+    this.emit();
+  }
+
+  publish(def: PackageDef, note: string, by: string): PublishedVersion {
+    const v: PublishedVersion = { version: this.current.version + 1, publishedAt: Date.now(), publishedBy: by, note, definition: def };
+    this.versions = [...this.versions, v];
+    this.draftDef = null;
+    this.storage.saveVersions(this.versions);
+    this.storage.saveDraft(null);
+    this.index();
+    this.emit();
+    return v;
+  }
+
+  /** Publish an earlier version's definition again, as a new version. */
+  rollback(version: number, by: string) {
+    const old = this.versions.find((v) => v.version === version);
+    if (!old) throw new Error(`Version ${version} not found`);
+    return this.publish(old.definition, `Rolled back to version ${version}`, by);
+  }
+
+  /** Start again from the package as shipped. */
+  reinstall(by: string) {
+    return this.publish(this.seed, `Reinstalled package ${this.seed.name} ${this.seed.version}`, by);
+  }
+
+  subscribe(fn: () => void) {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  }
+
+  private emit() {
+    for (const l of this.listeners) l();
+  }
+}

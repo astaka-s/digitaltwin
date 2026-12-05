@@ -1,0 +1,102 @@
+import type { Envelope, FieldMapping, MappingDef, Transform } from '@platform/contracts';
+import type { ObjectStore } from './objectStore';
+
+type Getter = (data: Record<string, unknown>) => unknown;
+
+function getter(path: string): Getter {
+  const parts = path.split('.');
+  if (parts.length === 1) return (d) => d[path];
+  return (d) => {
+    let v: unknown = d;
+    for (const p of parts) {
+      if (v == null || typeof v !== 'object') return undefined;
+      v = (v as Record<string, unknown>)[p];
+    }
+    return v;
+  };
+}
+
+export function applyTransforms(v: unknown, ts: Transform[] | undefined): unknown {
+  if (!ts || v === undefined) return v;
+  for (const t of ts) {
+    if (t.kind === 'scale' && typeof v === 'number') v = v * t.factor + (t.offset ?? 0);
+    else if (t.kind === 'round' && typeof v === 'number') {
+      const k = 10 ** t.decimals;
+      v = Math.round(v * k) / k;
+    } else if (t.kind === 'lookup') v = String(v) in t.table ? t.table[String(v)] : (t.fallback ?? v);
+  }
+  return v;
+}
+
+interface CompiledField {
+  property: string;
+  get: Getter | null;
+  constant: unknown;
+  transform?: Transform[];
+  ifEmpty: boolean;
+}
+
+interface Compiled {
+  def: MappingDef;
+  key: (e: Envelope) => string | undefined;
+  fields: CompiledField[];
+}
+
+const compileField = (f: FieldMapping): CompiledField => ({
+  property: f.property,
+  get: f.path ? getter(f.path) : null,
+  constant: f.const,
+  transform: f.transform,
+  ifEmpty: f.write === 'if-empty',
+});
+
+/**
+ * Turns source records into object updates, following the published mappings.
+ * Mappings are compiled once per definition version; applying one is a few
+ * property reads per field.
+ */
+export class MappingEngine {
+  private routes = new Map<string, Compiled[]>();
+  /** Records that matched no mapping, per source/stream (shown as "unmapped" in the Studio). */
+  unmapped = new Map<string, number>();
+
+  constructor(private store: ObjectStore) {}
+
+  load(mappings: MappingDef[]) {
+    this.routes.clear();
+    for (const m of mappings) {
+      const k = `${m.source}/${m.stream}`;
+      const keyGet = m.key.from === 'field' ? getter(m.key.path) : null;
+      const c: Compiled = {
+        def: m,
+        key: keyGet ? (e) => (keyGet(e.data) as string | undefined) ?? undefined : (e) => e.subject,
+        fields: m.fields.map(compileField),
+      };
+      const list = this.routes.get(k);
+      if (list) list.push(c);
+      else this.routes.set(k, [c]);
+    }
+  }
+
+  apply(e: Envelope) {
+    const list = this.routes.get(`${e.source}/${e.type}`);
+    if (!list) {
+      const k = `${e.source}/${e.type}`;
+      this.unmapped.set(k, (this.unmapped.get(k) ?? 0) + 1);
+      return;
+    }
+    for (const c of list) {
+      const id = c.key(e);
+      if (!id) continue;
+      const props: Record<string, unknown> = {};
+      const existing = this.store.get(id)?.props;
+      for (const f of c.fields) {
+        if (f.ifEmpty && existing && existing[f.property] != null) continue;
+        const v = applyTransforms(f.get ? f.get(e.data) : f.constant, f.transform);
+        if (v !== undefined) props[f.property] = v;
+      }
+      if (c.def.mode === 'patch') this.store.patch(id, props, e.time);
+      else this.store.upsert(c.def.objectType, id, props, e.time);
+    }
+  }
+}

@@ -1,0 +1,707 @@
+import type { FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SourceDef, StreamDef, Transform } from '@platform/contracts';
+
+/**
+ * Coal Mining package: the operation modelled as objects (ISA-95 terms where
+ * they exist), plus the demo source and its mappings. A client edits a copy of
+ * this in the Studio; the Console only ever sees the published result.
+ */
+
+export const PACKAGE_VERSION = '0.1.1';
+export const DEMO_SOURCE = 'demo-simulator';
+
+// ───────────────────────── property helpers ─────────────────────────
+
+type P = Partial<PropertyDef>;
+const prop = (id: string, label: string, type: PropertyType, o: P = {}): PropertyDef => ({ id, label, type, ...o });
+const num = (id: string, label: string, unit?: string, o: P = {}) => prop(id, label, 'number', { unit, ...o });
+const str = (id: string, label: string, o: P = {}) => prop(id, label, 'string', o);
+const sensor = (o: P = {}): P => ({ systemOfRecord: 'sensor', ...o });
+const erp = (o: P = {}): P => ({ systemOfRecord: 'erp', ...o });
+
+const common = {
+  name: str('name', 'Name', { systemOfRecord: 'erp' }),
+  model: str('model', 'Model', { systemOfRecord: 'erp' }),
+  zone: str('zone', 'Area', { systemOfRecord: 'platform' }),
+  state: str('state', 'State', { systemOfRecord: 'sensor' }),
+  health: num('health', 'Health', '%', { systemOfRecord: 'platform', range: { min: 0, max: 100 } }),
+  position: prop('position', 'Position', 'vec3', { systemOfRecord: 'sensor', description: 'Site coordinates (m): east, up, south' }),
+};
+
+const fixed = (o: Omit<ObjectTypeDef, 'titleTemplate' | 'kindProperty' | 'zoneProperty' | 'statusProperty' | 'healthProperty'> & { statusProperty?: string; titleTemplate?: string }): ObjectTypeDef => ({
+  titleTemplate: '{name}',
+  kindProperty: 'model',
+  zoneProperty: 'zone',
+  statusProperty: o.statusProperty ?? 'state',
+  healthProperty: 'health',
+  interfaces: ['equipment', ...(o.interfaces ?? [])],
+  ...o,
+  properties: [common.name, common.model, common.zone, common.state, common.health, ...o.properties],
+});
+
+const vehicleProps = (phases: [string, string][], extra: PropertyDef[]): PropertyDef[] => [
+  common.model,
+  common.zone,
+  common.health,
+  prop('phase', 'Activity', 'enum', {
+    systemOfRecord: 'sensor',
+    enum: phases.map(([value, label]) => ({ value, label })),
+  }),
+  prop('status', 'Status', 'enum', {
+    systemOfRecord: 'platform',
+    enum: [
+      { value: 'ok', label: 'Normal', level: 'ok' },
+      { value: 'idle', label: 'Idle', level: 'ok' },
+      { value: 'warn', label: 'Needs attention', level: 'warn' },
+      { value: 'alarm', label: 'Alarm', level: 'alarm' },
+    ],
+  }),
+  common.position,
+  prop('direction', 'Direction', 'vec3', sensor({ description: 'Unit vector of travel' })),
+  num('routeDistance', 'Distance along route', 'm', { systemOfRecord: 'platform' }),
+  num('speed', 'Speed (m/s)', 'm/s', sensor()),
+  num('speedKmh', 'Speed', 'km/h', sensor({ decimals: 1, levelFn: 'vehicle.speedLevel', cardOrder: 2 })),
+  num('speedLimitKmh', 'Speed limit', 'km/h', { systemOfRecord: 'platform' }),
+  prop('overspeed', 'Over the speed limit', 'boolean', sensor()),
+  num('payload', 'Payload', 't', sensor({ decimals: 1, bar: { max: 'capacity' }, cardOrder: 1 })),
+  num('capacity', 'Rated payload', 't', erp()),
+  prop('loaded', 'Loaded', 'boolean', sensor()),
+  num('bedTilt', 'Tray tilt', '', sensor({ range: { min: 0, max: 1 } })),
+  num('fuel', 'Fuel', '%', sensor({ bar: { max: 100 }, thresholds: { warn: 25, alarm: 12, direction: 'below' }, cardOrder: 6 })),
+  num('engineTemp', 'Engine coolant', '°C', sensor({ decimals: 1, thresholds: { warn: 99, alarm: 104 } })),
+  num('lastCycle', 'Cycle time (last)', 'min', { systemOfRecord: 'platform', decimals: 1, cardOrder: 3 }),
+  num('cycles', 'Cycles today', '', { systemOfRecord: 'platform', cardOrder: 4 }),
+  num('fatigue', 'Driver fatigue idx', '%', sensor({ displayScale: 100, thresholds: { warn: 0.5, alarm: 0.75 }, bar: { max: 1 }, cardOrder: 7 })),
+  str('loader', 'Loaded by', { systemOfRecord: 'platform' }),
+  num('lat', 'Latitude', '°', sensor({ decimals: 7 })),
+  num('lon', 'Longitude', '°', sensor({ decimals: 7 })),
+  num('heading', 'Heading', '°', sensor({ description: 'Degrees from true north' })),
+  ...extra,
+];
+
+// ───────────────────────── object types ─────────────────────────
+
+const objectTypes: ObjectTypeDef[] = [
+  {
+    id: 'site',
+    label: 'Site',
+    plural: 'Sites',
+    icon: 'globe',
+    titleTemplate: '{name}',
+    description: 'One mine site and its production totals.',
+    render3d: { kind: 'none' },
+    properties: [
+      common.name,
+      num('tonnesToday', 'Coal mined today', 't'),
+      num('obToday', 'Overburden today', 'bcm'),
+      num('obRateBcmh', 'Overburden rate', 'bcm/h'),
+      num('srToday', 'Strip ratio today', 'bcm/t', { decimals: 2 }),
+      num('srLive', 'Strip ratio live', 'bcm/t', { decimals: 2 }),
+      num('srPlan', 'Strip ratio plan', 'bcm/t', { decimals: 2, systemOfRecord: 'erp' }),
+      num('coalPlanPct', 'Coal vs plan', '%', { decimals: 1 }),
+      num('materialMovedBcm', 'Material moved', 'bcm'),
+      num('romTph', 'ROM feed', 't/h'),
+      num('plantFeedTph', 'Plant feed', 't/h'),
+      num('cleanTph', 'Clean coal', 't/h'),
+      num('yieldPct', 'Plant yield', '%', { decimals: 1 }),
+      num('bargedToday', 'Barged today', 't'),
+      str('bargeId', 'Barge loading'),
+      num('bargePct', 'Barge loaded', '%', { decimals: 1 }),
+      num('fleetActive', 'Haul trucks active', ''),
+      num('fleetTotal', 'Haul trucks', ''),
+      num('coalActive', 'Tippers active', ''),
+      num('coalTotal', 'Tippers', ''),
+      num('chrTph', 'CHR-1 haul rate', 't/h'),
+      num('hauledToPortToday', 'Hauled to port today', 't'),
+      num('fleetAvailability', 'Fleet availability', '%', { decimals: 1 }),
+      num('crusherAmps', 'Crusher current', 'A'),
+      num('maxStockpileC', 'Hottest stockpile', '°C', { decimals: 1 }),
+      num('msgRate', 'Messages per second', 'msg/s'),
+    ],
+  },
+  {
+    id: 'haul-truck',
+    label: 'Haul truck',
+    plural: 'Haul trucks',
+    icon: 'truck',
+    interfaces: ['equipment', 'vehicle'],
+    titleTemplate: 'Haul Truck {id}',
+    kindProperty: 'model',
+    zoneProperty: 'zone',
+    statusProperty: 'phase',
+    healthProperty: 'health',
+    render3d: { kind: 'builtin', ref: 'rigid-dump-truck' },
+    properties: vehicleProps(
+      [
+        ['to-load', 'Returning empty'],
+        ['queued', 'Queued'],
+        ['loading', 'Loading at EX-01'],
+        ['hauling', 'Hauling loaded'],
+        ['dumping', 'Dumping at ROM hopper'],
+      ],
+      [num('elevationRL', 'Elevation', 'm RL', { derive: 'vehicle.elevationRL', decimals: 1, systemOfRecord: 'derived', cardOrder: 8 })],
+    ).map((p) => (p.id === 'engineTemp' ? { ...p, cardOrder: 5.5 } : p)),
+  },
+  {
+    id: 'coal-tipper',
+    label: 'Coal tipper',
+    plural: 'Coal tippers',
+    icon: 'truck',
+    interfaces: ['equipment', 'vehicle'],
+    titleTemplate: 'Coal Truck {id}',
+    kindProperty: 'model',
+    zoneProperty: 'zone',
+    statusProperty: 'phase',
+    healthProperty: 'health',
+    render3d: { kind: 'builtin', ref: 'road-tipper' },
+    properties: vehicleProps(
+      [
+        ['to-load', 'Returning empty to CPP'],
+        ['queued', 'Queued'],
+        ['loading', 'Loading at clean coal stockpile (WL-01)'],
+        ['hauling', 'Hauling to port stockyard'],
+        ['dumping', 'Tipping at port stockyard'],
+      ],
+      [],
+    ).map((p) =>
+      p.id === 'speedLimitKmh' ? { ...p, cardOrder: 2.5 } : p.id === 'cycles' ? { ...p, label: 'Loads today' } : p,
+    ),
+  },
+  fixed({
+    id: 'excavator',
+    label: 'Excavator',
+    plural: 'Excavators',
+    icon: 'pit',
+    titleTemplate: 'Hydraulic Excavator {id}',
+    statusProperty: 'activity',
+    render3d: { kind: 'builtin', ref: 'face-shovel' },
+    properties: [
+      str('activity', 'Activity', { systemOfRecord: 'platform' }),
+      num('digCycle', 'Dig cycle', 's', sensor({ decimals: 1, cardOrder: 1 })),
+      num('productivityCoal', 'Productivity (coal)', 't/h', { cardOrder: 2 }),
+      num('productivityOb', 'Productivity (OB)', 'bcm/h', { cardOrder: 2 }),
+      num('bucketFill', 'Bucket fill factor', '', sensor({ decimals: 2, cardOrder: 3 })),
+      num('hydOilTemp', 'Hydraulic oil temp', '°C', sensor({ decimals: 1, cardOrder: 4 })),
+      str('engineHours', 'Engine hours', erp({ cardOrder: 5 })),
+      num('maintHealth', 'Maint. health', '%', erp({ bar: { max: 100 }, thresholds: { warn: 90, alarm: 80, direction: 'below' }, cardOrder: 6 })),
+      common.position,
+    ],
+  }),
+  fixed({
+    id: 'wheel-loader',
+    label: 'Wheel loader',
+    plural: 'Wheel loaders',
+    icon: 'truck',
+    render3d: { kind: 'builtin', ref: 'wheel-loader' },
+    properties: [
+      num('loadsToday', 'Tippers loaded today', '', { cardOrder: 1 }),
+      num('haulRate', 'CHR-1 haul rate', 't/h', { cardOrder: 2 }),
+      num('queued', 'Queued at loadout', '', { cardOrder: 3 }),
+      num('fuel', 'Fuel', '%', sensor({ bar: { max: 100 }, cardOrder: 4 })),
+    ],
+  }),
+  fixed({
+    id: 'crusher',
+    label: 'Crusher',
+    plural: 'Crushers',
+    icon: 'plant',
+    render3d: { kind: 'builtin', ref: 'cpp-crusher' },
+    properties: [
+      num('amps', 'Motor current', 'A', sensor({ thresholds: { warn: 235, alarm: 245 }, bar: { max: 280 }, cardOrder: 1 })),
+      num('motorLoad', 'Motor load', '%', { derive: 'crusher.motorLoad', systemOfRecord: 'derived', cardOrder: 2 }),
+      num('throughput', 'Throughput', 't/h', sensor({ cardOrder: 3 })),
+      num('bearingTemp', 'Bearing temp', '°C', sensor({ decimals: 1, cardOrder: 4 })),
+      num('vibration', 'Vibration', 'mm/s', sensor({ decimals: 1, cardOrder: 5 })),
+      num('nextPm', 'Next PM', 'h', erp({ cardOrder: 6 })),
+    ],
+  }),
+  fixed({
+    id: 'hopper',
+    label: 'Hopper',
+    plural: 'Hoppers',
+    icon: 'plant',
+    properties: [
+      num('level', 'Level', '%', sensor({ bar: { max: 100 }, cardOrder: 1 })),
+      num('feedRate', 'Apron feeder', 't/h', sensor({ cardOrder: 2 })),
+      num('dumpsPerHour', 'Dumps / hour', '', { cardOrder: 3 }),
+    ],
+  }),
+  fixed({
+    id: 'screen',
+    label: 'Screen',
+    plural: 'Screens',
+    icon: 'plant',
+    properties: [
+      num('vibration', 'Vibration RMS', 'mm/s', sensor({ decimals: 2, thresholds: { warn: 6, alarm: 7.5 }, cardOrder: 1 })),
+      num('feed', 'Feed', 't/h', sensor({ cardOrder: 2 })),
+      num('oversize', 'Oversize split', '%', { cardOrder: 3 }),
+      num('deckWear', 'Deck wear', '%', erp({ bar: { max: 100 }, thresholds: { warn: 60, alarm: 80 }, cardOrder: 4 })),
+    ],
+  }),
+  fixed({
+    id: 'cyclone',
+    label: 'Dense-medium cyclone',
+    plural: 'Dense-medium cyclones',
+    icon: 'plant',
+    properties: [
+      num('mediumRd', 'Medium RD', 'g/cm³', sensor({ decimals: 3, cardOrder: 1 })),
+      num('inletPressure', 'Inlet pressure', 'kPa', sensor({ cardOrder: 2 })),
+      num('yield', 'Yield', '%', sensor({ decimals: 1, cardOrder: 3 })),
+      num('magnetiteLoss', 'Magnetite loss', 'kg/t', { decimals: 2, cardOrder: 4 }),
+    ],
+  }),
+  fixed({
+    id: 'thickener',
+    label: 'Thickener',
+    plural: 'Thickeners',
+    icon: 'plant',
+    properties: [
+      num('rakeTorque', 'Rake torque', '%', sensor({ bar: { max: 100 }, cardOrder: 1 })),
+      num('turbidity', 'Overflow turbidity', 'NTU', sensor({ cardOrder: 2 })),
+      num('underflowDensity', 'Underflow density', 't/m³', sensor({ decimals: 2, cardOrder: 3 })),
+    ],
+  }),
+  fixed({
+    id: 'conveyor',
+    label: 'Conveyor',
+    plural: 'Conveyors',
+    icon: 'layers',
+    render3d: { kind: 'builtin', ref: 'belt-conveyor' },
+    properties: [
+      num('throughput', 'Throughput', 't/h', sensor({ bar: { max: 2400 }, levelFn: 'conveyor.throughputLevel', cardOrder: 1 })),
+      num('beltSpeed', 'Belt speed', 'm/s', sensor({ decimals: 1, cardOrder: 2 })),
+      num('driveLoad', 'Drive load', '%', { derive: 'conveyor.driveLoad', systemOfRecord: 'derived', cardOrder: 3 }),
+      num('chuteFill', 'Chute fill', '%', sensor({ displayScale: 100, bar: { max: 1 }, thresholds: { warn: 0.6, alarm: 0.85 }, cardOrder: 4 })),
+      prop('chuteBlocked', 'Chute blocked', 'boolean', sensor()),
+      num('idlerTemp', 'Idler temp max', '°C', sensor({ cardOrder: 5 })),
+    ],
+  }),
+  fixed({
+    id: 'shiploader',
+    label: 'Shiploader',
+    plural: 'Shiploaders',
+    icon: 'port',
+    render3d: { kind: 'builtin', ref: 'luffing-shiploader' },
+    properties: [
+      num('loadRate', 'Load rate', 't/h', sensor({ bar: { max: 2400 }, cardOrder: 1 })),
+      num('boomLuff', 'Boom luff', '°', sensor({ decimals: 1, cardOrder: 2 })),
+      num('chuteHeight', 'Chute height', 'm', sensor({ decimals: 1, cardOrder: 3 })),
+      num('boom', 'Boom position', '', sensor({ range: { min: 0, max: 1 } })),
+      num('slew', 'Slew', '', sensor()),
+    ],
+  }),
+  fixed({
+    id: 'slope-radar',
+    label: 'Slope stability radar',
+    plural: 'Slope stability radars',
+    icon: 'slope',
+    properties: [
+      num('displacement', 'Displacement rate', 'mm/day', sensor({ decimals: 2, thresholds: { warn: 5, alarm: 10 }, bar: { max: 20 }, cardOrder: 1 })),
+      num('scanInterval', 'Scan interval', 'min', { cardOrder: 2 }),
+      num('coverage', 'Coverage', 'km²', { decimals: 1, cardOrder: 3 }),
+      num('alarmUntil', 'Alarm until (runtime s)', 's', sensor()),
+    ],
+  }),
+  fixed({
+    id: 'sump',
+    label: 'Sump',
+    plural: 'Sumps',
+    icon: 'pit',
+    properties: [
+      num('level', 'Water level', '%', sensor({ displayScale: 100, bar: { max: 1 }, thresholds: { warn: 0.75, alarm: 0.88 }, cardOrder: 1 })),
+      num('pumpFlow', 'Pump flow', 'm³/h', sensor({ cardOrder: 2 })),
+      num('rain24h', 'Rain (24 h)', 'mm', { cardOrder: 3 }),
+      num('pumpsRunning', 'Pumps running', '', sensor()),
+    ],
+  }),
+  fixed({
+    id: 'weighbridge',
+    label: 'Weighbridge',
+    plural: 'Weighbridges',
+    icon: 'gauge',
+    properties: [
+      num('trucksToday', 'Trucks today', '', { cardOrder: 1 }),
+      num('avgPayload', 'Avg payload', 't', { decimals: 1, cardOrder: 2 }),
+      str('calibration', 'Calibration', erp({ cardOrder: 3 })),
+    ],
+  }),
+  fixed({
+    id: 'fuel-station',
+    label: 'Fuel station',
+    plural: 'Fuel stations',
+    icon: 'gauge',
+    properties: [
+      num('tankA', 'Tank A', '%', sensor({ bar: { max: 100 }, cardOrder: 1 })),
+      num('tankB', 'Tank B', '%', sensor({ bar: { max: 100 }, cardOrder: 2 })),
+      num('issuedToday', 'Issued today', 'L', { cardOrder: 3 }),
+    ],
+  }),
+  fixed({
+    id: 'tug',
+    label: 'Tug',
+    plural: 'Tugs',
+    icon: 'port',
+    properties: [
+      num('bollardPull', 'Bollard pull', 't', erp({ cardOrder: 1 })),
+      num('fuel', 'Fuel', '%', sensor({ bar: { max: 100 }, cardOrder: 2 })),
+      num('seaState', 'Sea state', 'm Hs', { decimals: 1, cardOrder: 3 }),
+    ],
+  }),
+  fixed({
+    id: 'transfer-tower',
+    label: 'Transfer tower',
+    plural: 'Transfer towers',
+    icon: 'layers',
+    properties: [
+      num('beltLoad', 'Belt load', 't/h', sensor({ bar: { max: 2000 }, cardOrder: 1 })),
+      num('linerWear', 'Chute liner wear', '%', erp({ bar: { max: 100 }, cardOrder: 2 })),
+      str('dustSuppression', 'Dust suppression', sensor({ cardOrder: 3 })),
+    ],
+  }),
+  fixed({
+    id: 'checkpoint',
+    label: 'Road checkpoint',
+    plural: 'Road checkpoints',
+    icon: 'road',
+    properties: [
+      num('passesToday', 'Tipper passes today', '', { cardOrder: 1 }),
+      num('nearNow', 'Within 1 km now', '', { cardOrder: 2 }),
+      str('loadedEmpty', 'Loaded / empty on road', { cardOrder: 3 }),
+    ],
+  }),
+  fixed({
+    id: 'jetty',
+    label: 'Jetty',
+    plural: 'Jetties',
+    icon: 'port',
+    properties: [
+      num('length', 'Trestle length', 'm', erp({ cardOrder: 1 })),
+      num('berthDepth', 'Berth depth', 'm', erp({ decimals: 1, cardOrder: 2 })),
+      str('tide', 'Tide', sensor({ unit: 'm', cardOrder: 3 })),
+    ],
+  }),
+  {
+    id: 'stockpile',
+    label: 'Stockpile',
+    plural: 'Stockpiles',
+    icon: 'flame',
+    interfaces: ['equipment'],
+    titleTemplate: '{name}',
+    kindProperty: 'model',
+    zoneProperty: 'zone',
+    statusProperty: 'thermalState',
+    healthProperty: 'thermalHealth',
+    render3d: { kind: 'builtin', ref: 'stockpile-cone' },
+    properties: [
+      common.name,
+      common.model,
+      common.zone,
+      common.position,
+      num('radius', 'Radius', 'm', erp()),
+      num('height', 'Height', 'm', erp()),
+      num('tonnes', 'Inventory', 't', sensor({ bar: { max: 'capacity' }, cardOrder: 1 })),
+      num('capacity', 'Capacity', 't', erp()),
+      prop('hotspots', 'Thermal hotspots', 'json', sensor({ description: 'Hotspot positions (angle, radius fraction) and temperatures from thermal cameras' })),
+      num('maxTemp', 'Max surface temp', '°C', { derive: 'stockpile.maxTemp', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 2 }),
+      num('hotspot1', 'Hotspot H1', '°C', { derive: 'stockpile.hotspot1', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 3 }),
+      num('hotspot2', 'Hotspot H2', '°C', { derive: 'stockpile.hotspot2', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 4 }),
+      num('hotspot3', 'Hotspot H3', '°C', { derive: 'stockpile.hotspot3', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 5 }),
+      num('daysInStorage', 'Days in storage', '', { cardOrder: 6 }),
+      prop('thermalState', 'Thermal state', 'enum', {
+        derive: 'stockpile.thermalState',
+        systemOfRecord: 'derived',
+        enum: [
+          { value: 'normal', label: 'Normal', level: 'ok' },
+          { value: 'elevated', label: 'Elevated temp', level: 'warn' },
+          { value: 'self-heating', label: 'SELF-HEATING', level: 'alarm' },
+        ],
+      }),
+      num('thermalHealth', 'Health', '%', { derive: 'stockpile.health', systemOfRecord: 'derived' }),
+    ],
+  },
+  {
+    id: 'barge',
+    label: 'Barge',
+    plural: 'Barges',
+    icon: 'port',
+    interfaces: ['equipment'],
+    titleTemplate: '{name}',
+    kindProperty: 'model',
+    zoneProperty: 'zone',
+    statusProperty: 'state',
+    healthProperty: 'health',
+    render3d: { kind: 'builtin', ref: 'coal-barge' },
+    properties: [
+      common.name,
+      common.model,
+      common.zone,
+      common.health,
+      prop('state', 'State', 'enum', {
+        systemOfRecord: 'sensor',
+        enum: [
+          { value: 'loading', label: 'Loading under shiploader' },
+          { value: 'departing', label: 'Departing with tug' },
+          { value: 'waiting', label: 'Waiting at mooring' },
+        ],
+      }),
+      prop('active', 'At the loading berth', 'boolean', sensor()),
+      num('tonnes', 'Loaded', 't', sensor({ bar: { max: 'capacity' }, cardOrder: 1 })),
+      num('capacity', 'Capacity', 't', erp()),
+      num('draft', 'Draft', 'm', sensor({ decimals: 2, thresholds: { warn: 4.7, alarm: 5.0 }, cardOrder: 2 })),
+      num('trim', 'Trim (bow +)', 'm', sensor({ decimals: 2, levelFn: 'barge.trimLevel', cardOrder: 3 })),
+      num('loadRate', 'Load rate', 't/h', sensor({ cardOrder: 4 })),
+      num('etaFull', 'ETA full', 'min', { derive: 'barge.etaFull', systemOfRecord: 'derived', cardOrder: 5 }),
+      str('loader', 'Loaded by', { systemOfRecord: 'platform' }),
+    ],
+  },
+  {
+    id: 'alert',
+    label: 'Alert',
+    plural: 'Alerts',
+    icon: 'bell',
+    titleTemplate: '{title}',
+    statusProperty: 'status',
+    zoneProperty: 'zone',
+    render3d: { kind: 'marker' },
+    properties: [
+      str('kind', 'Kind'),
+      str('title', 'Title'),
+      str('detail', 'Detail'),
+      prop('severity', 'Severity', 'enum', {
+        enum: [
+          { value: 'critical', label: 'Critical', level: 'alarm' },
+          { value: 'warning', label: 'Warning', level: 'warn' },
+          { value: 'info', label: 'Info', level: 'ok' },
+        ],
+      }),
+      str('zone', 'Area'),
+      common.position,
+      str('entityId', 'About'),
+      prop('raisedAt', 'Raised', 'timestamp'),
+      num('confidence', 'Confidence', '', { decimals: 2 }),
+      str('source', 'Detected by'),
+      prop('autoClear', 'Clears automatically', 'boolean'),
+      prop('status', 'Status', 'enum', {
+        systemOfRecord: 'platform',
+        enum: [
+          { value: 'open', label: 'Open', level: 'warn' },
+          { value: 'closed', label: 'Closed', level: 'ok' },
+        ],
+      }),
+      str('closedBy', 'Closed by'),
+      str('closedByUser', 'Closed by (person)', { systemOfRecord: 'person' }),
+      prop('closedAt', 'Closed at', 'timestamp'),
+      str('closeNote', 'Closing note'),
+      num('activeS', 'Active for', 's'),
+    ],
+  },
+];
+
+// ───────────────────────── demo source + mappings ─────────────────────────
+
+/** One stream of the demo source and its mapping onto an object type, written side by side. */
+interface StreamSpec {
+  id: string;
+  label: string;
+  rateHz: number;
+  objectType: string;
+  mode?: 'upsert' | 'patch';
+  key?: MappingDef['key'];
+  /** [field path, type, unit?, property (defaults to the path), transforms?] */
+  fields: [string, PropertyType, string?, string?, Transform[]?][];
+  consts?: Record<string, unknown>;
+  /** Properties written only when still empty (e.g. an operator closed the alert first). */
+  ifEmpty?: string[];
+}
+
+const kmh: Transform[] = [{ kind: 'scale', factor: 3.6 }];
+
+const vehicleFields: StreamSpec['fields'] = [
+  ['model', 'string'],
+  ['zone', 'string'],
+  ['health', 'number', '%'],
+  ['phase', 'string'],
+  ['status', 'string'],
+  ['overspeed', 'boolean'],
+  ['position', 'vec3', 'm'],
+  ['direction', 'vec3'],
+  ['routeDistance', 'number', 'm'],
+  ['speed', 'number', 'm/s'],
+  ['speed', 'number', 'm/s', 'speedKmh', kmh],
+  ['speedLimit', 'number', 'm/s', 'speedLimitKmh', kmh],
+  ['payload', 'number', 't'],
+  ['capacity', 'number', 't'],
+  ['loaded', 'boolean'],
+  ['bedTilt', 'number'],
+  ['fuel', 'number', '%'],
+  ['engineTemp', 'number', '°C'],
+  ['lastCycle', 'number', 'min'],
+  ['cycles', 'integer'],
+  ['fatigue', 'number'],
+  ['loader', 'string'],
+];
+const gpsFields: StreamSpec['fields'] = [
+  ['lat', 'number', '°'],
+  ['lon', 'number', '°'],
+  ['heading', 'number', '°'],
+];
+const fixedFields = (...extra: StreamSpec['fields']): StreamSpec['fields'] => [
+  ['name', 'string'],
+  ['model', 'string'],
+  ['zone', 'string'],
+  ['state', 'string'],
+  ['health', 'number', '%'],
+  ...extra,
+];
+
+const streams: StreamSpec[] = [
+  { id: 'haul-truck-state', label: 'Haul truck telematics', rateHz: 30, objectType: 'haul-truck', fields: vehicleFields },
+  { id: 'haul-truck-gps', label: 'Haul truck GNSS', rateHz: 1, objectType: 'haul-truck', mode: 'patch', fields: gpsFields },
+  { id: 'tipper-state', label: 'Coal tipper telematics', rateHz: 30, objectType: 'coal-tipper', fields: vehicleFields },
+  { id: 'tipper-gps', label: 'Coal tipper GNSS', rateHz: 1, objectType: 'coal-tipper', mode: 'patch', fields: gpsFields },
+  {
+    id: 'excavator',
+    label: 'Excavator monitoring',
+    rateHz: 30,
+    objectType: 'excavator',
+    fields: fixedFields(['activity', 'string'], ['digCycle', 'number', 's'], ['productivityCoal', 'number', 't/h'], ['productivityOb', 'number', 'bcm/h'], ['bucketFill', 'number'], ['hydOilTemp', 'number', '°C'], ['engineHours', 'string'], ['maintHealth', 'number', '%']),
+  },
+  { id: 'wheel-loader', label: 'Wheel loader monitoring', rateHz: 2, objectType: 'wheel-loader', fields: fixedFields(['loadsToday', 'integer'], ['haulRate', 'number', 't/h'], ['queued', 'integer'], ['fuel', 'number', '%']) },
+  { id: 'crusher', label: 'Crusher PLC', rateHz: 30, objectType: 'crusher', fields: fixedFields(['amps', 'number', 'A'], ['throughput', 'number', 't/h'], ['bearingTemp', 'number', '°C'], ['vibration', 'number', 'mm/s'], ['nextPm', 'number', 'h']) },
+  { id: 'hopper', label: 'Hopper PLC', rateHz: 2, objectType: 'hopper', fields: fixedFields(['level', 'number', '%'], ['feedRate', 'number', 't/h'], ['dumpsPerHour', 'number']) },
+  { id: 'screen', label: 'Screen vibration', rateHz: 2, objectType: 'screen', fields: fixedFields(['vibration', 'number', 'mm/s'], ['feed', 'number', 't/h'], ['oversize', 'number', '%'], ['deckWear', 'number', '%']) },
+  { id: 'cyclone', label: 'DMC circuit', rateHz: 2, objectType: 'cyclone', fields: fixedFields(['mediumRd', 'number', 'g/cm³'], ['inletPressure', 'number', 'kPa'], ['yield', 'number', '%'], ['magnetiteLoss', 'number', 'kg/t']) },
+  { id: 'thickener', label: 'Thickener PLC', rateHz: 2, objectType: 'thickener', fields: fixedFields(['rakeTorque', 'number', '%'], ['turbidity', 'number', 'NTU'], ['underflowDensity', 'number', 't/m³']) },
+  { id: 'conveyor', label: 'Belt scales and drives', rateHz: 30, objectType: 'conveyor', fields: fixedFields(['throughput', 'number', 't/h'], ['beltSpeed', 'number', 'm/s'], ['chuteFill', 'number'], ['chuteBlocked', 'boolean'], ['idlerTemp', 'number', '°C']) },
+  { id: 'shiploader', label: 'Shiploader PLC', rateHz: 30, objectType: 'shiploader', fields: fixedFields(['loadRate', 'number', 't/h'], ['boomLuff', 'number', '°'], ['chuteHeight', 'number', 'm'], ['boom', 'number'], ['slew', 'number']) },
+  { id: 'slope-radar', label: 'Slope radar', rateHz: 2, objectType: 'slope-radar', fields: fixedFields(['displacement', 'number', 'mm/day'], ['scanInterval', 'number', 'min'], ['coverage', 'number', 'km²'], ['alarmUntil', 'number', 's']) },
+  { id: 'sump', label: 'Pit dewatering', rateHz: 2, objectType: 'sump', fields: fixedFields(['level', 'number'], ['pumpFlow', 'number', 'm³/h'], ['rain24h', 'number', 'mm'], ['pumpsRunning', 'integer']) },
+  { id: 'weighbridge', label: 'Weighbridge', rateHz: 1, objectType: 'weighbridge', fields: fixedFields(['trucksToday', 'integer'], ['avgPayload', 'number', 't'], ['calibration', 'string']) },
+  { id: 'fuel-station', label: 'Fuel bay', rateHz: 0.2, objectType: 'fuel-station', fields: fixedFields(['tankA', 'number', '%'], ['tankB', 'number', '%'], ['issuedToday', 'number', 'L']) },
+  { id: 'tug', label: 'Tug AIS and telemetry', rateHz: 0.2, objectType: 'tug', fields: fixedFields(['bollardPull', 'number', 't'], ['fuel', 'number', '%'], ['seaState', 'number', 'm']) },
+  { id: 'transfer-tower', label: 'Transfer tower', rateHz: 2, objectType: 'transfer-tower', fields: fixedFields(['beltLoad', 'number', 't/h'], ['linerWear', 'number', '%'], ['dustSuppression', 'string']) },
+  { id: 'checkpoint', label: 'Road checkpoints (ANPR)', rateHz: 1, objectType: 'checkpoint', fields: fixedFields(['passesToday', 'integer'], ['nearNow', 'integer'], ['loadedEmpty', 'string']) },
+  { id: 'jetty', label: 'Jetty', rateHz: 0.2, objectType: 'jetty', fields: fixedFields(['length', 'number', 'm'], ['berthDepth', 'number', 'm'], ['tide', 'string', 'm']) },
+  {
+    id: 'stockpile',
+    label: 'Stockpile survey and thermal cameras',
+    rateHz: 4,
+    objectType: 'stockpile',
+    fields: [['name', 'string'], ['model', 'string'], ['zone', 'string'], ['position', 'vec3', 'm'], ['radius', 'number', 'm'], ['height', 'number', 'm'], ['tonnes', 'number', 't'], ['capacity', 'number', 't'], ['hotspots', 'json'], ['daysInStorage', 'integer']],
+  },
+  {
+    id: 'barge',
+    label: 'Barge loading',
+    rateHz: 30,
+    objectType: 'barge',
+    fields: [['name', 'string'], ['model', 'string'], ['zone', 'string'], ['health', 'number', '%'], ['state', 'string'], ['active', 'boolean'], ['tonnes', 'number', 't'], ['capacity', 'number', 't'], ['draft', 'number', 'm'], ['trim', 'number', 'm'], ['loadRate', 'number', 't/h'], ['loader', 'string']],
+  },
+  {
+    id: 'site-kpi',
+    label: 'Production summary',
+    rateHz: 2,
+    objectType: 'site',
+    fields: (objectTypes[0].properties.map((p) => [p.id, p.type, p.unit]) as StreamSpec['fields']),
+  },
+  {
+    id: 'alert',
+    label: 'AI detections and condition alerts',
+    rateHz: 0.05,
+    objectType: 'alert',
+    key: { from: 'field', path: 'id' },
+    fields: [['kind', 'string'], ['title', 'string'], ['detail', 'string'], ['severity', 'string'], ['zone', 'string'], ['position', 'vec3'], ['entityId', 'string'], ['ts', 'timestamp', undefined, 'raisedAt'], ['confidence', 'number'], ['source', 'string'], ['autoClear', 'boolean']],
+    consts: { status: 'open' },
+  },
+  {
+    id: 'alert-cleared',
+    label: 'Condition ended',
+    rateHz: 0.05,
+    objectType: 'alert',
+    mode: 'patch',
+    key: { from: 'field', path: 'id' },
+    fields: [['ts', 'timestamp', undefined, 'closedAt'], ['note', 'string', undefined, 'closeNote'], ['activeS', 'number', 's']],
+    consts: { status: 'closed', closedBy: 'auto' },
+    ifEmpty: ['closedAt', 'closedBy'],
+  },
+];
+
+const demoSource: SourceDef = {
+  id: DEMO_SOURCE,
+  label: 'Site simulator (demo)',
+  connector: 'simulator',
+  settings: { speed: 1 },
+  runsOn: 'browser',
+  owner: 'Platform team',
+  location: 'Block A · all areas',
+  enabled: true,
+  streams: streams.map(
+    (s): StreamDef => ({
+      id: s.id,
+      label: s.label,
+      rateHz: s.rateHz,
+      fields: [...new Map(s.fields.map(([path, type, unit]) => [path, { path, type, unit }])).values()],
+    }),
+  ),
+};
+
+const mappings: MappingDef[] = streams.map((s) => ({
+  id: `${s.id}-to-${s.objectType}`,
+  source: DEMO_SOURCE,
+  stream: s.id,
+  objectType: s.objectType,
+  key: s.key ?? { from: 'subject' },
+  mode: s.mode ?? 'upsert',
+  fields: [
+    ...s.fields.map(([path, , , property, transform]): FieldMapping => ({ property: property ?? path, path, ...(transform ? { transform } : {}) })),
+    ...Object.entries(s.consts ?? {}).map(([property, v]): FieldMapping => ({ property, const: v })),
+  ].map((f) => (s.ifEmpty?.includes(f.property) ? { ...f, write: 'if-empty' as const } : f)),
+}));
+
+// ───────────────────────── KPIs ─────────────────────────
+
+const kpi = (id: string, label: string, property: string, unit: string, o: Partial<KpiDef> = {}): KpiDef => ({ id, label, objectId: 'SITE', property, unit, ...o });
+
+const kpis: KpiDef[] = [
+  kpi('coal', 'Coal mined', 'tonnesToday', 't'),
+  kpi('ob', 'Overburden', 'obToday', 'bcm'),
+  kpi('sr', 'Strip ratio', 'srToday', 'bcm/t', { decimals: 2, plan: 'srPlan' }),
+  kpi('feed', 'Plant feed', 'plantFeedTph', 't/h'),
+  kpi('clean', 'Clean coal', 'cleanTph', 't/h'),
+  kpi('barge', 'Barge loading', 'bargePct', '%', { decimals: 1 }),
+  kpi('port', 'To port', 'chrTph', 't/h'),
+  kpi('fleet', 'Fleet active', 'fleetActive', ''),
+  kpi('heat', 'Stockpile max', 'maxStockpileC', '°C', { decimals: 1, thresholds: { warn: 55, alarm: 65 } }),
+];
+
+export const coalMining: PackageDef = {
+  id: 'coal-mining',
+  name: 'Coal Mining',
+  version: PACKAGE_VERSION,
+  description: 'Open-pit coal: pit, haul road, coal preparation plant, road haulage and barge port. Equipment hierarchy and material flow follow ISA-95.',
+  interfaces: [
+    { id: 'equipment', label: 'Equipment', description: 'Any monitored asset with a health score.', properties: ['health'] },
+    { id: 'vehicle', label: 'Vehicle', description: 'A moving asset with a position from GNSS.', properties: ['position', 'direction', 'speedKmh', 'lat', 'lon', 'heading'] },
+  ],
+  objectTypes,
+  linkTypes: [
+    { id: 'truck-loaded-by', label: 'Loaded by', from: 'haul-truck', to: 'excavator', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },
+    { id: 'tipper-loaded-by', label: 'Loaded by', from: 'coal-tipper', to: 'wheel-loader', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },
+    { id: 'barge-loaded-by', label: 'Loaded by', from: 'barge', to: 'shiploader', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },
+    { id: 'alert-about', label: 'About', from: 'alert', to: 'equipment', cardinality: 'many-to-one', resolve: { by: 'property', property: 'entityId' } },
+  ],
+  actionTypes: [
+    {
+      id: 'acknowledge-alert',
+      label: 'Acknowledge alert',
+      description: 'An operator confirms they have seen and handled the alert. It closes and stays in the history.',
+      objectType: 'alert',
+      params: [{ id: 'target', label: 'Alert', type: 'object', objectType: 'alert', required: true }],
+      when: { property: 'status', equals: 'open' },
+      effects: [{ set: { status: { const: 'closed' }, closedBy: { const: 'operator' }, closedAt: { now: true }, closedByUser: { actor: true } } }],
+      roles: ['operator', 'hse'],
+    },
+  ],
+  rules: [],
+  kpis,
+  sources: [demoSource],
+  mappings,
+};

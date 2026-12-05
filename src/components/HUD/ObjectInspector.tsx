@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useTwinStore } from '../../store/useTwinStore';
+import { useTwinStore, type TwinAlert } from '../../store/useTwinStore';
 import { telemetry, type EntityMetrics } from '../../data/mockTelemetryStream';
 import { twinApi } from '../../scene/twinApi';
-import { Icon } from './ui';
+import { Icon, severityTone, timeAgo, toneBg, toneText } from './ui';
 
 const KIND_ICON: Record<string, string> = { truck: 'truck', barge: 'port', stockpile: 'flame', machine: 'plant' };
 
@@ -27,7 +27,9 @@ export function ObjectInspector() {
     return () => clearInterval(id);
   }, [sel]);
 
+  const alerts = useTwinStore((s) => s.alerts);
   if (!sel || sel.kind === 'camera' || !data) return null;
+  const open = alerts.filter((a) => !a.acknowledged && a.entityId === sel.id);
   const healthTone = data.health >= 85 ? 'text-ok' : data.health >= 70 ? 'text-warn' : 'text-alarm';
   const healthBar = data.health >= 85 ? 'bg-ok' : data.health >= 70 ? 'bg-warn' : 'bg-alarm';
 
@@ -48,6 +50,7 @@ export function ObjectInspector() {
           <Icon name="close" className="w-4 h-4" />
         </button>
       </div>
+      {open.length > 0 && <EntityAlerts alerts={open} />}
       <div className="mx-3.5 mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-lg bg-ink-800/70 px-2.5 py-2">
           <div className="text-[9.5px] uppercase tracking-[0.12em] text-ink-400">Status</div>
@@ -121,6 +124,65 @@ function Sparkline({ values, label, unit }: { values: number[]; label: string; u
       <svg viewBox={`0 0 ${w} ${h}`} className="mt-1 h-10 w-full" preserveAspectRatio="none" aria-hidden>
         <polyline points={pts} fill="none" stroke="#33d1ff" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       </svg>
+    </div>
+  );
+}
+
+const SEV_RANK = { critical: 2, warning: 1, info: 0 } as const;
+
+/** Open (unacknowledged) alerts raised against the selected object: the reason it glows. */
+function EntityAlerts({ alerts }: { alerts: TwinAlert[] }) {
+  const ack = useTwinStore((s) => s.acknowledge);
+  const select = useTwinStore((s) => s.select);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(id);
+  }, []);
+  const list = [...alerts].sort((a, b) => SEV_RANK[b.severity] - SEV_RANK[a.severity] || b.ts - a.ts);
+  const worst = severityTone(list[0].severity);
+  return (
+    <div className={`mx-3.5 mt-3 rounded-lg border ${worst === 'alarm' ? 'border-alarm/45 bg-alarm/[0.07]' : 'border-[#ff8a1f]/45 bg-[#ff8a1f]/[0.07]'}`}>
+      <div className={`flex items-center gap-1.5 px-2.5 pt-2 text-[9.5px] font-semibold uppercase tracking-[0.12em] ${toneText[worst]}`}>
+        <Icon name="bell" className="w-3.5 h-3.5" />
+        {list.length === 1 ? 'Active alert' : `${list.length} active alerts`}
+      </div>
+      <ul className="divide-y divide-ink-700/50">
+        {list.map((a) => {
+          const tone = severityTone(a.severity);
+          return (
+            <li key={a.id} className="px-2.5 py-2">
+              <div className="flex items-baseline gap-2">
+                <span className={`h-2 w-2 shrink-0 translate-y-[1px] rounded-full ${toneBg[tone]} ${a.severity === 'critical' ? 'pulse-alarm' : ''}`} />
+                <span className="flex-1 text-[12.5px] font-medium leading-snug text-ink-100">{a.title}</span>
+                <span className="shrink-0 font-mono text-[10px] text-ink-400">{timeAgo(a.ts, now)}</span>
+              </div>
+              <p className="mt-0.5 pl-4 text-[11px] leading-snug text-ink-300">{a.detail}</p>
+              <div className="mt-1 flex flex-wrap gap-x-2 pl-4 font-mono text-[10px] text-ink-400">
+                <span className={toneText[tone]}>{a.severity.toUpperCase()}</span>
+                <span>conf {(a.confidence * 100).toFixed(0)}%</span>
+                <span className="truncate">{a.source}</span>
+              </div>
+              <div className="mt-1.5 flex gap-1.5 pl-4">
+                {a.cameraId && (
+                  <button
+                    onClick={() => select({ id: a.cameraId!, kind: 'camera' })}
+                    className="flex items-center gap-1 rounded-md bg-ink-700 px-2 py-1 text-[11px] text-ink-100 hover:bg-ink-600"
+                  >
+                    <Icon name="cctv" className="w-3.5 h-3.5 text-cctv" /> View {a.cameraId}
+                  </button>
+                )}
+                <button
+                  onClick={() => ack(a.id)}
+                  className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-300 hover:bg-ink-700 hover:text-ink-100"
+                >
+                  <Icon name="check" className="w-3.5 h-3.5" /> Acknowledge
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

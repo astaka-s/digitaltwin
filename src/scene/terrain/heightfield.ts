@@ -1,5 +1,5 @@
 /**
- * Site heightfield: the real elevation model (scripts/build-site.py) with the
+ * Site heightfield: the real elevation model (terrain/siteData.ts) with the
  * mine's earthworks applied on top: the benched open pit cut into the surveyed
  * crest outline, roads graded to smooth profiles and flat working pads. Every
  * placed asset queries `heightAt`, and the terrain mesh is generated from the
@@ -86,7 +86,8 @@ export function groundAt(x: number, z: number) {
     const bed = -1.2 - clamp(off * 0.0125, 0, 11);
     return e * smoothstep(20, -30, off) + bed * smoothstep(-30, 20, off) - DATUM;
   }
-  return e - DATUM;
+  // Land stays clear of the sea plane (the elevation data reads ~0 m on coastal flats).
+  return Math.max(e, 0.6) - DATUM;
 }
 
 // ── Open pit ─────────────────────────────────────────────────────────────

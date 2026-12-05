@@ -421,13 +421,7 @@ export function SiteHeatmap({ events, height = 300 }: { events: ViolationEvent[]
     g.clip();
     const s = site();
     g.imageSmoothingEnabled = true;
-    drawScene(
-      s.imagery,
-      s.bounds.minX,
-      s.bounds.minZ,
-      (s.bounds.maxX - s.bounds.minX) / s.imagery.naturalWidth,
-      (s.bounds.maxZ - s.bounds.minZ) / s.imagery.naturalHeight,
-    );
+    drawScene(s.imagery, s.bounds.minX, s.bounds.minZ, (s.bounds.maxX - s.bounds.minX) / s.imagery.width, (s.bounds.maxZ - s.bounds.minZ) / s.imagery.height);
     g.fillStyle = 'rgba(10, 16, 24, 0.62)';
     g.fillRect(ox, oy, (maxZ - minZ) * scale, (maxX - minX) * scale);
     g.restore();

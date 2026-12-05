@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { imageryMean } from './siteData';
 
 /**
  * Procedural terrain surfacing injected into MeshStandardMaterial. Inputs per
@@ -60,47 +59,44 @@ export function terrainNoiseTexture() {
   return noiseTex;
 }
 
+/** Uniforms shared by every terrain tile. */
 export interface TerrainUniforms {
   uTime: { value: number };
   uCloud: { value: number };
   uNoise: { value: THREE.Texture };
-  uImagery: { value: THREE.Texture };
-  uImgRect: { value: THREE.Vector4 };
   uImgGain: { value: number };
-  uEdgeCol: { value: THREE.Color };
+}
+
+export function createTerrainUniforms(): TerrainUniforms {
+  return { uTime: { value: 0 }, uCloud: { value: 1 }, uNoise: { value: terrainNoiseTexture() }, uImgGain: { value: 1.0 } };
 }
 
 /**
- * `imagery` covers `bounds` (site metres, north at v = 0) and replaces the
- * colour of natural ground (aMask.a); pit, pads and roads stay procedural.
+ * One map tile's material. `imagery` is the tile's satellite image (or an
+ * ancestor's while its own loads), sampled at `aImgUv · xf.xy + xf.zw`; it
+ * replaces the colour of natural ground (aMask.a). Pit, pads and roads stay
+ * procedural. All tiles share one compiled program.
  */
 export function patchTerrainMaterial(
   mat: THREE.MeshStandardMaterial,
-  imagery: THREE.Texture,
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
-): TerrainUniforms {
-  const uniforms: TerrainUniforms = {
-    uTime: { value: 0 },
-    uCloud: { value: 1 },
-    uNoise: { value: terrainNoiseTexture() },
-    uImagery: { value: imagery },
-    uImgRect: { value: new THREE.Vector4(bounds.minX, bounds.minZ, 1 / (bounds.maxX - bounds.minX), 1 / (bounds.maxZ - bounds.minZ)) },
-    uImgGain: { value: 1.0 },
-    uEdgeCol: { value: new THREE.Color().setRGB(...imageryMean(), THREE.SRGBColorSpace) },
-  };
+  shared: TerrainUniforms,
+  imagery: { value: THREE.Texture | null },
+  imgXf: { value: THREE.Vector4 },
+) {
+  const uniforms = { ...shared, uImagery: imagery, uImgXf: imgXf };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-        attribute vec4 aMask; attribute float aRoadD;
-        varying vec3 vSite; varying vec3 vSiteN; varying vec4 vMask; varying float vRoadD;`,
+        attribute vec4 aMask; attribute float aRoadD; attribute vec2 aImgUv;
+        varying vec3 vSite; varying vec3 vSiteN; varying vec4 vMask; varying float vRoadD; varying vec2 vImgUv;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vSite = position; vSiteN = normal; vMask = aMask; vRoadD = aRoadD;`,
+        vSite = position; vSiteN = normal; vMask = aMask; vRoadD = aRoadD; vImgUv = aImgUv;`,
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -108,8 +104,8 @@ export function patchTerrainMaterial(
         '#include <common>',
         `#include <common>
         uniform float uTime; uniform float uCloud;
-        uniform sampler2D uImagery; uniform vec4 uImgRect; uniform float uImgGain; uniform vec3 uEdgeCol;
-        varying vec3 vSite; varying vec3 vSiteN; varying vec4 vMask; varying float vRoadD;
+        uniform sampler2D uImagery; uniform vec4 uImgXf; uniform float uImgGain;
+        varying vec3 vSite; varying vec3 vSiteN; varying vec4 vMask; varying float vRoadD; varying vec2 vImgUv;
         ${NOISE}
         float gWet = 0.0;
         float gHeight = 0.0;
@@ -175,11 +171,7 @@ export function patchTerrainMaterial(
           }
           if (nat > 0.01) {
             // Natural ground: satellite imagery, with a little close-range grain.
-            vec2 iuv = (P.xz - uImgRect.xy) * uImgRect.zw;
-            vec3 img = texture2D(uImagery, iuv).rgb;
-            // Fade to the mean tone over the outer ~400 m so the survey edge meets the far ground.
-            vec2 em = min(iuv, 1.0 - iuv) / uImgRect.zw;
-            img = mix(uEdgeCol, img, smoothstep(0.0, 400.0, min(em.x, em.y))) * uImgGain;
+            vec3 img = texture2D(uImagery, vImgUv * uImgXf.xy + uImgXf.zw).rgb * uImgGain;
           #ifdef TERRAIN_HQ
             img *= 0.94 + 0.12 * grain;
           #endif
@@ -216,8 +208,7 @@ export function patchTerrainMaterial(
         #endif`,
       );
   };
-  mat.customProgramCacheKey = () => `terrain-v5-${mat.defines?.TERRAIN_HQ !== undefined ? 'hq' : 'lq'}`;
-  return uniforms;
+  mat.customProgramCacheKey = () => `terrain-v6-${mat.defines?.TERRAIN_HQ !== undefined ? 'hq' : 'lq'}`;
 }
 
 /** Full detail (bump, grain, rock fragments) on High/Ultra; lean variant on Balanced. */

@@ -39,9 +39,11 @@ The twin is built on a 6.8 × 17 km area on the South Kalimantan coast (south of
 - **Site points** live in [`src/data/sitePoints.ts`](src/data/sitePoints.ts) as WGS84 lat/lon: the pit crest outline, the Pos Martani and Simpang Telkom checkpoints, North Stockpile, Bunati stockpile, the port conveyor and the barge jetty. Everything else (pit benches and ramp, haul roads, pads, conveyors, cameras) is derived from them in [`src/data/siteLayout.ts`](src/data/siteLayout.ts).
 - **Assumed, not surveyed:** the CPP location (the cleared compound between the pit's south-east corner and Pos Martani), the hauling-road route between the checkpoints (it follows existing plantation tracks), the pit design (8 benches × 10 m, then a deeper central cut) and the seabed (the elevation data has no bathymetry, so the sea floor is modelled).
 - **Scene frame:** origin at the pit centroid, +X east, +Z south, metres; y = 0 is the CPP pad level (≈ 15 m above sea level).
-- **Data build:** `python3 scripts/build-site.py` downloads imagery and elevation tiles, resamples them onto the scene grid and writes `public/site/` (`imagery.jpg`, `dem.bin`, `veg.png`, `site.json`). Tiles are cached in `.site-cache/`. Re-run it after moving the site bounds or origin; editing the points within the current bounds needs only a reload.
+- **Streamed ground:** the 3D ground streams as map tiles at run time ([`src/scene/terrain/Terrain.ts`](src/scene/terrain/Terrain.ts)): Esri World Imagery draped on AWS Terrain Tiles elevation, about 230 km across, refined around the camera and the CCTV cameras down to ~1.2 m imagery. Nothing is pre-built: the app needs internet access, and tiles load as you fly.
+- **Site area** (`SITE_BOUNDS` in [`siteData.ts`](src/scene/terrain/siteData.ts)): at start-up the elevation and imagery tiles covering it (~40 small tiles) are resampled onto a 10 m grid. Every asset, road and the pit is placed on that grid, and the streamed tiles take their heights from it inside the site, so the earthworks are cut into the streamed ground. Outside it, a 0 m elevation reading counts as sea unless the imagery shows vegetation there.
+- **Your own survey data:** a drone or LiDAR elevation model (GeoTIFF DSM/DTM) and orthophoto can replace the online sources over the site area; that import is not built yet.
 
-Imagery © Esri, Maxar, Earthstar Geographics and the GIS user community. Elevation: AWS Terrain Tiles (Mapzen terrarium; SRTM and other sources).
+Imagery © Esri, Maxar, Earthstar Geographics and the GIS user community. Elevation: AWS Terrain Tiles (Mapzen terrarium; SRTM and other sources). For a commercial deployment, use the imagery through an ArcGIS account under Esri's terms.
 
 ## Deploying to GitHub Pages
 

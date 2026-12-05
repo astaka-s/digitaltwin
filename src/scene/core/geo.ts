@@ -22,7 +22,7 @@ export const SITE_ORIGIN = {
   zone: '50S',
 };
 
-// Local tangent plane, matching scripts/build-site.py (imagery and DEM grid).
+// Local tangent plane (east/south metres from the origin); map tiles are placed through it.
 const M_PER_DEG_LAT = 111_132.92 - 559.82 * Math.cos((2 * SITE_ORIGIN.lat * Math.PI) / 180);
 const M_PER_DEG_LON = 111_412.84 * Math.cos((SITE_ORIGIN.lat * Math.PI) / 180);
 
@@ -65,3 +65,12 @@ export function latLonToScene(lat: number, lon: number) {
  * stay identical (zone code relies on that).
  */
 export const REBASE_DISTANCE = 60_000;
+
+// ── Web Mercator (XYZ map tiles) ───────────────────────────────────────────
+
+/** Fractional tile column of `lon` at zoom `z`. */
+export const lonToTileX = (lon: number, z: number) => ((lon + 180) / 360) * 2 ** z;
+/** Fractional tile row of `lat` at zoom `z` (row 0 at the north edge). */
+export const latToTileY = (lat: number, z: number) => ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z;
+export const tileXToLon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
+export const tileYToLat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;

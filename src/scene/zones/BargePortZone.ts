@@ -7,6 +7,7 @@ import { Stockpile } from '../core/stockpile';
 import { createWaterMaterial } from '../core/water';
 import { buildContainerHut, buildLightTower } from '../core/props';
 import { heightAt, SEA_Y } from '../terrain/heightfield';
+import { SITE_POINTS } from '../../data/sitePoints';
 import { JETTY, LAYOUT, PORT_PAD, ZONE_LABELS } from '../../data/siteLayout';
 import type { BargeState, MockTelemetryStream } from '../../data/mockTelemetryStream';
 
@@ -63,7 +64,8 @@ export class BargePortZone implements Zone {
   readonly root = new THREE.Group();
   readonly stockpiles: Stockpile[] = [];
   private conveyors: Conveyor[] = [];
-  private sea: THREE.Mesh;
+  /** Hidden under the X-ray grade: it lies beneath the whole (then see-through) ground. */
+  readonly sea: THREE.Mesh;
   private seaMat: THREE.ShaderMaterial;
   /** Jetty frame: local +x along the trestle, origin at the shiploader. */
   private jetty = new THREE.Group();
@@ -81,11 +83,23 @@ export class BargePortZone implements Zone {
     this.root.name = 'BargePortZone';
     const m = materials();
 
-    // ── Sea (Java Sea): one plane south of the coast; land hides it elsewhere.
+    // ── Sea: one plane at sea level under the whole streamed ground; land hides it.
     this.seaMat = createWaterMaterial({ deep: '#2f5a63', shallow: '#6d8f86', flow: [0.25, 0.35], scale: 0.03, opacity: 0.93 });
-    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(60000, 36000, 1, 1), this.seaMat);
-    this.sea.rotation.x = -Math.PI / 2;
-    this.sea.position.set(JETTY.end.x, SEA_Y, JETTY.end.z + 16500);
+    // The pit floor lies below sea level, so the plane has a hole over it.
+    const xs = SITE_POINTS.pit.map((p) => p.x);
+    const zs = SITE_POINTS.pit.map((p) => p.z);
+    const [hx0, hx1, hz0, hz1] = [Math.min(...xs) - 200, Math.max(...xs) + 200, Math.min(...zs) - 200, Math.max(...zs) + 200];
+    // Shape space (x, -z): rotateX(-π/2) maps it back onto the ground plane.
+    const R = 120000;
+    const shape = new THREE.Shape(
+      [new THREE.Vector2(-R, -R), new THREE.Vector2(R, -R), new THREE.Vector2(R, R), new THREE.Vector2(-R, R)].map((v) => v.add(new THREE.Vector2(1000, -6600))),
+    );
+    shape.holes.push(new THREE.Path([new THREE.Vector2(hx0, -hz0), new THREE.Vector2(hx0, -hz1), new THREE.Vector2(hx1, -hz1), new THREE.Vector2(hx1, -hz0)]));
+    this.sea = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), this.seaMat);
+    this.sea.position.y = SEA_Y;
+    // Coastal flats sit ~2 m above the water, a few depth steps at 30 km: the water yields ties.
+    this.seaMat.polygonOffset = true;
+    this.seaMat.polygonOffsetUnits = 2;
     this.sea.userData.noXray = true;
     this.sea.userData.noPick = true;
     this.sea.receiveShadow = false;

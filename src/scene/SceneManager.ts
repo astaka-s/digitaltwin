@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { buildTerrain } from './terrain/Terrain';
+import { TerrainStreamer, type Viewpoint } from './terrain/Terrain';
+import { CCTV } from '../data/cctvConfig';
 import { TRUCK_SCALE } from './zones/truckModel';
 import { buildVegetation, type Vegetation } from './terrain/vegetation';
-import { groundAt, heightAt, SEA_Y, TERRAIN_BOUNDS } from './terrain/heightfield';
-import { imageryMean } from './terrain/siteData';
+import { heightAt, SEA_Y } from './terrain/heightfield';
 import { OpenPitZone } from './zones/OpenPitZone';
 import { HaulCorridorZone } from './zones/HaulCorridorZone';
 import { ProcessingPlantZone } from './zones/ProcessingPlantZone';
@@ -19,7 +19,7 @@ import { bakeStatic } from './core/staticBatcher';
 import { applyFocusClasses, focusUniform } from './core/focusGrade';
 import { groundY } from './core/builders';
 import { PostFX, QUALITY, type Quality } from './core/postfx';
-import { setTerrainDetail, terrainNoiseTexture } from './terrain/terrainShader';
+import { terrainNoiseTexture } from './terrain/terrainShader';
 import { REBASE_DISTANCE } from './core/geo';
 import type { Zone, ZoneContext } from './core/zone';
 import { telemetry } from '../data/mockTelemetryStream';
@@ -81,8 +81,10 @@ export class SceneManager {
   readonly cctv: CameraFrustums;
   readonly beacons: AlertBeacons;
   readonly highlights: ObjectHighlights;
-  private terrain: THREE.Mesh;
-  private terrainMat!: THREE.Material;
+  private terrain: TerrainStreamer;
+  private terrainViews: Viewpoint[];
+  private terrainSince = performance.mark('twin:scene-built') && performance.now();
+  private cullMat = new THREE.Matrix4();
   private timer = new THREE.Timer();
   private sky!: THREE.Mesh;
   private vegetation!: THREE.Group;
@@ -143,11 +145,16 @@ export class SceneManager {
     this.buildAtmosphere();
     this.post = new PostFX(r, this.scene, this.camera);
 
-    this.terrain = buildTerrain();
-    this.terrainMat = this.terrain.material as THREE.Material;
+    this.terrain = new TerrainStreamer();
+    this.terrain.group.userData.noXray = true; // graded through setOverride
+    // Ground detail follows the viewer and every CCTV camera (their feeds render the same scene).
+    this.terrainViews = [
+      { x: 0, y: 0, z: 0, k: 1.4, maxZoom: 17, frustum: new THREE.Frustum() },
+      ...CCTV.map((c) => ({ x: c.base.x, y: c.base.y + 15, z: c.base.z, k: 0.5, maxZoom: 15 })),
+    ];
     this.veg = buildVegetation(Object.values(PRESETS).map((p) => ({ x: p.pos[0], z: p.pos[2], r: 85 })));
     this.vegetation = this.veg.group;
-    this.world.add(this.terrain, this.vegetation, buildFarGround());
+    this.world.add(this.terrain.group, this.vegetation);
 
     this.pit = new OpenPitZone();
     this.haul = new HaulCorridorZone();
@@ -199,7 +206,6 @@ export class SceneManager {
     this.bindStore();
     this.setQuality(useTwinStore.getState().quality);
     this.loop();
-    useTwinStore.getState().setReady();
   }
 
   // ───────────────────────── atmosphere ─────────────────────────
@@ -298,7 +304,7 @@ export class SceneManager {
       this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
     }
     this.post.apply(q);
-    setTerrainDetail(this.terrainMat, q !== 'balanced');
+    this.terrain.setDetail(q !== 'balanced');
     this.veg.setDetail(q === 'balanced' ? 80 : q === 'high' ? 150 : 280, q !== 'balanced');
     this.veg.updateLod(this.camera.position.x - this.world.position.x, this.camera.position.z - this.world.position.z);
     for (const d of [this.haul.dust, this.coal.dust]) d.setViewport(this.container.clientHeight * r.getPixelRatio(), this.camera.fov);
@@ -355,6 +361,8 @@ export class SceneManager {
     const bg = mode === 'xray' ? '#06111b' : thermal ? '#0b0820' : '#c4d0d6';
     (this.scene.background as THREE.Color).set(bg);
     (this.scene.fog as THREE.FogExp2).color.set(bg);
+    this.terrain.setOverride(mode === 'xray' ? this.xrayTerrainMat : thermal ? this.thermalMats.terrain : null);
+    this.port.sea.visible = mode !== 'xray';
     if (mode === 'none') return this.highlights?.resync();
     const swap = (m: THREE.Mesh, mat: THREE.Material) => {
       this.originalMats.set(m, m.material);
@@ -372,13 +380,13 @@ export class SceneManager {
         p = p.parent;
       }
       if (mode === 'xray') {
-        swap(m, o === this.terrain ? this.xrayTerrainMat : this.xrayMat);
+        swap(m, this.xrayMat);
       } else {
         const truckPart = o.name.startsWith('truck-');
         const hot = truckPart && /body|chassis/.test(o.name);
         const warm = truckPart && /wheels|beacon/.test(o.name);
         const motor = o.userData.entityId === 'CR-01' || /^EX-/.test(o.userData.entityId ?? '');
-        swap(m, o === this.terrain ? this.thermalMats.terrain : hot ? this.thermalMats.engine : warm || motor ? this.thermalMats.warm : this.thermalMats.cold);
+        swap(m, hot ? this.thermalMats.engine : warm || motor ? this.thermalMats.warm : this.thermalMats.cold);
       }
     });
     this.highlights.resync();
@@ -512,12 +520,12 @@ export class SceneManager {
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     this.pickTargets ??= [...this.zones.map((z) => z.root), this.cctv.root];
-    const targets = withTerrain ? [...this.pickTargets, this.terrain] : this.pickTargets;
+    const targets = withTerrain ? [...this.pickTargets, this.terrain.group] : this.pickTargets;
     const hits = this.raycaster.intersectObjects(targets, true);
     let frustumHit: string | null = null;
     for (const h of hits) {
       const o = h.object;
-      if (o === this.terrain) break;
+      if (o.userData.isTerrain) break;
       if (o.userData.noPick || (o as THREE.Sprite).isSprite || !o.visible) continue;
       if (o.userData.isFrustum) {
         frustumHit ??= o.userData.entityId ?? null;
@@ -560,7 +568,7 @@ export class SceneManager {
     this.plant.setExploded(this.explode);
 
     for (const z of this.zones) z.update(simDt, ctx);
-    this.terrain.userData.uniforms.uTime.value = this.wall;
+    this.terrain.uniforms.uTime.value = this.wall;
     // Focus view fades in/out over ~0.4 s; inactive under the X-ray / thermal grades.
     const focusTarget = st.viewModes.focus && this.grade === 'none' ? 1 : 0;
     focusUniform.value += (focusTarget - focusUniform.value) * Math.min(1, dt * 8);
@@ -579,6 +587,7 @@ export class SceneManager {
     this.updateCamera(dt);
     this.rebaseIfNeeded();
     this.updateAtmosphere();
+    this.streamTerrain();
 
     // Main pass
     const r = this.renderer;
@@ -638,6 +647,24 @@ export class SceneManager {
     if (this.camera.position.y < cg + 4) this.camera.position.y = cg + 4;
   }
 
+  /** Refine the streamed ground around the camera; the twin reports ready once the first view has loaded. */
+  private streamTerrain() {
+    const v = this.terrainViews[0];
+    v.x = this.camera.position.x - this.world.position.x;
+    v.y = this.camera.position.y - this.world.position.y;
+    v.z = this.camera.position.z - this.world.position.z;
+    // View frustum in site space, widened by 250 m so turning the camera rarely reveals coarse tiles.
+    const m = this.cullMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(this.world.matrixWorld);
+    v.frustum!.setFromProjectionMatrix(m);
+    for (const p of v.frustum!.planes) p.constant += 250;
+    this.terrain.update(this.terrainViews);
+    const st = useTwinStore.getState();
+    if (!st.ready && (this.terrain.settled || performance.now() - this.terrainSince > 12000)) {
+      performance.mark('twin:ready');
+      st.setReady();
+    }
+  }
+
   /**
    * Scale-dependent atmosphere for a 17 km site viewed from 15 m to 25 km:
    * clip planes, fog density, sky dome and the shadow frustum all follow the
@@ -647,7 +674,7 @@ export class SceneManager {
     const cam = this.camera;
     const t = this.controls.target;
     const dist = cam.position.distanceTo(t);
-    const near = THREE.MathUtils.clamp(dist * 0.002, 0.5, 25);
+    const near = THREE.MathUtils.clamp(dist * 0.003, 0.5, 60);
     const far = Math.max(9000, dist * 3.2 + 14000);
     if (Math.abs(cam.near - near) / near > 0.05 || cam.far !== far) {
       cam.near = near;
@@ -1042,30 +1069,4 @@ function projectBox(b: THREE.Box3, cam: THREE.PerspectiveCamera) {
   const h = (maxY - minY) / 2;
   if (w < 0.012 || h < 0.012) return null;
   return { x: (minX + 1) / 2, y: (1 - maxY) / 2, w, h };
-}
-
-/** Distant ground strips beyond the survey area so the horizon never shows a void. */
-function buildFarGround() {
-  const { minX, maxX, minZ } = TERRAIN_BOUNDS;
-  // Flat ground in the imagery's mean tone (the terrain shader fades its edge to the same colour).
-  // Drawn right after the sky with no depth test: it is background ground below the survey edge, and at
-  // 30-50 km it otherwise streaks with depth-precision artefacts. Everything else paints over it.
-  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(...imageryMean(), THREE.SRGBColorSpace), depthTest: false, depthWrite: false });
-  const g = new THREE.Group();
-  const strip = (x0: number, x1: number, z0: number, z1: number, y: number) => {
-    const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
-    m.userData.noPick = true;
-    m.renderOrder = -999;
-    g.add(m);
-  };
-  // Each strip sits just below the mean ground along its edge of the imagery.
-  const edgeY = (pts: [number, number][]) => pts.reduce((s, [x, z]) => s + groundAt(x, z), 0) / pts.length - 2;
-  const along = (n: number, f: (t: number) => [number, number]) => Array.from({ length: n }, (_, i) => f(i / (n - 1)));
-  const coast = 12900; // land/sea split for the east and west strips
-  strip(-30000, minX + 1, -30000, coast, edgeY(along(40, (t) => [minX, minZ + t * (coast - minZ)]))); // west
-  strip(maxX - 1, 30000, -30000, coast, edgeY(along(40, (t) => [maxX, minZ + t * (coast - minZ)]))); // east
-  strip(minX, maxX, -30000, minZ + 1, edgeY(along(40, (t) => [minX + t * (maxX - minX), minZ]))); // north
-  return g;
 }

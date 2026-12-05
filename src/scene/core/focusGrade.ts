@@ -50,7 +50,8 @@ function inject(src: string, cls: FocusClass) {
 const patched = new WeakMap<THREE.Material, FocusClass>();
 const clones = new WeakMap<THREE.Material, Map<FocusClass, THREE.Material>>();
 
-function patch(mat: THREE.Material, cls: FocusClass) {
+/** Splice the `cls` colour stage into one material (for materials created after `applyFocusClasses`, e.g. streamed terrain tiles). */
+export function patch(mat: THREE.Material, cls: FocusClass) {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
   const baseSrc = prev.toString();

@@ -28,7 +28,7 @@ root.render(<Loading progress={0} />);
 // The layout, terrain and simulator all sample the real elevation model at
 // import time, so the site rasters load before the app module is imported.
 loadSite((p) => root.render(<Loading progress={p} />))
-  .then(() => import('./App'))
+  .then(() => (performance.mark('twin:site-loaded'), import('./App')))
   .then(({ default: App }) =>
     root.render(
       <StrictMode>

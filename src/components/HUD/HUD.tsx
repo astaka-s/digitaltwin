@@ -4,6 +4,7 @@ import type { PanelId } from '../../store/useWorkspace';
 import { useTwinStore, type PresetId } from '../../store/useTwinStore';
 import { twinApi } from '../../scene/twinApi';
 import { TopKpiBar } from './TopKpiBar';
+import { MenuBar } from './MenuBar';
 import { CameraPresets, SimulationControls, ViewModeToggles } from './ControlRail';
 import { AlertFeed } from './AlertFeed';
 import { ObjectInspector } from './ObjectInspector';
@@ -75,6 +76,7 @@ export function HUD() {
   const view = useTwinStore((s) => s.view);
   return (
     <div className={`pointer-events-none absolute inset-0 flex flex-col gap-3 p-3 ${view === 'analytics' ? 'bg-ink-950' : ''}`}>
+      <MenuBar />
       <TopKpiBar />
       {view === 'analytics' ? (
         <AnalyticsDashboard />

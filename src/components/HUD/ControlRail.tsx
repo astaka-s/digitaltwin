@@ -5,7 +5,7 @@ import { PRESETS } from '../../scene/SceneManager';
 import { Icon, Kbd } from './ui';
 import { Panel } from './Panel';
 
-const PRESET_ORDER: { id: PresetId; icon: string; key: string; num: string }[] = [
+export const PRESET_ORDER: { id: PresetId; icon: string; key: string; num: string }[] = [
   { id: 'overview', icon: 'globe', key: '0', num: '' },
   { id: 'pit', icon: 'pit', key: '1', num: '1' },
   { id: 'haul', icon: 'road', key: '2', num: '2' },
@@ -43,7 +43,7 @@ export function CameraPresets() {
   );
 }
 
-const MODES: { key: keyof ViewModes | 'standard'; label: string; icon: string; hint: string; kbd: string }[] = [
+export const MODES: { key: keyof ViewModes | 'standard'; label: string; icon: string; hint: string; kbd: string }[] = [
   { key: 'standard', label: 'Standard PBR', icon: 'cube', hint: 'Physically based materials', kbd: 'S' },
   { key: 'xray', label: 'X-Ray / Wireframe', icon: 'xray', hint: 'See through structures', kbd: 'X' },
   { key: 'exploded', label: 'Exploded Plant', icon: 'explode', hint: 'Separate CPP assemblies', kbd: 'E' },
@@ -94,7 +94,7 @@ export function ViewModeToggles() {
   );
 }
 
-const QUALITIES: { id: GraphicsQuality; label: string; hint: string }[] = [
+export const QUALITIES: { id: GraphicsQuality; label: string; hint: string }[] = [
   { id: 'balanced', label: 'Balanced', hint: 'No post-processing; best for laptops' },
   { id: 'high', label: 'High', hint: 'Ambient occlusion, film grade' },
   { id: 'ultra', label: 'Ultra', hint: 'Sharper AO, 8K shadows, bloom, retina' },
@@ -124,7 +124,7 @@ function GraphicsQualityPicker() {
   );
 }
 
-const FAULTS: { kind: FaultKind; label: string; where: string; icon: string }[] = [
+export const FAULTS: { kind: FaultKind; label: string; where: string; icon: string }[] = [
   { kind: 'chute-blockage', label: 'Chute Blockage', where: 'Conveyor CV-02', icon: 'layers' },
   { kind: 'thermal-hotspot', label: 'Thermal Hotspot >65°C', where: 'Clean coal stockpile', icon: 'flame' },
   { kind: 'highwall-movement', label: 'Highwall Slope Movement', where: 'North wall · RAD-01', icon: 'slope' },

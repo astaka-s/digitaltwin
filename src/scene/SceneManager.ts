@@ -674,6 +674,11 @@ export class SceneManager {
       r.render(this.scene, this.camera);
       calls = r.info.render.calls;
     }
+    // Read the frame before the camera thumbnails are drawn over it (the drawing buffer is not preserved).
+    if (this.captureWaiters.length) {
+      const url = r.domElement.toDataURL('image/png');
+      for (const f of this.captureWaiters.splice(0)) f(url);
+    }
     this.compositeThumbs();
 
     // CCTV picture-in-picture: last rendered frame, blitted into the HUD's transparent viewport.
@@ -837,6 +842,13 @@ export class SceneManager {
 
   private thumbCursor = 0;
   private frameNo = 0;
+  private captureWaiters: ((png: string) => void)[] = [];
+
+  /** PNG data URL of the next rendered 3D frame (without the HUD). */
+  capture(): Promise<string> {
+    return new Promise((res) => this.captureWaiters.push(res));
+  }
+
   private thumbTargets = new Map<string, THREE.WebGLRenderTarget>();
   private blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private blitMat = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false });

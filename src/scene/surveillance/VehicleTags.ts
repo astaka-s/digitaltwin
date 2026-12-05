@@ -18,6 +18,7 @@ interface OpenAlert {
   detail: string;
   severity: TwinAlert['severity'];
   count: number;
+  ts: number;
 }
 
 /** "Overspeed · HT-04" → "Overspeed": drop the segment that just repeats the entity. */
@@ -36,6 +37,7 @@ interface Tag {
   /** Card size in CSS px at scale 1, re-measured when its text changes. */
   size: { w: number; h: number };
   idEl: HTMLSpanElement;
+  subEl: HTMLSpanElement;
   speedEl: HTMLSpanElement;
   statusEl: HTMLSpanElement;
   detailEl: HTMLDivElement;
@@ -86,6 +88,31 @@ function machineStatus(id: string): [string, Level] {
   return [i === 0 ? 'LOADING COAL' : 'OB STRIPPING', 'ok'];
 }
 
+/** Readings shown as tiles in the enlarged card, in priority order, with short labels. */
+const TILE_METRICS: [string, string][] = [
+  ['Payload', 'Payload'],
+  ['Fuel', 'Fuel'],
+  ['Engine coolant', 'Coolant'],
+  ['Cycle time (last)', 'Last cycle'],
+  ['Driver fatigue idx', 'Fatigue'],
+  ['Dig cycle', 'Dig cycle'],
+  ['Hydraulic oil temp', 'Hyd. oil'],
+  ['Bucket fill factor', 'Bucket fill'],
+  ['Tippers loaded today', 'Loads today'],
+  ['Queued at loadout', 'Queue'],
+  ['CHR-1 haul rate', 'Haul rate'],
+];
+
+/** "30 t 6×4 Tipper · contractor" → "30 t 6×4 Tipper". */
+const shortKind = (k: string) => k.split(' · ')[0];
+/** "Loading at clean coal stockpile (WL-01)" → "Loading at clean coal stockpile". */
+const shortStatus = (s: string) => s.replace(/\s*\(.*?\)/g, '').split(' · ')[0];
+
+function ago(ts: number) {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export class VehicleTags {
@@ -113,7 +140,7 @@ export class VehicleTags {
     const el = document.createElement('div');
     el.className = 'vtag';
     el.innerHTML =
-      '<div class="vtag-inner"><div class="vtag-card"><div class="vtag-head"><span class="vtag-id"></span><span class="vtag-speed"></span></div>' +
+      '<div class="vtag-inner"><div class="vtag-card"><div class="vtag-head"><span class="vtag-name"><span class="vtag-id"></span><span class="vtag-sub"></span></span><span class="vtag-speed"></span></div>' +
       '<div class="vtag-status"><i></i><span></span></div><div class="vtag-detail"></div></div><div class="vtag-stem"></div></div>';
     const tag: Tag = {
       id,
@@ -123,6 +150,7 @@ export class VehicleTags {
       card: el.querySelector('.vtag-card')!,
       size: { w: 0, h: 0 },
       idEl: el.querySelector('.vtag-id')!,
+      subEl: el.querySelector('.vtag-sub')!,
       speedEl: el.querySelector('.vtag-speed')!,
       statusEl: el.querySelector('.vtag-status span')!,
       detailEl: el.querySelector('.vtag-detail')!,
@@ -293,32 +321,44 @@ export class VehicleTags {
       const cur = map.get(a.entityId);
       if (cur) cur.count++;
       if (!cur || rank[a.severity] > rank[cur.severity]) {
-        map.set(a.entityId, { reason: alertReason(a.title, a.entityId), title: a.title, detail: a.detail, severity: a.severity, count: cur ? cur.count : 1 });
+        map.set(a.entityId, { reason: alertReason(a.title, a.entityId), title: a.title, detail: a.detail, severity: a.severity, count: cur ? cur.count : 1, ts: a.ts });
       }
     }
     this.alertCache = { src: alerts, map };
     return map;
   }
 
+  /** Enlarged card: type, what it is doing, alert age, and four readings as tiles. */
   private fillDetail(t: Tag, alert: OpenAlert | undefined) {
     const m = telemetry.getEntityMetrics(t.id);
     if (!m) return;
-    const rows = m.metrics
-      .filter((r) => r.label !== 'Speed' && r.label !== 'Elevation')
-      .slice(0, 5)
-      .map((r) => {
+    t.subEl.textContent = shortKind(m.kind);
+    const picked: { label: string; r: (typeof m.metrics)[number] }[] = [];
+    for (const [label, short] of TILE_METRICS) {
+      const r = m.metrics.find((x) => x.label === label);
+      if (r && picked.length < 4) picked.push({ label: short, r });
+    }
+    const tiles = picked
+      .map(({ label, r }) => {
+        const lv = r.level && r.level !== 'ok' ? ` lv-${r.level}` : '';
         const bar = r.bar !== undefined ? `<b class="vtag-bar"><b style="width:${Math.round(Math.min(1, Math.max(0, r.bar)) * 100)}%"></b></b>` : '';
-        return `<div class="vtag-row${r.level && r.level !== 'ok' ? ` lv-${r.level}` : ''}"><span>${esc(r.label)}</span><em>${esc(r.value)}${r.unit ? ` <small>${esc(r.unit)}</small>` : ''}</em>${bar}</div>`;
+        return `<div class="vtag-tile${lv}"><span>${esc(label)}</span><em>${esc(r.value)}${r.unit ? `<small>${esc(r.unit)}</small>` : ''}</em>${bar}</div>`;
       })
       .join('');
+    const alertLine = alert
+      ? `<div class="vtag-when lv-${alert.severity}">${alert.severity === 'critical' ? 'Critical' : alert.severity === 'warning' ? 'Warning' : 'Info'} · ${ago(alert.ts)}${
+          alert.count > 1 ? ` · +${alert.count - 1} more` : ''
+        }</div>`
+      : '';
+    // Skip the activity line when it only repeats the status pill ("Loading coal" / "Loading coal trucks").
+    const doing = shortStatus(m.status);
+    const pill = (t.statusEl.textContent ?? '').toLowerCase();
+    const repeats = !!pill && doing.toLowerCase().startsWith(pill);
     t.detailEl.innerHTML =
-      `<div class="vtag-kind">${esc(m.kind)}</div>` +
-      `<div class="vtag-phase">${esc(m.status)}</div>` +
-      (alert
-        ? `<div class="vtag-alert lv-${alert.severity}"><strong>${esc(alert.title)}</strong>${alert.count > 1 ? ` <small>+${alert.count - 1} more</small>` : ''}<br>${esc(alert.detail)}</div>`
-        : '') +
-      rows +
-      `<div class="vtag-foot">Health ${Math.round(m.health)}% · click to inspect</div>`;
+      alertLine +
+      (repeats ? '' : `<div class="vtag-doing">${esc(doing)}</div>`) +
+      `<div class="vtag-grid">${tiles}</div>` +
+      `<div class="vtag-foot"><span>Health ${Math.round(m.health)}%</span><span>Click for details</span></div>`;
   }
 
   dispose() {

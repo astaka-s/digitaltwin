@@ -1,0 +1,95 @@
+import { useEffect } from 'react';
+import { useTwinStore, type PresetId } from '../../store/useTwinStore';
+import { twinApi } from '../../scene/twinApi';
+import { TopKpiBar } from './TopKpiBar';
+import { CameraPresets, SimulationControls, ViewModeToggles } from './ControlRail';
+import { AlertFeed } from './AlertFeed';
+import { ObjectInspector } from './ObjectInspector';
+import { CctvPip } from './CctvPip';
+import { CameraWall } from './CameraWall';
+import { SafetyKpiPanel } from './SafetyKpiPanel';
+import { AnalyticsDashboard } from '../Analytics/AnalyticsDashboard';
+
+const KEY_PRESETS: Record<string, PresetId> = { '0': 'overview', '1': 'pit', '2': 'haul', '3': 'plant', '4': 'coal', '5': 'port' };
+
+function useShortcuts() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+      const s = useTwinStore.getState();
+      if (s.view !== 'twin') return;
+      const k = e.key.toLowerCase();
+      if (KEY_PRESETS[k]) twinApi.get()?.flyToPreset(KEY_PRESETS[k]);
+      else if (k === 'x') s.toggleView('xray');
+      else if (k === 'e') s.toggleView('exploded');
+      else if (k === 't') s.toggleView('thermal');
+      else if (k === 'f') s.toggleView('fov');
+      else if (k === 'm') s.toggleView('focus');
+      else if (k === 's') s.setStandard();
+      else if (k === ' ') {
+        e.preventDefault();
+        s.setPaused(!s.paused);
+      } else if (k === 'escape') s.select(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
+
+function HoverChip() {
+  const hovered = useTwinStore((s) => s.hovered);
+  if (!hovered) return null;
+  return (
+    <div className="panel rounded-md px-2 py-1 font-mono text-[11px] text-ink-100">
+      {hovered} <span className="text-ink-400">· click to inspect</span>
+    </div>
+  );
+}
+
+export function HUD() {
+  useShortcuts();
+  const ready = useTwinStore((s) => s.ready);
+  const view = useTwinStore((s) => s.view);
+  return (
+    <div className={`pointer-events-none absolute inset-0 flex flex-col gap-3 p-3 ${view === 'analytics' ? 'bg-ink-950' : ''}`}>
+      <TopKpiBar />
+      {view === 'analytics' ? (
+        <AnalyticsDashboard />
+      ) : (
+      <div className="flex min-h-0 flex-1 gap-3">
+        <div className="scroll-thin pointer-events-auto flex w-[244px] shrink-0 flex-col gap-3 overflow-y-auto">
+          <SafetyKpiPanel />
+          <CameraPresets />
+          <ViewModeToggles />
+          <SimulationControls />
+        </div>
+        <div className="relative flex min-w-0 flex-1 flex-col justify-end">
+          <div className="absolute left-0 top-0">
+            <HoverChip />
+          </div>
+          <div className="flex items-end justify-between gap-3">
+            <ObjectInspector />
+            <span className="flex-1" />
+            <CctvPip />
+          </div>
+        </div>
+        <div className="flex min-h-0 w-[360px] shrink-0 flex-col gap-3">
+          <div className="flex min-h-0 flex-1 flex-col">
+            <AlertFeed />
+          </div>
+          <CameraWall />
+        </div>
+      </div>
+      )}
+      {!ready && (
+        <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-ink-950">
+          <div className="text-center">
+            <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-ink-600 border-t-amber" />
+            <div className="text-[13px] text-ink-200">Building site twin…</div>
+            <div className="mt-1 text-[11px] text-ink-400">Terrain, fleet, CPP, jetty and 8 CCTV feeds</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

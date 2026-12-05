@@ -1,0 +1,415 @@
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { heightAt, pitD, distToRoad, PADS, RIVER, TERRAIN_BOUNDS, vnoise } from './heightfield';
+import { terrainNoiseTexture } from './terrainShader';
+
+/**
+ * East-Kalimantan secondary rainforest around the operation: tall emergent
+ * trees with multi-lobed crowns, mid-storey trees, oil palms along the access
+ * corridor and shrubs at clearing edges. All instanced; trunks sunk into the
+ * ground so nothing floats on slopes. Crowns sway gently and get leaf-clump
+ * shading from the shared noise texture.
+ */
+
+function hash(x: number, z: number) {
+  const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/** Lumpy blob: icosphere with low-frequency radial noise and a bottom-dark gradient (fake AO). */
+function lump(r: number, seed: number, detail = 1) {
+  const g = new THREE.IcosahedronGeometry(r, detail);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = vnoise(v.x * 1.7 + seed, v.z * 1.7 + v.y * 0.9 + seed * 2.1);
+    v.multiplyScalar(0.82 + n * 0.36);
+    v.y *= 0.78; // flatter than a sphere
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  // Weld the polyhedron so normals are smooth (foliage mass, not facets).
+  g.deleteAttribute('normal');
+  g.deleteAttribute('uv');
+  const w = mergeVertices(g, 1e-4);
+  w.computeVertexNormals();
+  return w;
+}
+
+function shade(g: THREE.BufferGeometry, yMin: number, yMax: number, dark = 0.45) {
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const t = THREE.MathUtils.clamp((p.getY(i) - yMin) / (yMax - yMin), 0, 1);
+    const k = dark + (1 - dark) * t ** 0.8;
+    c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = k;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
+/** Emergent rainforest tree crown (unit height ≈ 1 at top), several lobes. */
+function crownGeometry(seed: number, lobes: number, spread: number, detail = 1) {
+  const parts: THREE.BufferGeometry[] = [];
+  const rnd = (k: number) => hash(seed * 7.1 + k, seed * 3.3 - k);
+  for (let i = 0; i < lobes; i++) {
+    const a = (i / lobes) * Math.PI * 2 + rnd(i) * 1.2;
+    const rr = i === 0 ? 0 : spread * (0.45 + rnd(i + 10) * 0.4);
+    const r = (i === 0 ? 0.55 : 0.38 + rnd(i + 20) * 0.18) * (1 + spread * 0.2);
+    const g = lump(r, seed * 10 + i, detail);
+    g.translate(Math.cos(a) * rr, 0.72 + (i === 0 ? 0.12 : rnd(i + 30) * 0.12 - 0.04), Math.sin(a) * rr);
+    parts.push(g);
+  }
+  const merged = mergeGeometries(parts)!;
+  return shade(merged, 0.35, 1.05);
+}
+
+function trunkGeometry(branches: boolean) {
+  const t = new THREE.CylinderGeometry(0.035, 0.06, 1, 6, 1);
+  t.translate(0, 0.5, 0);
+  t.deleteAttribute('uv');
+  const parts: THREE.BufferGeometry[] = [t];
+  if (branches) {
+    for (let i = 0; i < 3; i++) {
+      const b = new THREE.CylinderGeometry(0.012, 0.022, 0.32, 5);
+      b.deleteAttribute('uv');
+      b.translate(0, 0.16, 0);
+      b.rotateZ(0.75);
+      b.rotateY((i / 3) * Math.PI * 2 + 0.4);
+      b.translate(0, 0.62 + i * 0.05, 0);
+      parts.push(b);
+    }
+  }
+  const g = mergeGeometries(parts)!;
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Oil palm: short thick trunk + ring of arching fronds (double-sided strips). */
+function palmFronds() {
+  const parts: THREE.BufferGeometry[] = [];
+  const n = 14;
+  for (let i = 0; i < n; i++) {
+    const segs = 6;
+    const len = 0.62 + hash(i, 3) * 0.12;
+    const w = 0.09;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const x = t * len;
+      const y = 0.95 + Math.sin(t * Math.PI * 0.55) * 0.2 - t * t * 0.42; // arch then droop
+      const ww = w * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.05));
+      pos.push(x, y, -ww, x, y - 0.015, ww);
+      if (s < segs) {
+        const k = s * 2;
+        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.rotateZ(-0.05 + hash(i, 9) * 0.15);
+    g.rotateY((i / n) * Math.PI * 2 + hash(i, 1) * 0.3);
+    parts.push(g);
+  }
+  const g = mergeGeometries(parts)!;
+  g.computeVertexNormals();
+  return shade(g, 0.55, 1.15, 0.55);
+}
+
+function foliageMaterial(uniforms: { uTime: { value: number }; uNoise: { value: THREE.Texture } }, side: THREE.Side = THREE.FrontSide) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, side });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLeafP;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 iPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #else
+          vec3 iPos = vec3(0.0);
+        #endif
+        float sway = sin(uTime * 1.3 + iPos.x * 0.05 + iPos.z * 0.07) * 0.025 + sin(uTime * 2.7 + iPos.z * 0.11) * 0.01;
+        transformed.x += sway * max(transformed.y - 0.3, 0.0);
+        transformed.z += sway * 0.6 * max(transformed.y - 0.3, 0.0);
+        vLeafP = transformed * 3.0 + iPos * 0.37;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nvarying vec3 vLeafP;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          // Leaf clumps: two noise scales break up the smooth blob into foliage masses.
+          float a = texture2D(uNoise, vLeafP.xz * 0.06 + vLeafP.y * 0.04).r;
+          float b = texture2D(uNoise, vLeafP.xy * 0.17 + 0.3).g;
+          float clump = a * 0.6 + b * 0.4;
+          diffuseColor.rgb *= 0.5 + 0.95 * clump * clump * 1.4;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, 1.1, 0.7), smoothstep(0.62, 0.8, b) * 0.5);
+        }`,
+      );
+  };
+  m.customProgramCacheKey = () => `foliage-${side}`;
+  return m;
+}
+
+export interface Vegetation {
+  group: THREE.Group;
+  uniforms: { uTime: { value: number }; uNoise: { value: THREE.Texture } };
+  /** Re-bucket crowns into near (detailed) / far (low-poly) LODs for a camera position in site space. */
+  updateLod: (camX: number, camZ: number) => void;
+  /** Detail tier: LOD distance and whether trees cast shadows. */
+  setDetail: (lodNear: number, shadows: boolean) => void;
+}
+
+/** `keepClear`: viewpoints (e.g. camera presets) to keep free of tall trees in the foreground. */
+export function buildVegetation(keepClear: { x: number; z: number; r: number }[] = []): Vegetation {
+  const group = new THREE.Group();
+  group.name = 'vegetation';
+  const uniforms = { uTime: { value: 0 }, uNoise: { value: terrainNoiseTexture() as THREE.Texture } };
+  const leafMat = foliageMaterial(uniforms);
+  const frondMat = foliageMaterial(uniforms, THREE.DoubleSide);
+  const barkMat = new THREE.MeshStandardMaterial({ color: '#5a4a3a', roughness: 0.95 });
+  const palmBarkMat = new THREE.MeshStandardMaterial({ color: '#4d4232', roughness: 0.95 });
+
+  const VARIANTS: [number, number, number][] = [
+    [1, 5, 0.75],
+    [2, 6, 0.95],
+    [3, 4, 0.6],
+    [4, 3, 0.45],
+  ];
+  const crowns = VARIANTS.map(([a, b, c]) => crownGeometry(a, b, c, 1));
+  const crownsLo = VARIANTS.map(([a, b, c]) => crownGeometry(a, b, c, 0));
+  const trunkTall = trunkGeometry(true);
+  const shrubGeo = shade(lump(0.5, 77, 1).translate(0, 0.32, 0), 0, 0.7, 0.5);
+  // Far ring: two low-poly lobes, no trunks or shadows (seen only from a distance).
+  const farCrown = crownGeometry(5, 2, 0.4, 0);
+  const far: Inst[] = [];
+  const frondGeo = palmFronds();
+  const palmTrunk = new THREE.CylinderGeometry(0.06, 0.08, 1, 7).translate(0, 0.5, 0);
+
+  const { minX, maxX, minZ, maxZ } = TERRAIN_BOUNDS;
+  // Open, cleared land around the operation: forest starts ~100 m back from
+  // the pit crest, well outside the plant/port pads and ~60 m off haul roads.
+  const OPEN_PIT = 1.75;
+  const OPEN_PAD = 1.9;
+  const okSpot = (x: number, z: number, clearance: number) =>
+    x < RIVER.x0 - 45 &&
+    pitD(x, z) > OPEN_PIT &&
+    !PADS.some((pd) => Math.hypot((x - pd.x) / pd.rx, (z - pd.z) / pd.rz) < OPEN_PAD) &&
+    distToRoad(x, z) > clearance;
+
+  // Instance buckets.
+  type Inst = { x: number; z: number; y: number; h: number; w: number; rot: number; hue: number };
+  const trees: Inst[][] = crowns.map(() => []);
+  const shrubs: Inst[] = [];
+  const palms: Inst[] = [];
+
+  const TREE_COUNT = 2400;
+  let placed = 0;
+  for (let g = 0; placed < TREE_COUNT && g < TREE_COUNT * 30; g++) {
+    const x = minX + 6 + hash(g, 1.7) * (maxX - minX - 12);
+    const z = minZ + 6 + hash(2.3, g) * (maxZ - minZ - 12);
+    // Forest is patchy: density follows a noise field (logged areas, gaps).
+    const density = vnoise(x * 0.012, z * 0.012);
+    if (hash(g, 5.5) > 0.35 + density * 0.9) continue;
+    if (!okSpot(x, z, 60)) continue;
+    if (keepClear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
+    const y = heightAt(x, z);
+    const emergent = hash(x, z * 1.3) > 0.86;
+    const h = emergent ? 22 + hash(z, x) * 12 : 11 + hash(z, x) * 9;
+    const w = h * (emergent ? 0.55 : 0.5) * (0.8 + hash(x * 3, z) * 0.4);
+    const v = Math.floor(hash(x * 1.7, z * 2.9) * crowns.length);
+    trees[v].push({ x, z, y, h, w, rot: hash(x * 2, z) * Math.PI * 2, hue: hash(x, 3) });
+    placed++;
+  }
+  // Forest continues past the survey area onto the far-ground plane (y = FAR_Y)
+  // so the horizon reads as canopy, not a flat slab.
+  const FAR_Y = 4;
+  for (let g = 0, n = 0; n < 2600 && g < 40000; g++) {
+    const x = minX - 420 + hash(g, 31.7) * (maxX - minX + 840);
+    const z = minZ - 420 + hash(47.3, g) * (maxZ - minZ + 840);
+    const inside = x > minX - 4 && x < maxX && z > minZ - 4 && z < maxZ + 4;
+    const riverBand = x > RIVER.x0 - 70 && x < maxX + 400;
+    if (inside || riverBand) continue;
+    const eastBank = x >= maxX + 400;
+    const h = 14 + hash(z, x) * 14;
+    far.push({ x, z, y: eastBank ? 5 : FAR_Y, h, w: h * 0.6, rot: hash(x * 2, z) * Math.PI * 2, hue: hash(x, 3) });
+    n++;
+  }
+
+  // Shrubs and saplings along clearing edges (regrowth at the forest margin).
+  for (let g = 0; shrubs.length < 1100 && g < 60000; g++) {
+    const x = minX + 4 + hash(g, 8.1) * (maxX - minX - 8);
+    const z = minZ + 4 + hash(9.7, g) * (maxZ - minZ - 8);
+    if (!okSpot(x, z, 40)) continue;
+    const dr = distToRoad(x, z);
+    const dp = pitD(x, z);
+    const edge = Math.min(Math.abs(dr - 58) / 10, Math.abs(dp - OPEN_PIT - 0.05) * 8);
+    if (edge > 1 && hash(g, 4.4) > 0.25) continue;
+    const s = 1.4 + hash(x, z) * 2.6;
+    shrubs.push({ x, z, y: heightAt(x, z), h: s, w: s * (1.1 + hash(z, x) * 0.6), rot: hash(x, z * 2) * 6.28, hue: hash(z, 7) });
+  }
+  // Oil palm stand west of the pit and a row along the access road.
+  for (let g = 0; palms.length < 300 && g < 20000; g++) {
+    const row = Math.floor(g / 26);
+    const col = g % 26;
+    const x = -505 + col * 8.5 + (row % 2) * 4.2;
+    const z = -320 + row * 7.4;
+    if (z > 320) break;
+    if (!okSpot(x, z, 45) || hash(x, z) < 0.12) continue;
+    palms.push({ x, z, y: heightAt(x, z), h: 9 + hash(z, x) * 4, w: 7 + hash(x, z * 3) * 2, rot: hash(x, z) * 6.28, hue: hash(x * 5, z) });
+  }
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const s = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  const color = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const makeInst = (geo: THREE.BufferGeometry, mat: THREE.Material, list: Inst[], fn: (it: Inst, i: number) => void, shadow = true) => {
+    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
+    list.forEach((it, i) => {
+      fn(it, i);
+      im.setMatrixAt(i, m);
+    });
+    im.count = list.length;
+    im.castShadow = shadow;
+    im.receiveShadow = true;
+    im.userData.noXray = true;
+    im.frustumCulled = false;
+    im.computeBoundingSphere();
+    group.add(im);
+    return im;
+  };
+
+  // Crowns: a detailed and a low-poly InstancedMesh per variant. Every instance
+  // has a precomputed matrix + colour; updateLod() copies each into whichever
+  // LOD its distance to the camera calls for.
+  interface LodSet {
+    list: Inst[];
+    mats: Float32Array;
+    cols: Float32Array;
+    hi: THREE.InstancedMesh;
+    lo: THREE.InstancedMesh;
+  }
+  const lodSets: LodSet[] = [];
+  crowns.forEach((geo, vi) => {
+    const list = trees[vi];
+    const mats = new Float32Array(list.length * 16);
+    const cols = new Float32Array(list.length * 3);
+    list.forEach((it, i) => {
+      q.setFromAxisAngle(up, it.rot);
+      p.set(it.x, it.y - 0.3, it.z);
+      s.set(it.w, it.h, it.w);
+      m.compose(p, q, s).toArray(mats, i * 16);
+      color.setHSL(0.24 + it.hue * 0.09, 0.28 + hash(it.z, it.x) * 0.18, 0.13 + hash(it.x, it.z * 3) * 0.07).toArray(cols, i * 3);
+    });
+    const mk = (g: THREE.BufferGeometry) => {
+      const im = new THREE.InstancedMesh(g, leafMat, Math.max(1, list.length));
+      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, list.length) * 3), 3);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.userData.noXray = true;
+      im.frustumCulled = false;
+      im.count = 0;
+      group.add(im);
+      return im;
+    };
+    lodSets.push({ list, mats, cols, hi: mk(geo), lo: mk(crownsLo[vi]) });
+    makeInst(trunkTall, barkMat, list, (it) => {
+      q.setFromAxisAngle(up, it.rot);
+      p.set(it.x, it.y - 0.5, it.z);
+      s.set(it.h * 0.55, it.h, it.h * 0.55);
+      m.compose(p, q, s);
+    });
+  });
+  let lodNear = 230;
+  const setDetail = (near: number, shadows: boolean) => {
+    lodNear = near;
+    group.traverse((o) => {
+      if ((o as THREE.InstancedMesh).isInstancedMesh && !neverShadow.has(o)) o.castShadow = shadows;
+    });
+  };
+  // Far-ring canopy and shrubs never cast shadows (outside the shadow frustum / too small).
+  const neverShadow = new Set<THREE.Object3D>();
+  const updateLod = (cx: number, cz: number) => {
+    const near2 = lodNear * lodNear;
+    for (const set of lodSets) {
+      let nh = 0;
+      let nl = 0;
+      const hm = set.hi.instanceMatrix.array as Float32Array;
+      const lm = set.lo.instanceMatrix.array as Float32Array;
+      const hc = set.hi.instanceColor!.array as Float32Array;
+      const lc = set.lo.instanceColor!.array as Float32Array;
+      for (let i = 0; i < set.list.length; i++) {
+        const it = set.list[i];
+        const d2 = (it.x - cx) ** 2 + (it.z - cz) ** 2;
+        if (d2 < near2) {
+          hm.set(set.mats.subarray(i * 16, i * 16 + 16), nh * 16);
+          hc.set(set.cols.subarray(i * 3, i * 3 + 3), nh * 3);
+          nh++;
+        } else {
+          lm.set(set.mats.subarray(i * 16, i * 16 + 16), nl * 16);
+          lc.set(set.cols.subarray(i * 3, i * 3 + 3), nl * 3);
+          nl++;
+        }
+      }
+      set.hi.count = nh;
+      set.lo.count = nl;
+      for (const im of [set.hi, set.lo]) {
+        im.instanceMatrix.needsUpdate = true;
+        im.instanceColor!.needsUpdate = true;
+      }
+    }
+  };
+  updateLod(0, 1e6);
+
+  const farMesh = makeInst(
+    farCrown,
+    leafMat,
+    far,
+    (it) => {
+      q.setFromAxisAngle(up, it.rot);
+      p.set(it.x, it.y - 0.3, it.z);
+      s.set(it.w, it.h, it.w);
+      m.compose(p, q, s);
+    },
+    false,
+  );
+  far.forEach((it, i) => farMesh.setColorAt(i, color.setHSL(0.24 + it.hue * 0.09, 0.28 + hash(it.z, it.x) * 0.18, 0.13 + hash(it.x, it.z * 3) * 0.07)));
+
+  const shrub = makeInst(
+    shrubGeo,
+    leafMat,
+    shrubs,
+    (it) => {
+      q.setFromAxisAngle(up, it.rot);
+      p.set(it.x, it.y - 0.25, it.z);
+      s.set(it.w, it.h, it.w);
+      m.compose(p, q, s);
+    },
+    false,
+  );
+  shrubs.forEach((it, i) => shrub.setColorAt(i, color.setHSL(0.22 + it.hue * 0.08, 0.3, 0.14 + it.hue * 0.06)));
+
+  const fronds = makeInst(frondGeo, frondMat, palms, (it) => {
+    q.setFromAxisAngle(up, it.rot);
+    p.set(it.x, it.y + it.h * 0.02, it.z);
+    s.set(it.w, it.h, it.w);
+    m.compose(p, q, s);
+  });
+  palms.forEach((it, i) => fronds.setColorAt(i, color.setHSL(0.21 + it.hue * 0.05, 0.4, 0.17)));
+  makeInst(palmTrunk, palmBarkMat, palms, (it) => {
+    p.set(it.x, it.y - 0.4, it.z);
+    s.set(it.h * 0.55, it.h * 0.98, it.h * 0.55);
+    m.compose(p, q.identity(), s);
+  });
+
+  neverShadow.add(shrub).add(farMesh);
+  return { group, uniforms, updateLod, setDetail };
+}

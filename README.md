@@ -1,0 +1,80 @@
+# OculusMining · Pit-to-Port Digital Twin
+
+Interactive 3D command center for an open-pit coal operation: terraced pit → haul road → CPP → coal haul road → river jetty and barges. Built with React, TypeScript, Vite, Tailwind CSS v4 and vanilla Three.js.
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+npm run build        # typecheck + production bundle
+node scripts/verify.mjs http://localhost:5173/ verify-out   # browser check (needs Chrome)
+```
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `0`–`5` | Camera presets (overview, pit, haul, plant, coal haul road, port) |
+| `M` | Focus on assets (on by default): mute the surroundings, emphasise monitored machines, plant, conveyors and vehicles |
+| `S` / `X` / `E` / `T` / `F` | Standard, X-ray, exploded CPP, thermal, CCTV cones |
+| `Space` | Pause / resume simulation |
+| `Esc` | Clear selection |
+
+**KPI cards** can be arranged freely, and the layout is saved per browser:
+- Drag a card to reorder it. Drag it out of the top bar to float it anywhere on screen; drag it back in to dock it.
+- Hover a card for its own controls: smaller / larger (four steps), minimise to a one-line chip, and float / dock.
+- **S / M / L / XL** in the top bar sizes every card at once, and the reset button restores the default layout.
+- Keyboard: focus a card with Tab, then ←/→ reorders it, +/− resizes it and M minimises it.
+- Small docked cards sit beside the title while they fit; otherwise they wrap onto their own row.
+
+Click a truck, machine, barge or stockpile to see live telemetry. Click a CCTV cone, a camera button in the alert feed, or a tile in the **Live cameras** wall (bottom right) to open the AI video picture-in-picture. Expand it for a large view, and step through cameras with the arrow buttons.
+
+The top bar tracks coal mined, overburden removed (bcm) and the **stripping ratio**: overburden (bcm) ÷ coal (t), against a 4.8 bcm/t plan.
+
+The **AI analytics** tab (top bar) is a violations dashboard covering 11 detection classes: overspeed, ritase/cycle time, illegal access, left overtaking, person near machine, no PPE, machine proximity, overheat, smoke, fire and oil spill. It shows KPIs, a stacked trend, a ranking by type, a site-plan density heatmap, an hour × weekday heatmap, a zone × category matrix, live truck cycle times and the latest detections. Its 60-day history is seeded synthetic data and is labelled as simulated in the UI. Live detections from the twin are appended during the session.
+
+## Deploying to GitHub Pages
+
+The build uses relative asset paths (`base: './'` in `vite.config.ts`), so it runs from any sub-path, and `.github/workflows/deploy-pages.yml` builds and publishes it on every push to `main`.
+
+1. Create a GitHub repository and push this folder to its `main` branch.
+2. In the repository, go to **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**.
+3. The next push (or **Actions → Deploy to GitHub Pages → Run workflow**) publishes the twin to `https://<user>.github.io/<repo>/`.
+
+On a free GitHub plan, Pages requires the repository to be public, so the source code is visible. All data in the demo is simulated.
+
+## Architecture
+
+```
+src/
+  data/
+    mockTelemetryStream.ts   MQTT-style broker + fleet/plant/port simulator, fault injection
+    siteLayout.ts            HR-1 and CHR-1 routes, stations, asset coordinates (shared by sim and scene)
+    cctvConfig.ts            camera placements and analytics profiles
+    violationAnalytics.ts    violation classes, seeded history, live bridge, filters
+  scene/
+    SceneManager.ts          renderer, fly-to camera, picking, view grades, PiP pass, audit
+    core/                    geo (floating origin), materials, builders, conveyor, stockpile, water, batcher
+    terrain/                 analytic heightfield + terrain mesh + vegetation
+    zones/                   OpenPit, HaulCorridor, ProcessingPlant, CoalHaul, BargePort; truck models, roads, dust
+    surveillance/            CameraFrustums, ObjectHighlights, AlertBeacons, PiP detections
+  store/useTwinStore.ts      UI state (zustand), bridged to telemetry topics
+  components/HUD/            KPI bar, control rail, alert feed, inspector, CCTV PiP, camera wall
+  components/Analytics/      violations dashboard and its charts
+```
+
+- **Grounding.** Terrain and every placed asset come from the same `heightAt()` function. `window.__twin.audit()` (dev only) reports how far any asset sits from the terrain.
+- **Floating origin.** Survey coordinates (UTM 50S) are rebased to a site origin in `core/geo.ts`, and the world root re-centers itself if the camera drifts past 4 km.
+- **Performance.** Static meshes are merged per material (`core/staticBatcher.ts`), and the truck fleet is instanced. The scene runs at about 540 draw calls.
+- **Graphics quality** (View modes panel; saved per browser):
+  - **Balanced:** no post-processing, lighter terrain shading, and trees that cast no shadows. Use it on laptops.
+  - **High** (default): ambient occlusion from the depth buffer, a filmic grade, 4K shadows and full terrain detail.
+  - **Ultra:** sharper AO, 8K shadows, a higher pixel ratio and a longer tree LOD range.
+  - The pipeline is in `core/postfx.ts`. It makes one MSAA scene pass, computes half-resolution GTAO, then composites in a single pass.
+- **Terrain realism.** The heightfield adds irregular bench crests, safety windrows, rough pit walls and micro-relief. `terrain/terrainShader.ts` adds strata, erosion gullies, tyre ruts, wet patches, scrub mottling and drifting cloud shadows. It is driven by a baked noise texture.
+- **Vegetation** (`terrain/vegetation.ts`): about 2,400 instanced rainforest trees with near/far LOD, oil palms, shrubs and a far-ring canopy that runs to the horizon. Crowns sway in the wind. The forest is held back from the pit, pads and roads, so the operation sits in open, cleared land.
+- **Fleets.** Two simulated fleets share one queue/load/tip model in `mockTelemetryStream.ts`:
+  - **HT-01…14**, mine haul trucks (`zones/truckModel.ts`) on HR-1: pit loading face → ROM hopper.
+  - **DT-01…10**, contractor 30 t 6×4 tippers (`zones/tipperModel.ts`) on the coal haul road CHR-1: the clean coal stockpile at the CPP, loaded by wheel loader WL-01, to the port stockyard. The port sits further east than the plant (`PORT_SHIFT` in `terrain/heightfield.ts`), so CHR-1 is a fairly direct road about 1.5× the length of HR-1 (≈ 590 m vs ≈ 400 m one way). It replaces the former overland conveyor CV-03.
+  - Both models are generic designs, not any manufacturer's. They are drawn at a shared scale (`TRUCK_SCALE`) that suits this compact pit, and both fleets kick up speed-driven dust (`zones/dust.ts`).
+- **Focus view** (`core/focusGrade.ts`). Every material is tagged as environment or monitored asset when the scene is built. One shared uniform then desaturates and flattens the environment, and lifts saturation and contrast on the assets, with no shader recompiles. CCTV feeds stay natural.
+- **Camera feeds.** Each camera-wall tile refreshes about 3 times a second, and the large live view about 20 times a second. Both are rendered offscreen and composited every frame.

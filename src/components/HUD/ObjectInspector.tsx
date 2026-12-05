@@ -171,6 +171,7 @@ function EntityAlerts({ alerts }: { alerts: TwinAlert[] }) {
                 <span>conf {(a.confidence * 100).toFixed(0)}%</span>
                 <span className="truncate">{a.source}</span>
               </div>
+              {a.autoClear && <div className="mt-0.5 pl-4 font-mono text-[10px] text-ink-400">Auto-clears when the condition ends</div>}
               <div className="mt-1.5 flex gap-1.5 pl-4">
                 {a.cameraId && (
                   <button

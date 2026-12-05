@@ -360,6 +360,14 @@ function LiveList({ events, now }: { events: ViolationEvent[]; now: number }) {
               </div>
               <div className="truncate text-[10.5px] text-ink-400">
                 {ZONE_LABEL[e.zone]} · {e.cameraId} · {Math.round(e.confidence * 100)}% conf.
+                {e.live &&
+                  (e.status === 'open' ? (
+                    <span className="text-ink-200"> · Open</span>
+                  ) : e.closedBy === 'auto' ? (
+                    <span title={e.closeNote}> · Auto-cleared{e.closeNote ? `: ${e.closeNote}` : ''}</span>
+                  ) : e.closedBy === 'operator' ? (
+                    <span> · Acknowledged in {e.ackMinutes} min</span>
+                  ) : null)}
               </div>
             </div>
             <span className="flex items-center gap-1 text-[10.5px]" style={{ color: sev }}>

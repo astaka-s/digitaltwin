@@ -11,6 +11,7 @@ const ramp = (t: number) => ({ x: LAYOUT.rampTop.x + (LAYOUT.rampFoot.x - LAYOUT
 const MT = CHECKPOINTS[0].pos;
 const TK = CHECKPOINTS[1].pos;
 import { telemetry, type AlertEvent } from './mockTelemetryStream';
+import { useTwinStore } from '../store/useTwinStore';
 
 /**
  * AI visual-analytics violation model: the detection classes the VMS models
@@ -243,6 +244,11 @@ export interface ViolationEvent {
   status: 'verified' | 'false-positive' | 'open';
   ackMinutes: number | null;
   live?: boolean;
+  /** Live events: the alert they came from and how it was closed. */
+  alertId?: string;
+  closedBy?: 'operator' | 'auto';
+  closedAt?: number;
+  closeNote?: string;
 }
 
 export function zoneOf(x: number, z: number): Zone {
@@ -380,6 +386,7 @@ telemetry.subscribe('site/alerts/#', (msg) => {
     status: 'open',
     ackMinutes: null,
     live: true,
+    alertId: a.id,
   };
   useAnalytics.setState((s) => ({ events: [...s.events, ev], liveCount: s.liveCount + 1 }));
 });
@@ -403,3 +410,28 @@ export function filterEvents(events: ViolationEvent[], f: Filters, now: number, 
 }
 
 export { HOUR, DAY };
+
+// Closing a live alert (operator acknowledge, or its condition ending) closes its
+// logged event too. The event stays in the history with how and when it closed.
+// Auto-cleared events do not count toward time-to-acknowledge.
+useTwinStore.subscribe((s, prev) => {
+  if (s.alerts === prev.alerts) return;
+  const closed = new Map(s.alerts.filter((a) => a.acknowledged).map((a) => [a.id, a]));
+  if (!closed.size) return;
+  const { events } = useAnalytics.getState();
+  let changed = false;
+  const next = events.map((e) => {
+    const a = e.live && e.status === 'open' && e.alertId ? closed.get(e.alertId) : undefined;
+    if (!a) return e;
+    changed = true;
+    return {
+      ...e,
+      status: 'verified' as const,
+      closedBy: a.closedBy,
+      closedAt: a.closedAt,
+      closeNote: a.closeNote,
+      ackMinutes: a.closedBy === 'operator' && a.closedAt ? +((a.closedAt - e.ts) / 60000).toFixed(1) : null,
+    };
+  });
+  if (changed) useAnalytics.setState({ events: next });
+});

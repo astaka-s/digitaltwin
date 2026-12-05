@@ -40,7 +40,30 @@ export interface AlertEvent {
   ts: number;
   confidence: number;
   source: string;
+  /**
+   * Condition alerts (overspeed, person in swing radius, overheat…) close by
+   * themselves once the condition ends; others wait for an operator.
+   */
+  autoClear?: boolean;
 }
+
+/** Published on `site/alert-status/cleared` when a condition alert's condition has ended. */
+export interface AlertCleared {
+  id: string;
+  ts: number;
+  /** What ended, e.g. "HT-04 back under the speed limit". */
+  note: string;
+  /** Seconds the condition was active (simulation time). */
+  activeS: number;
+}
+
+/** While `active()` holds the alert stays open; when it turns false it auto-clears with `note`. */
+interface Watch {
+  active: () => boolean;
+  note: string;
+}
+
+type AlertSpec = Omit<AlertEvent, 'id' | 'ts' | 'autoClear'> & { watch?: Watch };
 
 export interface TelemetryMessage<T = unknown> {
   topic: string;
@@ -370,6 +393,7 @@ export class MockTelemetryStream {
     this.aiAccum += dt;
     if (this.pubAccum >= 0.5) {
       this.pubAccum = 0;
+      this.checkWatches();
       this.publishTelemetry();
     }
     if (this.gpsAccum >= 1) {
@@ -582,10 +606,31 @@ export class MockTelemetryStream {
 
   // ───────────────────────── alerts ─────────────────────────
 
-  private emit(a: Omit<AlertEvent, 'id' | 'ts'>) {
-    const ev: AlertEvent = { ...a, id: `EVT-${++alertSeq}`, ts: Date.now() };
+  private watches = new Map<string, Watch & { kind: string; entityId?: string; t0: number }>();
+
+  private emit({ watch, ...a }: AlertSpec) {
+    // A condition that is already open is not raised twice.
+    if (watch) for (const w of this.watches.values()) if (w.kind === a.kind && w.entityId === a.entityId) return null;
+    const ev: AlertEvent = { ...a, id: `EVT-${++alertSeq}`, ts: Date.now(), autoClear: !!watch };
+    if (watch) this.watches.set(ev.id, { ...watch, kind: a.kind, entityId: a.entityId, t0: this.simTime });
     this.publish(`site/alerts/${a.zone}/${a.kind}`, ev, 1);
     return ev;
+  }
+
+  /** Close condition alerts whose condition has ended. */
+  private checkWatches() {
+    for (const [id, w] of this.watches) {
+      if (w.active()) continue;
+      this.watches.delete(id);
+      const c: AlertCleared = { id, ts: Date.now(), note: w.note, activeS: Math.round(this.simTime - w.t0) };
+      this.publish('site/alert-status/cleared', c, 1);
+    }
+  }
+
+  /** Simulated condition that lasts `s` seconds of simulation time. */
+  private lasts(s: number) {
+    const end = this.simTime + s;
+    return () => this.simTime < end;
   }
 
   hotspotWorld(sp: StockpileState, h: Hotspot) {
@@ -631,6 +676,7 @@ export class MockTelemetryStream {
           entityId: 'CV-02',
           confidence: 0.97,
           source: 'CAM-06 · Chute Blockage Monitor',
+          watch: { active: () => this.plant.chuteBlocked, note: 'Chute flowing again · CV-02 belt load restored' },
         });
       }
       case 'thermal-hotspot': {
@@ -650,6 +696,7 @@ export class MockTelemetryStream {
           entityId: sp.id,
           confidence: 0.94,
           source: 'CAM-07 · Radiometric IR',
+          watch: { active: () => h.temp > 65, note: 'Hotspot cooled below 65°C' },
         });
       }
       case 'highwall-movement': {
@@ -667,6 +714,10 @@ export class MockTelemetryStream {
           entityId: 'HW-NORTH',
           confidence: 0.91,
           source: 'RAD-01 · Slope Stability Radar',
+          watch: {
+            active: () => this.simTime < this.plant.radarAlarmUntil || this.plant.radarDisp > 6,
+            note: 'Displacement rate back below 6 mm/day',
+          },
         });
       }
       case 'truck-speeding':
@@ -688,13 +739,17 @@ export class MockTelemetryStream {
           entityId: t.id,
           confidence: kind === 'truck-speeding' ? 0.99 : 0.88,
           source: kind === 'truck-speeding' ? 'GPS geofence + CAM-03' : 'In-cab DSS camera',
+          watch:
+            kind === 'truck-speeding'
+              ? { active: () => this.simTime < t.speedingUntil, note: `${t.id} back under the speed limit` }
+              : { active: () => t.fatigue > 0.5, note: `${t.id} driver alertness back to normal (DSS)` },
         });
       }
     }
   }
 
   private emitRoutineAiAlert() {
-    const options: (() => Omit<AlertEvent, 'id' | 'ts'>)[] = [
+    const options: (() => AlertSpec)[] = [
       () => ({
         kind: 'ppe',
         title: 'PPE Violation · No Hard Hat',
@@ -705,6 +760,7 @@ export class MockTelemetryStream {
         confidence: +rand(0.82, 0.95).toFixed(2),
         source: 'CAM-05 · PPE Check',
         entityId: 'WK-PPE',
+        watch: { active: this.lasts(rand(20, 50)), note: 'Person left the walkway or helmet now detected' },
       }),
       () => ({
         kind: 'exclusion-zone',
@@ -716,6 +772,7 @@ export class MockTelemetryStream {
         entityId: 'EX-01',
         confidence: +rand(0.8, 0.93).toFixed(2),
         source: 'CAM-01 · Exclusion Zone',
+        watch: { active: this.lasts(rand(15, 40)), note: 'Worker left the EX-01 swing radius' },
       }),
       () => ({
         kind: 'light-vehicle',
@@ -726,6 +783,7 @@ export class MockTelemetryStream {
         position: [LAYOUT.weighbridge.x, heightAt(LAYOUT.weighbridge.x, LAYOUT.weighbridge.z) + 3, LAYOUT.weighbridge.z],
         confidence: +rand(0.86, 0.97).toFixed(2),
         source: 'CAM-04 · Object Detection',
+        watch: { active: this.lasts(rand(20, 45)), note: 'Light vehicle cleared HR-1' },
       }),
       () => ({
         kind: 'spillage',
@@ -744,7 +802,7 @@ export class MockTelemetryStream {
       return c[Math.floor(Math.random() * c.length)] ?? this.fleet[0];
     };
     const sp = (id: string) => this.stockpiles.find((s) => s.id === id)!;
-    const extra: [number, () => Omit<AlertEvent, 'id' | 'ts'>][] = [
+    const extra: [number, () => AlertSpec][] = [
       [
         3,
         () => {
@@ -774,6 +832,7 @@ export class MockTelemetryStream {
           entityId: 'EX-01',
           confidence: +rand(0.82, 0.94).toFixed(2),
           source: 'CAM-01 · Machine Proximity',
+          watch: { active: this.lasts(rand(8, 20)), note: 'Separation back above 10 m' },
         }),
       ],
       [
@@ -788,6 +847,7 @@ export class MockTelemetryStream {
           entityId: 'CR-01',
           confidence: +rand(0.86, 0.97).toFixed(2),
           source: 'CAM-05 · Thermal',
+          watch: { active: this.lasts(rand(45, 90)), note: 'Gearbox surface back below 85°C' },
         }),
       ],
       [
@@ -852,12 +912,13 @@ export class MockTelemetryStream {
             entityId: t.id,
             confidence: 0.99,
             source: 'Fleet dispatch + CAM-01',
+            watch: { active: ((c) => () => t.cycles === c)(t.cycles), note: `${t.id} completed its next cycle` },
           };
         },
       ],
     ];
     // Base routine options weight 2 each; extras by their own weight.
-    const pool: [number, () => Omit<AlertEvent, 'id' | 'ts'>][] = [...options.map((o) => [2, o] as [number, typeof o]), ...extra];
+    const pool: [number, () => AlertSpec][] = [...options.map((o) => [2, o] as [number, typeof o]), ...extra];
     let r = Math.random() * pool.reduce((a, [w]) => a + w, 0);
     const pick = pool.find(([w]) => (r -= w) <= 0) ?? pool[0];
     this.emit(pick[1]());

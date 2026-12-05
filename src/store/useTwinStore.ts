@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AlertEvent, FaultKind } from '../data/mockTelemetryStream';
+import type { AlertCleared, AlertEvent, FaultKind } from '../data/mockTelemetryStream';
 import { telemetry } from '../data/mockTelemetryStream';
 import { CCTV } from '../data/cctvConfig';
 
@@ -12,7 +12,12 @@ export interface Selection {
 
 export interface TwinAlert extends AlertEvent {
   cameraId: string | null;
+  /** Closed: by an operator, or automatically when its condition ended. Closed alerts stay in the log. */
   acknowledged: boolean;
+  closedBy?: 'operator' | 'auto';
+  closedAt?: number;
+  /** Why it closed, e.g. "HT-04 back under the speed limit". */
+  closeNote?: string;
 }
 
 export interface ViewModes {
@@ -118,7 +123,10 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   select: (selection) => set({ selection }),
   setHovered: (hovered) => (get().hovered === hovered ? undefined : set({ hovered })),
   setFeedOpen: (feedOpen) => set({ feedOpen }),
-  acknowledge: (id) => set((s) => ({ alerts: s.alerts.map((a) => (a.id === id ? { ...a, acknowledged: true } : a)) })),
+  acknowledge: (id) =>
+    set((s) => ({
+      alerts: s.alerts.map((a) => (a.id === id && !a.acknowledged ? { ...a, acknowledged: true, closedBy: 'operator', closedAt: Date.now() } : a)),
+    })),
   clearAcknowledged: () => set((s) => ({ alerts: s.alerts.filter((a) => !a.acknowledged) })),
   setPaused: (paused) => set({ paused }),
   setTimeScale: (timeScale) => set({ timeScale }),
@@ -133,7 +141,15 @@ export const useTwinStore = create<TwinState>((set, get) => ({
 telemetry.subscribe('site/alerts/#', (msg) => {
   const ev = msg.payload as AlertEvent;
   const alert: TwinAlert = { ...ev, cameraId: nearestCamera(ev.position), acknowledged: false };
-  useTwinStore.setState((s) => ({ alerts: [alert, ...s.alerts].slice(0, 60) }));
+  useTwinStore.setState((s) => ({ alerts: [alert, ...s.alerts].slice(0, 200) }));
+});
+telemetry.subscribe('site/alert-status/cleared', (msg) => {
+  const c = msg.payload as AlertCleared;
+  useTwinStore.setState((s) => ({
+    alerts: s.alerts.map((a) =>
+      a.id !== c.id ? a : a.acknowledged ? { ...a, closeNote: c.note } : { ...a, acknowledged: true, closedBy: 'auto', closedAt: c.ts, closeNote: c.note },
+    ),
+  }));
 });
 telemetry.subscribe('site/kpi/summary', (msg) => {
   useTwinStore.setState({ kpi: msg.payload as Kpi });

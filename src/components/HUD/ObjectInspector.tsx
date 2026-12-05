@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Vector3 } from 'three';
 import { useTwinStore, type TwinAlert } from '../../store/useTwinStore';
 import { telemetry, type EntityMetrics } from '../../data/mockTelemetryStream';
 import { twinApi } from '../../scene/twinApi';
@@ -29,7 +30,7 @@ export function ObjectInspector() {
 
   const alerts = useTwinStore((s) => s.alerts);
   if (!sel || sel.kind === 'camera' || !data) return null;
-  const open = alerts.filter((a) => !a.acknowledged && a.entityId === sel.id);
+  const open = alerts.filter((a) => !a.acknowledged && (a.entityId === sel.id || (!a.entityId && near(sel.id, a.position))));
   const healthTone = data.health >= 85 ? 'text-ok' : data.health >= 70 ? 'text-warn' : 'text-alarm';
   const healthBar = data.health >= 85 ? 'bg-ok' : data.health >= 70 ? 'bg-warn' : 'bg-alarm';
 
@@ -126,6 +127,13 @@ function Sparkline({ values, label, unit }: { values: number[]; label: string; u
       </svg>
     </div>
   );
+}
+
+const tmp = new Vector3();
+/** A location-only alert counts toward an object when it was raised within ~45 m of it. */
+function near(id: string, p: [number, number, number]) {
+  if (!twinApi.get()?.entityPosition(id, tmp)) return false;
+  return Math.hypot(tmp.x - p[0], tmp.z - p[2]) < 45;
 }
 
 const SEV_RANK = { critical: 2, warning: 1, info: 0 } as const;

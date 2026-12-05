@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { telemetry, type TruckState } from '../../data/mockTelemetryStream';
-import { useTwinStore } from '../../store/useTwinStore';
+import { useTwinStore, type TwinAlert } from '../../store/useTwinStore';
 
 /**
  * Floating status tags above haul trucks, coal tippers, excavators and the
@@ -10,7 +10,21 @@ import { useTwinStore } from '../../store/useTwinStore';
  * blocked; the scene asks `hitTest()` on hover and click instead.
  */
 
-type Level = 'ok' | 'idle' | 'warn' | 'alarm';
+type Level = 'ok' | 'idle' | 'warn' | 'alert' | 'alarm';
+
+interface OpenAlert {
+  reason: string;
+  title: string;
+  detail: string;
+  severity: TwinAlert['severity'];
+  count: number;
+}
+
+/** "Overspeed · HT-04" → "Overspeed": drop the segment that just repeats the entity. */
+function alertReason(title: string, id: string) {
+  const parts = title.split(' · ').filter((p) => !p.includes(id));
+  return parts[0] ?? title;
+}
 
 interface Tag {
   id: string;
@@ -31,6 +45,7 @@ interface Tag {
   speed: number; // m/s, measured for machines without telemetry speed
   shown: boolean;
   open: boolean;
+  below: boolean;
   level: Level | '';
   rect: { x: number; y: number; w: number; h: number };
 }
@@ -116,6 +131,7 @@ export class VehicleTags {
       speed: 0,
       shown: false,
       open: false,
+      below: false,
       level: '',
       rect: { x: 0, y: 0, w: 0, h: 0 },
     };
@@ -140,6 +156,10 @@ export class VehicleTags {
     }
   }
 
+  has(id: string) {
+    return this.byId.has(id);
+  }
+
   /** The tag under a client-space point, nearest (top-most) first. */
   hitTest(clientX: number, clientY: number): { id: string; kind: Tag['kind'] } | null {
     if (!this.enabled) return null;
@@ -161,7 +181,7 @@ export class VehicleTags {
     return best ? { id: best.id, kind: best.kind } : null;
   }
 
-  update(dt: number, camera: THREE.PerspectiveCamera, worldOffset: THREE.Vector3) {
+  update(dt: number, camera: THREE.PerspectiveCamera, worldOffset: THREE.Vector3, headerPx = 0) {
     if (!this.enabled) return;
     const st = useTwinStore.getState();
     const openId = st.hovered;
@@ -172,11 +192,7 @@ export class VehicleTags {
     if (refreshText) this.textClock = 0;
     const camPos = camera.position;
 
-    // Unacknowledged alerts escalate a tag to the alert colour.
-    const alerted = new Map<string, string>();
-    if (refreshText) {
-      for (const a of st.alerts) if (!a.acknowledged && a.entityId && !alerted.has(a.entityId)) alerted.set(a.entityId, a.title);
-    }
+    const alerted = this.alertsById(st.alerts);
 
     for (const t of this.tags) {
       if (t.kind === 'truck' && !t.truck) {
@@ -231,10 +247,11 @@ export class VehicleTags {
         const speedText = kmh < 0.5 ? 'STOP' : `${kmh.toFixed(0)} km/h`;
         if (t.speedEl.textContent !== speedText) t.speedEl.textContent = speedText;
         let [label, level] = t.truck ? truckStatus(t.truck) : machineStatus(t.id);
+        // An open alert is the operator-facing reason, so it wins over telemetry status.
         const alert = alerted.get(t.id);
-        if (alert && level !== 'alarm') {
-          label = 'ACTIVE ALERT';
-          level = 'alarm';
+        if (alert) {
+          label = (alert.count > 1 ? `${alert.reason} +${alert.count - 1}` : alert.reason).toUpperCase();
+          level = alert.severity === 'critical' ? 'alarm' : 'alert';
         }
         if (t.statusEl.textContent !== label) t.statusEl.textContent = label;
         if (t.level !== level) {
@@ -250,15 +267,40 @@ export class VehicleTags {
         t.size.w = t.card.offsetWidth;
         t.size.h = t.card.offsetHeight;
       }
+      // An enlarged card that would run under the top bar hangs below the vehicle instead.
+      const below = open && sy - (t.size.h + STEM) < headerPx;
+      if (below !== t.below) {
+        t.below = below;
+        t.el.classList.toggle('is-below', below);
+      }
       // Screen rect of the card (stem excluded), for hit-testing.
       t.rect.w = t.size.w * scale;
       t.rect.h = t.size.h * scale;
       t.rect.x = sx - t.rect.w / 2;
-      t.rect.y = sy - (t.size.h + STEM) * scale;
+      t.rect.y = below ? sy + STEM * scale : sy - (t.size.h + STEM) * scale;
     }
   }
 
-  private fillDetail(t: Tag, alert: string | undefined) {
+  private alertCache: { src: TwinAlert[]; map: Map<string, OpenAlert> } | null = null;
+
+  /** Worst open (unacknowledged) alert per entity; rebuilt only when the alert list changes. */
+  private alertsById(alerts: TwinAlert[]) {
+    if (this.alertCache?.src === alerts) return this.alertCache.map;
+    const rank = { critical: 2, warning: 1, info: 0 } as const;
+    const map = new Map<string, OpenAlert>();
+    for (const a of alerts) {
+      if (a.acknowledged || !a.entityId) continue;
+      const cur = map.get(a.entityId);
+      if (cur) cur.count++;
+      if (!cur || rank[a.severity] > rank[cur.severity]) {
+        map.set(a.entityId, { reason: alertReason(a.title, a.entityId), title: a.title, detail: a.detail, severity: a.severity, count: cur ? cur.count : 1 });
+      }
+    }
+    this.alertCache = { src: alerts, map };
+    return map;
+  }
+
+  private fillDetail(t: Tag, alert: OpenAlert | undefined) {
     const m = telemetry.getEntityMetrics(t.id);
     if (!m) return;
     const rows = m.metrics
@@ -272,7 +314,9 @@ export class VehicleTags {
     t.detailEl.innerHTML =
       `<div class="vtag-kind">${esc(m.kind)}</div>` +
       `<div class="vtag-phase">${esc(m.status)}</div>` +
-      (alert ? `<div class="vtag-alert">${esc(alert)}</div>` : '') +
+      (alert
+        ? `<div class="vtag-alert lv-${alert.severity}"><strong>${esc(alert.title)}</strong>${alert.count > 1 ? ` <small>+${alert.count - 1} more</small>` : ''}<br>${esc(alert.detail)}</div>`
+        : '') +
       rows +
       `<div class="vtag-foot">Health ${Math.round(m.health)}% · click to inspect</div>`;
   }

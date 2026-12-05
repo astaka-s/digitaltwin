@@ -66,6 +66,7 @@ body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-
 }
 .vtag.lv-idle { --lv: var(--color-ink-300); }
 .vtag.lv-warn { --lv: var(--color-warn); }
+.vtag.lv-alert { --lv: #ff8a1f; }
 .vtag.lv-alarm { --lv: var(--color-alarm); }
 .vtag-inner {
   position: absolute;
@@ -114,8 +115,11 @@ body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-
   background: var(--lv);
   flex: none;
 }
+.vtag-status span { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
 .vtag.lv-warn .vtag-status,
+.vtag.lv-alert .vtag-status,
 .vtag.lv-alarm .vtag-status { color: var(--lv); font-weight: 600; }
+.vtag.lv-alert .vtag-status i,
 .vtag.lv-alarm .vtag-status i { animation: vtag-blink 0.9s steps(2, start) infinite; }
 .vtag-stem {
   width: 1px;
@@ -123,6 +127,18 @@ body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-
   background: linear-gradient(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0));
 }
 .vtag-detail { display: none; }
+.vtag.is-below .vtag-inner { bottom: auto; top: 0; flex-direction: column-reverse; }
+.vtag.is-below .vtag-stem { background: linear-gradient(rgb(255 255 255 / 0), var(--lv)); }
+.vtag.is-below .vtag-card { transform-origin: 50% 0; }
+
+/* Alert pins over rings / glowing objects. */
+.vtag-pin .vtag-card { background: rgb(10 15 21 / 0.72); }
+.vtag-pin .vtag-id { font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 600; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.vtag-pin .vtag-status span { font-weight: 600; color: var(--lv); }
+.vtag-pin .vtag-stem { background: linear-gradient(var(--lv), rgb(255 255 255 / 0)); }
+.vtag-pin.is-open .vtag-card { min-width: 240px; }
+.vtag-pin .vtag-alert { max-width: 260px; }
+.vtag-pin .vtag-alert + .vtag-alert { margin-top: 4px; }
 
 /* Hovered: larger card with the detail rows. */
 .vtag.is-open .vtag-card {
@@ -153,11 +169,14 @@ body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-
   margin: 0 0 5px;
   padding: 3px 5px;
   border-radius: 4px;
-  background: rgb(255 69 58 / 0.16);
-  color: #ffb3ad;
+  background: rgb(255 138 31 / 0.16);
+  color: #ffd0a6;
   white-space: normal;
   max-width: 200px;
 }
+.vtag-alert.lv-critical { background: rgb(255 69 58 / 0.16); color: #ffb3ad; }
+.vtag-alert strong { font-weight: 600; color: var(--color-ink-100); }
+.vtag-alert small { color: var(--color-ink-300); }
 .vtag-row {
   display: grid;
   grid-template-columns: 1fr auto;

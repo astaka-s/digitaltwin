@@ -14,6 +14,7 @@ import { isTruckId } from '../data/mockTelemetryStream';
 import { CameraFrustums } from './surveillance/CameraFrustums';
 import { AlertBeacons } from './surveillance/AlertBeacons';
 import { VehicleTags } from './surveillance/VehicleTags';
+import { AlertTags } from './surveillance/AlertTags';
 import { ObjectHighlights } from './surveillance/ObjectHighlights';
 import { pipBus, thumbRegistry, wallRegistry, type Detection } from './surveillance/pipDetections';
 import { bakeStatic } from './core/staticBatcher';
@@ -101,6 +102,7 @@ export class SceneManager {
   private xrayTerrainMat: THREE.MeshBasicMaterial;
   private selectRing: THREE.Mesh;
   private tags: VehicleTags;
+  private alertTags: AlertTags;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private downAt = { x: 0, y: 0, t: 0 };
@@ -193,10 +195,11 @@ export class SceneManager {
 
     this.selectRing = new THREE.Mesh(
       new THREE.RingGeometry(0.92, 1, 64).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#f5b301', transparent: true, opacity: 0.9, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: '#e8f1fa', transparent: true, opacity: 0.85, depthWrite: false, fog: false, side: THREE.DoubleSide }),
     );
     this.selectRing.visible = false;
     this.tags = new VehicleTags(container, (id, out) => this.entityPosition(id, out));
+    this.alertTags = new AlertTags(container, (id, out) => this.entityPosition(id, out), (id) => this.tags.has(id));
     this.selectRing.renderOrder = 30;
     this.selectRing.userData.noPick = true;
     this.selectRing.userData.noXray = true;
@@ -489,18 +492,26 @@ export class SceneManager {
     };
     const up = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 5 || e.button !== 0) return;
-      const hit = this.tags.hitTest(e.clientX, e.clientY) ?? this.pick(e, true);
-      useTwinStore.getState().select(hit);
+      const tag = this.tags.hitTest(e.clientX, e.clientY);
+      const pin = tag ? null : this.alertTags.hitTest(e.clientX, e.clientY);
+      if (pin) return this.alertTags.activate(pin, (id) => this.flyToAlert(id));
+      useTwinStore.getState().select(tag ?? this.pick(e, true));
     };
     const move = (e: PointerEvent) => {
       const now = performance.now();
       if (now - this.lastHover < 70 || e.buttons) return;
       this.lastHover = now;
-      const hit = this.tags.hitTest(e.clientX, e.clientY) ?? this.pick(e, false);
-      el.style.cursor = hit ? 'pointer' : 'grab';
+      const tag = this.tags.hitTest(e.clientX, e.clientY);
+      const pin = tag ? null : this.alertTags.hitTest(e.clientX, e.clientY);
+      this.alertTags.setHover(pin);
+      const hit = pin ? null : (tag ?? this.pick(e, false));
+      el.style.cursor = pin || hit ? 'pointer' : 'grab';
       useTwinStore.getState().setHovered(hit?.id ?? null);
     };
-    const leave = () => useTwinStore.getState().setHovered(null);
+    const leave = () => {
+      this.alertTags.setHover(null);
+      useTwinStore.getState().setHovered(null);
+    };
     const start = () => {
       this.tween = null;
       this.follow = null;
@@ -565,6 +576,7 @@ export class SceneManager {
     // Dashboard view covers the canvas: keep the data feed running, skip 3D work.
     if (st.view !== 'twin') {
       this.tags.hideAll();
+      this.alertTags.hideAll();
       this.fpsTime = 0;
       this.frames = 0;
       return;
@@ -599,7 +611,9 @@ export class SceneManager {
     this.rebaseIfNeeded();
     this.updateAtmosphere();
     this.streamTerrain();
-    this.tags.update(dt, this.camera, this.world.position);
+    const headerPx = 140;
+    this.tags.update(dt, this.camera, this.world.position, headerPx);
+    this.alertTags.update(dt, this.camera, this.world.position, headerPx);
 
     // Main pass
     const r = this.renderer;
@@ -1050,6 +1064,7 @@ export class SceneManager {
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.tags.dispose();
+    this.alertTags.dispose();
   }
 }
 

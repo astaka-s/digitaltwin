@@ -187,11 +187,58 @@ export interface FieldMapping {
   write?: 'always' | 'if-empty';
 }
 
+/**
+ * A quality check on a record field (after computed fields). On failure the
+ * record is kept and counted ('flag'), the field is not written ('skip-field'),
+ * or the whole record is dropped ('drop').
+ */
+export interface QualityCheck {
+  id: string;
+  label?: string;
+  path: string;
+  kind: 'required' | 'range' | 'allowed' | 'pattern' | 'expr';
+  min?: number;
+  max?: number;
+  values?: string[];
+  pattern?: string;
+  /** For kind 'expr': must be true, e.g. "value >= 0 && value <= capacity". */
+  expr?: string;
+  onFail: 'flag' | 'skip-field' | 'drop';
+}
+
+/** A field computed from the record (and other objects) before mapping, e.g. "payload / capacity * 100". */
+export interface ComputedField {
+  path: string;
+  expr: string;
+  description?: string;
+}
+
+/** Counters for one mapping (pipeline) in a running runtime. */
+export interface PipelineStats {
+  in: number;
+  written: number;
+  filtered: number;
+  dropped: number;
+  noId: number;
+  conflicts: number;
+  errors: number;
+  lastAt: number | null;
+  lastError?: string;
+  /** Per check: failures and the latest failing example. */
+  checks: Record<string, { failed: number; example?: { id?: string; value: unknown; at: number } }>;
+}
+
 export interface MappingDef {
   id: string;
   source: string;
   stream: string;
   objectType: string;
+  /** Pipeline steps, in order: keep records where `filter` is true, add computed fields, run checks, then map fields. */
+  filter?: string;
+  computed?: ComputedField[];
+  checks?: QualityCheck[];
+  /** Optional name shown in the Pipelines tab. */
+  label?: string;
   /** Object id: the record's subject, or a field in its data. */
   key: { from: 'subject' } | { from: 'field'; path: string };
   /** upsert creates or updates; patch only updates existing objects. */

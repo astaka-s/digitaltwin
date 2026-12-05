@@ -1,3 +1,4 @@
+import { useTwinStore } from './store/useTwinStore';
 import { useEffect, useRef } from 'react';
 import { SceneManager } from './scene/SceneManager';
 import { twinApi } from './scene/twinApi';
@@ -17,7 +18,7 @@ export default function App() {
     const id = requestAnimationFrame(() => {
       mgr = new SceneManager(host.current!);
       twinApi.set(mgr);
-      if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { __twin: mgr, __platform: twin, __sim: simulator });
+      if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { __twin: mgr, __platform: twin, __sim: simulator, __store: useTwinStore });
     });
     return () => {
       cancelAnimationFrame(id);

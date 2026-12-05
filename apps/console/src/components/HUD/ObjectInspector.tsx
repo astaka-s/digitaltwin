@@ -14,10 +14,12 @@ export function ObjectInspector() {
   const select = useTwinStore((s) => s.select);
   const [data, setData] = useState<ObjectCard | null>(null);
   const [history, setHistory] = useState<number[]>([]);
+  const [trace, setTrace] = useState<string | null>(null);
 
   useEffect(() => {
     if (!sel || sel.kind === 'camera') return;
     setHistory([]);
+    setTrace(null);
     const tick = () => {
       // The card is described by the object's type definition (labels, units, thresholds) in the published ontology.
       const m = twin.describe(sel.id);
@@ -72,20 +74,31 @@ export function ObjectInspector() {
       <Sparkline values={history} label={data.metrics[0]?.label ?? ''} unit={data.metrics[0]?.unit ?? ''} />
       <dl className="mx-3.5 mb-2 divide-y divide-ink-700/60">
         {data.metrics.map((m) => (
-          <div key={m.label} className="flex items-center gap-3 py-[5px]">
-            <dt className="flex-1 text-[11.5px] text-ink-300">{m.label}</dt>
-            {m.bar !== undefined && (
-              <span className="h-1 w-16 rounded-full bg-ink-700">
-                <span
-                  className={`block h-1 rounded-full ${m.level === 'alarm' ? 'bg-alarm' : m.level === 'warn' ? 'bg-warn' : 'bg-cctv'}`}
-                  style={{ width: `${Math.min(100, Math.max(0, m.bar * 100))}%` }}
-                />
-              </span>
-            )}
-            <dd className={`w-[96px] text-right font-mono text-[12px] tabular ${m.level === 'alarm' ? 'text-alarm' : m.level === 'warn' ? 'text-warn' : 'text-ink-100'}`}>
-              {m.value}
-              {m.unit && <span className="ml-1 text-[10px] text-ink-400">{m.unit}</span>}
-            </dd>
+          <div key={m.label}>
+            <button
+              onClick={() => setTrace((t) => (t === m.id ? null : m.id))}
+              title="Where does this number come from?"
+              aria-expanded={trace === m.id}
+              className="group flex w-full items-center gap-3 py-[5px] text-left"
+            >
+              <dt className="flex flex-1 items-center gap-1 text-[11.5px] text-ink-300 group-hover:text-ink-100">
+                {m.label}
+                <Icon name="flow" className={`h-3 w-3 transition ${trace === m.id ? 'text-cctv' : 'text-ink-500 opacity-0 group-hover:opacity-100'}`} />
+              </dt>
+              {m.bar !== undefined && (
+                <span className="h-1 w-16 rounded-full bg-ink-700">
+                  <span
+                    className={`block h-1 rounded-full ${m.level === 'alarm' ? 'bg-alarm' : m.level === 'warn' ? 'bg-warn' : 'bg-cctv'}`}
+                    style={{ width: `${Math.min(100, Math.max(0, m.bar * 100))}%` }}
+                  />
+                </span>
+              )}
+              <dd className={`w-[96px] text-right font-mono text-[12px] tabular ${m.level === 'alarm' ? 'text-alarm' : m.level === 'warn' ? 'text-warn' : 'text-ink-100'}`}>
+                {m.value}
+                {m.unit && <span className="ml-1 text-[10px] text-ink-400">{m.unit}</span>}
+              </dd>
+            </button>
+            {trace === m.id && <LineageDrawer objectId={sel.id} prop={m.id} />}
           </div>
         ))}
       </dl>
@@ -103,6 +116,85 @@ export function ObjectInspector() {
         </button>
         <span className="flex-1" />
         <span className="self-center font-mono text-[10px] text-ink-400">live · 2 Hz</span>
+      </div>
+    </div>
+  );
+}
+
+const OWNER: Record<string, string> = { sensor: 'a sensor', platform: 'the platform', erp: 'the ERP', person: 'people (forms, actions)', derived: 'a calculation', static: 'set once' };
+
+/** Where a number on the card comes from: source, stream, field or calculation, checks and live health. */
+function LineageDrawer({ objectId, prop }: { objectId: string; prop: string }) {
+  const l = twin.lineage(objectId, prop);
+  if (!l) return null;
+  const p = l.property;
+  return (
+    <div className="mb-1.5 rounded-lg border border-cctv/25 bg-cctv/[0.05] px-2.5 py-2 text-[11px] leading-snug text-ink-300">
+      <div className="mb-1 flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-cctv">
+        <Icon name="flow" className="h-3 w-3" /> Where this comes from
+      </div>
+      {l.derived ? (
+        <p>
+          Calculated from other values by <span className="font-mono text-ink-100">{l.derived}</span>.
+        </p>
+      ) : l.feeds.length === 0 ? (
+        <p>No source feeds this value yet.</p>
+      ) : (
+        l.feeds.map((f) => {
+          const st = f.source.status;
+          const tone = !st ? 'bg-ink-500' : st.state === 'ok' ? 'bg-ok' : st.state === 'degraded' ? 'bg-warn' : 'bg-alarm';
+          const failed = f.checks.reduce((n, c) => n + c.failed, 0);
+          return (
+            <div key={f.mappingId} className="mb-1 last:mb-0">
+              <div className="flex items-center gap-1.5 text-ink-100">
+                <span className={`h-1.5 w-1.5 rounded-full ${tone}`} />
+                {f.source.label}
+                <span className="text-ink-500">›</span>
+                <span className="truncate font-mono text-[10.5px] text-ink-300">{f.stream.id}</span>
+              </div>
+              <div className="pl-3">
+                {f.expr ? (
+                  <>
+                    calculated: <span className="font-mono text-ink-100">{f.expr}</span>
+                  </>
+                ) : (
+                  <>
+                    field <span className="font-mono text-ink-100">{f.from}</span>
+                  </>
+                )}
+                {f.transforms.length > 0 && <> · {f.transforms.join(', ')}</>}
+                {f.ifEmpty && <> · only when empty</>}
+              </div>
+              {f.filter && (
+                <div className="pl-3">
+                  only records where <span className="font-mono text-ink-100">{f.filter}</span>
+                </div>
+              )}
+              {f.checks.length > 0 && (
+                <div className={`pl-3 ${failed ? 'text-warn' : ''}`}>
+                  {f.checks.length} check{f.checks.length > 1 ? 's' : ''}
+                  {failed ? ` · ${failed.toLocaleString()} failed since publish` : ' · all passing'}
+                </div>
+              )}
+              {st && (
+                <div className="pl-3 font-mono text-[10px] text-ink-400">
+                  {st.state} · {st.rate.toLocaleString()} rec/s{st.lastSeen ? ` · last ${Math.max(0, Math.round((Date.now() - st.lastSeen) / 1000))} s ago` : ''}
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+      <div className="mt-1.5 flex items-center gap-2 border-t border-ink-700/50 pt-1.5 text-[10.5px]">
+        <span>Owned by {OWNER[p.systemOfRecord ?? 'sensor']}</span>
+        {p.thresholds && (
+          <span>
+            · warn {p.thresholds.direction === 'below' ? '<' : '>'} {p.thresholds.warn}, alarm {p.thresholds.direction === 'below' ? '<' : '>'} {p.thresholds.alarm}
+          </span>
+        )}
+        <a href={`./studio/#ontology/${l.type}/${p.id}`} target="_blank" rel="noreferrer" className="ml-auto text-cctv hover:underline">
+          Open in Studio
+        </a>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { exprProblem } from '@platform/runtime';
 import { isSecretRef, type ConnectorManifest, type MappingDef, type ObjectTypeDef, type PackageDef, type PropertyDef } from '@platform/contracts';
 
 /**
@@ -26,7 +27,8 @@ export function feedsOf(def: PackageDef, type: string, prop?: string): Feed[] {
       const transform = f.transform
         ?.map((t) => (t.kind === 'scale' ? `× ${t.factor}${t.offset ? ` + ${t.offset}` : ''}` : t.kind === 'round' ? `round ${t.decimals}` : 'lookup'))
         .join(', ');
-      out.push({ mapping: m, from: f.path ?? `= ${JSON.stringify(f.const)}`, transform: f.write === 'if-empty' ? [transform, 'only if empty'].filter(Boolean).join(', ') : transform });
+      const calc = f.path ? m.computed?.find((c) => c.path === f.path) : undefined;
+      out.push({ mapping: m, from: calc ? `= ${calc.expr}` : (f.path ?? `= ${JSON.stringify(f.const)}`), transform: f.write === 'if-empty' ? [transform, 'only if empty'].filter(Boolean).join(', ') : transform });
     }
   }
   return out;
@@ -248,6 +250,29 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     if (!t) {
       out.push({ level: 'error', where, message: `Writes to object type "${m.objectType}", which does not exist.` });
       continue;
+    }
+    const step = (what: string, src: string | undefined) => {
+      const p = src === undefined ? null : exprProblem(src);
+      if (p) out.push({ level: 'error', where, message: `${what}: ${p}` });
+    };
+    if (m.filter?.trim()) step('Filter', m.filter);
+    for (const c of m.computed ?? []) {
+      if (!c.path.trim()) out.push({ level: 'error', where, message: 'A calculated field needs a name.' });
+      step(`Calculated field ${c.path}`, c.expr);
+    }
+    for (const c of m.checks ?? []) {
+      const what = `Check ${c.label || c.path}`;
+      if (!c.path.trim()) out.push({ level: 'error', where, message: `${what} needs a field.` });
+      if (c.kind === 'range' && c.min !== undefined && c.max !== undefined && c.min > c.max) out.push({ level: 'error', where, message: `${what}: the minimum (${c.min}) is above the maximum (${c.max}).` });
+      if (c.kind === 'allowed' && !c.values?.length) out.push({ level: 'error', where, message: `${what}: list at least one allowed value.` });
+      if (c.kind === 'pattern') {
+        try {
+          new RegExp(c.pattern ?? '');
+        } catch {
+          out.push({ level: 'error', where, message: `${what}: the pattern is not a valid regular expression.` });
+        }
+      }
+      if (c.kind === 'expr') step(what, c.expr ?? '');
     }
     const props = new Set(t.properties.map((p) => p.id));
     for (const f of m.fields) {

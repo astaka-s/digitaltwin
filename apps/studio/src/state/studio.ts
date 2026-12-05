@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Discovery, PackageDef, PublishedVersion } from '@platform/contracts';
+import type { Discovery, Envelope, PackageDef, PublishedVersion } from '@platform/contracts';
 import { BrowserRegistryStorage, onRuntimeReport, readRuntimeReport, Registry, type RuntimeReport } from '@platform/runtime';
 import { coalMining, functions } from '@platform/coal-mining';
 
@@ -23,6 +23,7 @@ export type Selection =
   | { kind: 'type'; id: string }
   | { kind: 'property'; type: string; id: string }
   | { kind: 'kpi'; id: string }
+  | { kind: 'pipeline'; id: string }
   | null;
 
 interface StudioState {
@@ -35,6 +36,8 @@ interface StudioState {
   toast: string | null;
   /** Streams and samples found by the last discover, per source (this session only). */
   discoveries: Record<string, Discovery>;
+  /** Recent live records per "source/stream", gathered from runtime reports (for previews). */
+  liveSamples: Record<string, Envelope[]>;
   /** The stream whose mapping is being edited, if any. */
   mapping: { source: string; stream: string } | null;
   setDiscovery: (source: string, d: Discovery) => void;
@@ -49,20 +52,29 @@ interface StudioState {
   notify: (msg: string) => void;
 }
 
-const fromHash = (): TabId => {
-  const h = location.hash.replace('#', '') as TabId;
-  return ['overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'site3d', 'integrations'].includes(h) ? h : 'overview';
+const TABS: TabId[] = ['overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'site3d', 'integrations'];
+
+/** Deep links: #ontology/<type>/<property>, #sources/<source>/<stream>, #pipelines/<mapping id>. */
+const fromHash = (): { tab: TabId; sel: Selection } => {
+  const [t, a, b] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
+  const tab = TABS.includes(t as TabId) ? (t as TabId) : 'overview';
+  let sel: Selection = null;
+  if (tab === 'ontology' && a) sel = b ? { kind: 'property', type: a, id: b } : { kind: 'type', id: a };
+  if (tab === 'sources' && a) sel = b ? { kind: 'stream', source: a, id: b } : { kind: 'source', id: a };
+  if (tab === 'pipelines' && a) sel = { kind: 'pipeline', id: a };
+  return { tab, sel };
 };
 
 export const useStudio = create<StudioState>((set, get) => ({
-  tab: fromHash(),
-  sel: null,
+  tab: fromHash().tab,
+  sel: fromHash().sel,
   published: registry.current,
   history: registry.history(),
   draft: registry.draft,
   report: readRuntimeReport(WORKSPACE),
   toast: null,
   discoveries: {},
+  liveSamples: {},
   mapping: null,
   setDiscovery: (source, d) => set((s) => ({ discoveries: { ...s.discoveries, [source]: d } })),
   openMapper: (mapping) => set({ mapping }),
@@ -92,7 +104,21 @@ export const useStudio = create<StudioState>((set, get) => ({
 }));
 
 registry.subscribe(() => useStudio.setState({ published: registry.current, history: registry.history(), draft: registry.draft }));
-onRuntimeReport(WORKSPACE, (report) => useStudio.setState({ report }));
+const keepSamples = (report: RuntimeReport | null) => {
+  if (!report) return {};
+  const next = { ...useStudio.getState()?.liveSamples };
+  for (const st of report.sources)
+    for (const [stream, e] of Object.entries(st.samples)) {
+      const k = `${st.sourceId}/${stream}`;
+      const list = next[k] ?? [];
+      if (list.some((x) => x.time === e.time && x.subject === e.subject)) continue;
+      // One sample per subject, newest first, so previews show several objects.
+      next[k] = [e, ...list.filter((x) => x.subject !== e.subject || !e.subject)].slice(0, 12);
+    }
+  return next;
+};
+useStudio.setState({ liveSamples: keepSamples(useStudio.getState().report) });
+onRuntimeReport(WORKSPACE, (report) => useStudio.setState({ report, liveSamples: keepSamples(report) }));
 
 /** The definition being looked at: the draft if there is one, else the published version. */
 export const useWorking = () => useStudio((s) => s.draft ?? s.published.definition);
@@ -101,5 +127,8 @@ export const useWorking = () => useStudio((s) => s.draft ?? s.published.definiti
 export const isLive = (r: RuntimeReport | null) => !!r && Date.now() - r.at < 8000;
 
 // Links like studio/#sources (and the browser's back button) switch tabs.
-window.addEventListener('hashchange', () => useStudio.setState({ tab: fromHash() }));
+window.addEventListener('hashchange', () => {
+  const h = fromHash();
+  useStudio.setState(h.sel ? h : { tab: h.tab });
+});
 

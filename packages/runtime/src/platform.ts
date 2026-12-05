@@ -3,6 +3,7 @@ import { ObjectStore } from './objectStore';
 import { MappingEngine } from './mapping';
 import { ConnectorHost, noEnv, type Connector, type ConnectorEnv } from './connectors';
 import { Registry, type RegistryStorage } from './registry';
+import { lineageOf, type Lineage } from './lineage';
 import { describeObject, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 
 export interface PlatformOptions {
@@ -115,6 +116,13 @@ export class Platform {
     const o = this.objects.get(id);
     const t = o && this.registry.objectType(o.type);
     return o && t ? describeObject(o, t, this.fns, this.ctx) : null;
+  }
+
+  /** Where an object's property value comes from, with live source health and pipeline counters. */
+  lineage(id: string, prop: string): Lineage | null {
+    const o = this.objects.get(id);
+    if (!o) return null;
+    return lineageOf(this.definition, o.type, prop, { sources: this.sourceStatus(), pipelines: Object.fromEntries(this.mapping.stats) });
   }
 
   fn(id: string) {

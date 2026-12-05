@@ -80,6 +80,17 @@ export function FlowStrip() {
       },
       { layer: 'Used in', label: 'Console', tab: 'overview' },
     ];
+  } else if (sel.kind === 'pipeline') {
+    const m = def.mappings.find((x) => x.id === sel.id);
+    if (m) {
+      const steps2 = [m.filter ? 'filter' : '', m.computed?.length ? `${m.computed.length} calculated` : '', m.checks?.length ? `${m.checks.length} checks` : ''].filter(Boolean);
+      steps = [
+        { layer: 'Source', label: def.sources.find((s) => s.id === m.source)?.label ?? m.source, tab: 'sources', onClick: () => select({ kind: 'source', id: m.source }, 'sources') },
+        { layer: 'Stream', label: m.stream, tab: 'sources', onClick: () => select({ kind: 'stream', source: m.source, id: m.stream }, 'sources') },
+        { layer: 'Pipeline', label: [`${m.fields.length} fields`, ...steps2].join(' · '), tab: 'pipelines' },
+        { layer: 'Object type', label: def.objectTypes.find((t) => t.id === m.objectType)?.label ?? m.objectType, tab: 'ontology', onClick: () => select({ kind: 'type', id: m.objectType }, 'ontology') },
+      ];
+    }
   } else if (sel.kind === 'kpi') {
     const k = def.kpis.find((x) => x.id === sel.id);
     steps = [

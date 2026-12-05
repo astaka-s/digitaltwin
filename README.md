@@ -92,7 +92,7 @@ apps/
     src/scene/             renderer, zones, terrain, surveillance overlays
     src/components/        HUD panels and analytics
   studio/                  where sources, mappings and the ontology are set up (served at /studio/)
-    src/tabs/              Overview, Sources (+ add-source wizard, quick mapper), Pipelines, Ontology
+    src/tabs/              Overview, Sources (+ add-source wizard, quick mapper), Pipelines (builder), Ontology
 packages/
   contracts/               shared shapes: object/link/action types, sources, mappings, packages, envelopes
   runtime/                 object store, mapping engine, connector host, registry (versions), actions + audit
@@ -107,6 +107,8 @@ packages/
 - **Actions** (e.g. acknowledge alert) are validated and audited by the runtime (`platform.audit`).
 - **Studio** (`npm run dev:studio`, or `/studio/` next to the built Console): edit the ontology, add sources, test them, preview their records and map them to objects. Changes go into one draft; Publish runs checks, shows the diff and makes a new version that open Consoles pick up live; every version can be rolled back. The Console reports source health, samples and actions back to the Studio.
 - **Sources and secrets.** Connector settings forms are generated from each connector's JSON Schema. Passwords, tokens and keys are stored apart from the definitions (in the browser demo: this browser's storage) and referenced by name, so publishing or exporting definitions never includes them. In the browser, REST APIs must allow cross-origin requests; webhook, SQL, OPC UA and Modbus sources can be set up now and run on the server runtime or an on-site agent.
+- **Pipelines.** Each mapping runs the same steps in order: filter, calculated fields, quality checks, field mapping. Expressions use a small safe language (`packages/runtime/src/expr.ts`: no `eval`) with functions such as `round`, `distance` and `obj(id, "property")` to read other objects. A check can count a failure, skip the field (and anything calculated from it) or drop the record. The Studio previews the draft on recent records and shows live counters per step; the runtime keeps them per published version.
+- **Lineage.** Click any number on a Console object card to see where it comes from: source and its health, stream, field or formula, filter, checks and failures, and who owns the value, with a link to it in the Studio.
 - **Id conflicts.** A mapping never writes into an object of another type: records whose id already belongs to another type are skipped and reported in the Studio.
 - **Dev helpers:** `window.__platform` (runtime), `window.__sim` (demo simulator), `window.__twin` (scene). In a built site add `?debug` to the Console URL.
 

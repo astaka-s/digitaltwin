@@ -1,5 +1,6 @@
 export { ObjectStore, type ChangeSet } from './objectStore';
-export { MappingEngine, applyTransforms, coerce } from './mapping';
+export { MappingEngine, applyTransforms, coerce, compilePipeline, runPipeline, previewPipeline, type PipelineResult, type CompiledPipeline } from './mapping';
+export { compileExpr, exprProblem, ExprError, EXPR_FUNCTIONS, EXPR_SCOPE_FUNCTIONS, type ExprScope } from './expr';
 export { ConnectorHost, type Connector, type ConnectorContext, type ConnectorInstance } from './connectors';
 export { Registry, BrowserRegistryStorage, MemoryRegistryStorage, type RegistryStorage } from './registry';
 export { describeObject, formatValue, levelOf, readProperty, type CardMetric, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
@@ -8,3 +9,4 @@ export { buildReport, startBrowserReporter, readRuntimeReport, onRuntimeReport, 
 export { resolveSettings, noEnv, type ConnectorEnv } from './connectors';
 export { BrowserSecretStore, BrowserFileStore, envFrom, type SecretStore, type FileStore, type FileMeta } from './stores';
 export { getPath, inferFields, norm, toId, toLabel, parseCsv } from './infer';
+export { lineageOf, describeCheck, describeTransform, type Lineage, type Feed as LineageFeed } from './lineage';

@@ -1,4 +1,4 @@
-import type { AuditEntry, SourceStatus } from '@platform/contracts';
+import type { AuditEntry, PipelineStats, SourceStatus } from '@platform/contracts';
 import type { Platform } from './platform';
 
 /**
@@ -20,6 +20,9 @@ export interface RuntimeReport {
   unmapped: [string, number][];
   /** Mapping id → records skipped because the id belongs to another type. */
   conflicts?: [string, { count: number; example: string; otherType: string }][];
+  /** Mapping id → counters since `pipelinesSince` (restart with each published version). */
+  pipelines?: Record<string, PipelineStats>;
+  pipelinesSince?: number;
   audit: AuditEntry[];
 }
 
@@ -50,6 +53,8 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
     samples,
     unmapped: [...p.mapping.unmapped.entries()],
     conflicts: [...p.mapping.conflicts.entries()],
+    pipelines: Object.fromEntries(p.mapping.stats),
+    pipelinesSince: p.mapping.since,
     audit: p.audit.slice(-25),
   });
 }

@@ -145,7 +145,8 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
     if (!label) return;
     let id = label.replace(/[^a-zA-Z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : '')).replace(/^./, (c) => c.toLowerCase());
     while (type.properties.some((p) => p.id === id)) id += '2';
-    editType((t) => t.properties.push({ id, label, type: 'number', systemOfRecord: 'sensor' }));
+    // New properties go on the card (last); clear the position to hide one.
+    editType((t) => t.properties.push({ id, label, type: 'number', systemOfRecord: 'sensor', cardOrder: Math.max(0, ...t.properties.map((p) => p.cardOrder ?? 0)) + 1 }));
     setAdding('');
     select({ kind: 'property', type: type.id, id });
   };

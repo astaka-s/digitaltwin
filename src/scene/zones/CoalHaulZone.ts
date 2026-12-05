@@ -120,6 +120,7 @@ export class CoalHaulZone implements Zone {
     const mid = COAL_ROAD_CENTER[Math.floor(COAL_ROAD_CENTER.length * 0.3)];
     const label = makeLabel(ZONE_LABELS.coal, { px: 1.0 });
     label.position.set(mid.x, mid.y + 40, mid.z);
+    label.userData.flyTo = { preset: 'coal' };
     this.root.add(label);
     this.buildCheckpoints();
     this.root.add(buildLightTower(COAL_DUMP_POSE.pos.x + 16, COAL_DUMP_POSE.pos.z + 14, 0.6));
@@ -148,6 +149,7 @@ export class CoalHaulZone implements Zone {
       this.root.add(g);
       const l = makeLabel(cp.name, { px: 0.95, color: '#f5b301' });
       l.position.set(cp.pos.x, cp.pos.y + 22, cp.pos.z);
+      l.userData.flyTo = { entity: cp.id, kind: 'machine' };
       this.root.add(l);
     }
   }

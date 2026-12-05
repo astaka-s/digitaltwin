@@ -56,7 +56,15 @@ function HoverChip() {
   if (!hovered) return null;
   return (
     <div className="panel rounded-md px-2 py-1 font-mono text-[11px] text-ink-100">
-      {hovered} <span className="text-ink-400">· click to inspect</span>
+      {hovered.startsWith('fly:') ? (
+        <>
+          {hovered.slice(4)} <span className="text-ink-400">· click to fly here</span>
+        </>
+      ) : (
+        <>
+          {hovered} <span className="text-ink-400">· click to inspect</span>
+        </>
+      )}
     </div>
   );
 }

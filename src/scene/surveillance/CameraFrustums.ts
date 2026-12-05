@@ -119,6 +119,7 @@ export class CameraFrustums {
       const label = makeLabel(def.id, { px: 0.8, color: '#33d1ff' });
       label.position.y = def.mastHeight + 3;
       label.userData.noPick = true;
+      label.userData.flyTo = { entity: def.id, kind: 'camera' };
       root.add(label);
 
       tagPickable(root, def.id, 'camera');

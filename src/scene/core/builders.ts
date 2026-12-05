@@ -96,6 +96,7 @@ export function updateLabel(sprite: THREE.Sprite, text: string, sub?: string) {
     tex: THREE.CanvasTexture;
     opts: { color?: string; bg?: string; px?: number };
   };
+  (sprite.userData.label as { text?: string }).text = text;
   const S = 3; // supersampling
   const g = canvas.getContext('2d')!;
   const f1 = `600 ${13 * S}px ${LABEL_FONT}`;

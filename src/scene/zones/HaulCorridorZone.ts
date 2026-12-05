@@ -64,6 +64,7 @@ export class HaulCorridorZone implements Zone {
     const mid = ROAD_CENTER[Math.floor(ROAD_CENTER.length * 0.72)];
     const label = makeLabel(ZONE_LABELS.haul, { px: 1.15 });
     label.position.set(mid.x, mid.y + 26, mid.z);
+    label.userData.flyTo = { preset: 'haul' };
     this.root.add(label);
   }
 

@@ -495,6 +495,8 @@ export class SceneManager {
       const tag = this.tags.hitTest(e.clientX, e.clientY);
       const pin = tag ? null : this.alertTags.hitTest(e.clientX, e.clientY);
       if (pin) return this.alertTags.activate(pin, (id) => this.flyToAlert(id));
+      const label = tag ? null : this.pickLabel(e);
+      if (label) return this.activateLabel(label);
       useTwinStore.getState().select(tag ?? this.pick(e, true));
     };
     const move = (e: PointerEvent) => {
@@ -504,12 +506,15 @@ export class SceneManager {
       const tag = this.tags.hitTest(e.clientX, e.clientY);
       const pin = tag ? null : this.alertTags.hitTest(e.clientX, e.clientY);
       this.alertTags.setHover(pin);
-      const hit = pin ? null : (tag ?? this.pick(e, false));
-      el.style.cursor = pin || hit ? 'pointer' : 'grab';
-      useTwinStore.getState().setHovered(hit?.id ?? null);
+      const label = tag || pin ? null : this.pickLabel(e);
+      this.setLabelHover(label);
+      const hit = pin || label ? null : (tag ?? this.pick(e, false));
+      el.style.cursor = pin || label || hit ? 'pointer' : 'grab';
+      useTwinStore.getState().setHovered(label ? `fly:${(label.userData.label as { text?: string }).text ?? ''}` : (hit?.id ?? null));
     };
     const leave = () => {
       this.alertTags.setHover(null);
+      this.setLabelHover(null);
       useTwinStore.getState().setHovered(null);
     };
     const start = () => {
@@ -531,6 +536,39 @@ export class SceneManager {
   }
 
   private pickTargets: THREE.Object3D[] | null = null;
+  private hoverLabel: THREE.Sprite | null = null;
+
+  /** Scene labels with a click action (zones, cameras, barges, checkpoints, stockpiles) under the pointer. */
+  private pickLabel(e: PointerEvent): THREE.Sprite | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+    const live = this.labels.filter((l) => l.userData.flyTo && shown(l));
+    // Labels draw on top of everything, so the nearest label under the pointer wins.
+    return (this.raycaster.intersectObjects(live, false)[0]?.object as THREE.Sprite | undefined) ?? null;
+  }
+
+  private setLabelHover(l: THREE.Sprite | null) {
+    if (l === this.hoverLabel) return;
+    if (this.hoverLabel) {
+      this.hoverLabel.material.color.setScalar(1);
+    }
+    this.hoverLabel = l;
+    if (l) {
+      l.material.color.setScalar(1.25);
+    }
+  }
+
+  private activateLabel(l: THREE.Sprite) {
+    const a = l.userData.flyTo as { preset?: PresetId; entity?: string; kind?: Selection['kind'] };
+    this.setLabelHover(null);
+    if (a.preset) return this.flyToPreset(a.preset);
+    if (a.entity && a.kind) {
+      useTwinStore.getState().select({ id: a.entity, kind: a.kind });
+      this.flyToEntity(a.entity, a.kind === 'stockpile' ? 160 : undefined);
+    }
+  }
 
   private pick(e: PointerEvent, withTerrain: boolean): Selection | null {
     const rect = this.renderer.domElement.getBoundingClientRect();

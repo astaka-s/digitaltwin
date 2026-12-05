@@ -249,6 +249,7 @@ export class OpenPitZone implements Zone {
 
     const label = makeLabel(ZONE_LABELS.pit, { px: 1.15 });
     label.position.set(LAYOUT.pitCenter.x, PIT.crestY + 70, LAYOUT.pitCenter.z);
+    label.userData.flyTo = { preset: 'pit' };
     this.root.add(label);
   }
 

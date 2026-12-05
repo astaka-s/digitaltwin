@@ -133,6 +133,7 @@ export class BargePortZone implements Zone {
     const north = makeLabel(ZONE_LABELS.north, { px: 1.0 });
     const nsp = LAYOUT.northStockpile;
     north.position.set(nsp.x, heightAt(nsp.x, nsp.z) + 32, nsp.z);
+    north.userData.flyTo = { entity: 'SP-NTH', kind: 'stockpile' };
     this.root.add(north);
 
     // ── CV-04: reclaim → shore transfer tower → jetty trestle → shiploader ──
@@ -200,6 +201,7 @@ export class BargePortZone implements Zone {
 
     const label = makeLabel(ZONE_LABELS.port, { px: 1.15 });
     label.position.copy(JETTY.toScene(-JETTY.length * 0.45, -60, DECK_Y + 40));
+    label.userData.flyTo = { preset: 'port' };
     this.root.add(label);
   }
 
@@ -328,6 +330,7 @@ export class BargePortZone implements Zone {
       g.add(load);
       const label = makeLabel(state.id, { px: 1, color: '#33d1ff', sub: ' ' });
       label.position.set(0, HULL_H + 16, 0);
+      label.userData.flyTo = { entity: state.id, kind: 'barge' };
       g.add(label);
       const pos = i === 0 ? BERTH : MOORING;
       tagPickable(g, state.id, 'barge');

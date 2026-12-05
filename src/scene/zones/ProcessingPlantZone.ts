@@ -130,6 +130,7 @@ export class ProcessingPlantZone implements Zone {
 
     const label = makeLabel(ZONE_LABELS.plant, { px: 1.15 });
     label.position.set(L.plantOrigin.x + 120, 46, L.plantOrigin.z - 8);
+    label.userData.flyTo = { preset: 'plant' };
     this.root.add(label);
   }
 
@@ -137,6 +138,7 @@ export class ProcessingPlantZone implements Zone {
     const home = group.position.clone();
     const callout = makeLabel(labelText, { px: 1, color: '#33d1ff' });
     callout.visible = false;
+    callout.userData.flyTo = { entity: id, kind: 'machine' };
     const box3 = new THREE.Box3().setFromObject(group);
     const top = new THREE.Vector3();
     box3.getCenter(top);

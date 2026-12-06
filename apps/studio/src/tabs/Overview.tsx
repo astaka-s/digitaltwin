@@ -32,6 +32,7 @@ export function OverviewTab() {
 
   const steps: { done: boolean; label: string; sub: string; tab: TabId; later?: string }[] = [
     { done: def.sources.length > 0, label: 'Connect a data source', sub: 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources' },
+    { done: (def.agents ?? []).some((a) => !!a.keyFingerprint), label: 'Install an on-site agent (optional)', sub: 'For PLCs (OPC UA, Modbus), site databases and RTSP cameras inside the mine network.', tab: 'agents' },
     { done: def.mappings.length > 0, label: 'Map it to objects', sub: 'Say which records are about which trucks, crushers, barges.', tab: 'pipelines' },
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
     { done: !!def.site?.placements.length || def.objectTypes.some((t) => t.render3d?.kind === 'model'), label: 'Place 3D assets', sub: 'Models, imagery, geofences and the site coordinate system.', tab: 'site3d' },

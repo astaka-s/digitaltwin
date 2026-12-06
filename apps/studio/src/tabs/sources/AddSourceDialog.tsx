@@ -4,7 +4,8 @@ import { catalog, CATEGORY_LABELS } from '@platform/connectors';
 import { Icon } from '@platform/ui';
 import { Button, Chip } from '../../components/common';
 import { SchemaForm } from '../../components/SchemaForm';
-import { defaults, discoverSource, missingSettings, newSourceId, runsInBrowser, testSource, testable } from '../../lib/sources';
+import { canTest, defaults, discoverSource, missingSettings, newSourceId, testSource } from '../../lib/sources';
+import { RunsOnPicker, defaultPlace, type Place } from './RunsOnPicker';
 import { useStudio, useWorking } from '../../state/studio';
 import { DiscoveryView } from './DiscoveryView';
 
@@ -29,10 +30,13 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState('');
   const id = useMemo(() => newSourceId(label || m?.label || 'source', def.sources), [label, m, def.sources]);
   const missing = m ? missingSettings(m, settings) : [];
-  const browser = m ? runsInBrowser(m.id) && !!testable(m.id) : false;
+  const [place, setPlace] = useState<Place>({ runsOn: 'browser' });
+  const agentId = place.runsOn === 'agent' ? place.agentId : undefined;
+  const browser = m ? canTest(m.id, place.runsOn, agentId) : false;
 
   const pick = (x: ConnectorManifest) => {
     setM(x);
+    setPlace(defaultPlace(x, def.agents ?? []));
     setLabel('');
     setSettings(defaults(x));
     setTest(null);
@@ -42,14 +46,14 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
 
   const runTest = async () => {
     setBusy('test');
-    setTest(await testSource(m!.id, settings));
+    setTest(await testSource(m!.id, settings, agentId));
     setBusy(null);
   };
   const runDiscover = async () => {
     setBusy('discover');
     setErr('');
     try {
-      setFound(await discoverSource(m!.id, settings));
+      setFound(await discoverSource(m!.id, settings, agentId));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
@@ -63,7 +67,8 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
       connector: m!.id,
       settings,
       streams: found?.streams ?? [],
-      runsOn: browser ? 'browser' : m!.runsOn.includes('agent') && !m!.runsOn.includes('cloud') ? 'agent' : 'cloud',
+      runsOn: place.runsOn,
+      ...(agentId ? { agentId } : {}),
       owner: 'Client',
       enabled: true,
     };
@@ -100,7 +105,8 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
                 <input className="field" placeholder={`e.g. ${m.category === 'api' ? 'Fleet system positions' : m.category === 'files' ? 'Asset register' : m.label}`} value={label} onChange={(e) => setLabel(e.target.value)} />
                 <span className="mt-1 block font-mono text-[10.5px] text-ink-500">id: {id}</span>
               </label>
-              <SchemaForm manifest={m} value={settings} onChange={(v) => (setSettings(v), setTest(null))} secretPrefix={id} />
+              <RunsOnPicker manifest={m} value={place} agents={def.agents ?? []} onChange={(p) => (setPlace(p), setTest(null), setFound(null))} />
+              <SchemaForm manifest={m} value={settings} onChange={(v) => (setSettings(v), setTest(null))} secretPrefix={id} onAgent={place.runsOn === 'agent'} />
             </div>
             <div className="flex min-h-0 min-w-0 flex-col">
               <div className="flex items-center gap-2 border-b border-ink-800 px-4 py-2.5">
@@ -116,7 +122,7 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
                 ) : (
                   <span className="text-[12px] text-ink-300">
                     <Icon name="server" className="mr-1 inline h-3.5 w-3.5" />
-                    Runs on {m.runsOn.includes('cloud') ? 'the server runtime' : 'an on-site agent'}: tested and previewed there once it is connected.
+                    {place.runsOn === 'agent' ? 'Choose the on-site agent to test and preview through it.' : 'Runs on the server runtime: tested and previewed there once it is connected.'}
                   </span>
                 )}
                 {missing.length > 0 && <span className="ml-auto text-[11px] text-ink-400">Fill in: {missing.join(', ')}</span>}
@@ -133,7 +139,7 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
                   <DiscoveryView d={found} />
                 ) : (
                   <div className="py-10 text-center text-[12px] leading-relaxed text-ink-400">
-                    {browser ? 'Fill in the form, then find streams to see the fields and a few real records before saving.' : 'You can save this source now. It starts when its runtime is connected (Agents tab).'}
+                    {browser ? `Fill in the form, then find streams to see the fields and a few real records before saving.${agentId ? ' The agent runs the test on the site network (the Console must be open: it holds the link).' : ''}` : 'You can save this source now. It starts when its runtime is connected (Agents tab).'}
                     <div className="mt-3 text-[11px]">Passwords, tokens and keys are kept apart from the definitions: publishing or exporting never includes them.</div>
                   </div>
                 )}
@@ -187,7 +193,7 @@ function Catalog({ onPick }: { onPick: (m: ConnectorManifest) => void }) {
         </section>
       ))}
       <p className="text-[11px] text-ink-400">
-        “Ready” connectors run here and can be tested now. “Server” and “agent” connectors can be set up now and start once that runtime is connected. Cameras, video analytics and ERP connectors arrive with their tabs.
+        “Ready” connectors run here and can be tested now. “Agent” connectors run on an on-site agent inside the mine network and are tested through it (Agents tab). “Server” connectors start once the server runtime is connected.
       </p>
     </div>
   );

@@ -1,0 +1,29 @@
+{
+  "name": "@platform/agent",
+  "private": true,
+  "version": "0.6.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@platform/connectors": "*",
+    "@platform/contracts": "*",
+    "@platform/runtime": "*",
+    "modbus-serial": "^8.0.25",
+    "mssql": "^12.8.4",
+    "mysql2": "^3.26.1",
+    "node-opcua-certificate-manager": "2.190.0",
+    "node-opcua-client": "^2.191.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/mssql": "^12.3.2",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
+    "node-opcua-server": "^2.191.0",
+    "tsx": "^4.23.15"
+  }
+}

@@ -38,7 +38,9 @@ function parse(buf: Uint8Array): unknown {
 
 async function connect(s: Record<string, unknown>, timeoutMs = 8000): Promise<Client> {
   const url = str(s.url).trim();
-  if (!/^wss?:\/\//i.test(url)) throw new Error('Enter a WebSocket URL starting with wss:// (or ws:// on a local network)');
+  // Browsers can only use MQTT over WebSocket; an on-site agent can also use plain MQTT (mqtt://, mqtts://).
+  const agent = typeof window === 'undefined';
+  if (!(agent ? /^(wss?|mqtts?):\/\//i : /^wss?:\/\//i).test(url)) throw new Error(agent ? 'Enter a broker URL starting with mqtt://, mqtts://, ws:// or wss://' : 'Enter a WebSocket URL starting with wss:// (or ws:// on a local network)');
   const mqtt = await import('mqtt');
   return new Promise((resolve, reject) => {
     const c = mqtt.connect(url, {

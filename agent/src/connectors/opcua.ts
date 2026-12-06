@@ -1,0 +1,226 @@
+import path from 'node:path';
+import {
+  AttributeIds,
+  ClientSubscription,
+  DataType,
+  MessageSecurityMode,
+  NodeClass,
+  OPCUAClient,
+  SecurityPolicy,
+  TimestampsToReturn,
+  UserTokenType,
+  type ClientSession,
+  type DataValue,
+  type ReferenceDescription,
+  type UserIdentityInfo,
+} from 'node-opcua-client';
+import { OPCUACertificateManager } from 'node-opcua-certificate-manager';
+import type { Connector } from '@platform/runtime';
+import { inferFields } from '@platform/runtime';
+import { errMsg, lines, manifest, num, str } from './shared';
+
+/**
+ * OPC UA: subscribes to the listed tags and sends one record per change
+ * batch (all tags of the source, latest values). The agent's client
+ * certificate lives in the data volume (pki/); a server with security on
+ * must trust it once (most show it under "rejected certificates").
+ */
+let certs: OPCUACertificateManager | null = null;
+export const setPkiDir = (dir: string) => {
+  certs = new OPCUACertificateManager({ rootFolder: path.join(dir, 'pki'), automaticallyAcceptUnknownCertificate: true });
+};
+
+function parseTags(text: string) {
+  const t = lines(text).map(({ field, spec }) => ({ field, nodeId: spec }));
+  if (!t.length) throw new Error('List at least one tag: field = ns=2;s=Some.Tag');
+  return t;
+}
+
+const value = (dv: DataValue): unknown => {
+  const v = dv.value?.value;
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'bigint') return Number(v);
+  if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && dv.value.dataType === DataType.Int64) return v[0] * 2 ** 32 + v[1];
+  if (v instanceof Date) return v.toISOString();
+  if (ArrayBuffer.isView(v)) return Array.from(v as unknown as number[]);
+  if (typeof v === 'object' && 'text' in v) return (v as { text: string }).text;
+  return v;
+};
+
+async function open(s: Record<string, unknown>) {
+  const endpoint = str(s.endpoint).trim();
+  if (!/^opc\.tcp:\/\//i.test(endpoint)) throw new Error('Enter an endpoint like opc.tcp://10.0.0.5:4840');
+  const sec = str(s.security, 'sign-encrypt');
+  const client = OPCUAClient.create({
+    applicationName: 'Twin site agent',
+    applicationUri: 'urn:twin:site-agent',
+    clientCertificateManager: certs ?? undefined,
+    endpointMustExist: false,
+    securityMode: sec === 'none' ? MessageSecurityMode.None : sec === 'sign' ? MessageSecurityMode.Sign : MessageSecurityMode.SignAndEncrypt,
+    securityPolicy: sec === 'none' ? SecurityPolicy.None : SecurityPolicy.Basic256Sha256,
+    connectionStrategy: { maxRetry: 0, initialDelay: 500, maxDelay: 2000 },
+    requestedSessionTimeout: 60_000,
+    keepSessionAlive: true,
+  });
+  try {
+    await client.connect(endpoint);
+  } catch (e) {
+    throw new Error(`Could not connect to ${endpoint}: ${errMsg(e)}`);
+  }
+  const user: UserIdentityInfo = str(s.username) ? { type: UserTokenType.UserName, userName: str(s.username), password: str(s.password) } : { type: UserTokenType.Anonymous };
+  let session: ClientSession;
+  try {
+    session = await client.createSession(user);
+  } catch (e) {
+    await client.disconnect().catch(() => {});
+    throw new Error(`Connected, but the server refused the session: ${errMsg(e)}${sec !== 'none' ? ' (the server may need to trust the agent\'s certificate)' : ''}`);
+  }
+  return {
+    client,
+    session,
+    close: async () => {
+      await session.close().catch(() => {});
+      await client.disconnect().catch(() => {});
+    },
+  };
+}
+
+async function readOnce(session: ClientSession, tags: { field: string; nodeId: string }[]) {
+  const dvs = await session.read(tags.map((t) => ({ nodeId: t.nodeId, attributeId: AttributeIds.Value })));
+  const data: Record<string, unknown> = {};
+  const bad: string[] = [];
+  dvs.forEach((dv, i) => {
+    if (dv.statusCode.isGood()) data[tags[i].field] = value(dv);
+    else bad.push(`${tags[i].field} (${dv.statusCode.name})`);
+  });
+  return { data, bad };
+}
+
+/** Variables under Objects, a few levels deep: what "Discover" offers to pick. */
+async function browseVariables(session: ClientSession, max = 300) {
+  const out: { nodeId: string; name: string; path: string }[] = [];
+  const queue: { nodeId: string; path: string; depth: number }[] = [{ nodeId: 'ObjectsFolder', path: '', depth: 0 }];
+  while (queue.length && out.length < max) {
+    const n = queue.shift()!;
+    const r = await session.browse({ nodeId: n.nodeId, browseDirection: 0, referenceTypeId: 'HierarchicalReferences', includeSubtypes: true, nodeClassMask: 0, resultMask: 63 });
+    for (const ref of (r.references ?? []) as ReferenceDescription[]) {
+      const name = ref.browseName.name ?? '';
+      if (ref.nodeId.namespace === 0 && name === 'Server') continue;
+      const p = n.path ? `${n.path}.${name}` : name;
+      if (ref.nodeClass === NodeClass.Variable) out.push({ nodeId: ref.nodeId.toString(), name, path: p });
+      if ((ref.nodeClass === NodeClass.Object || ref.nodeClass === NodeClass.Variable) && n.depth < 5) queue.push({ nodeId: ref.nodeId.toString(), path: p, depth: n.depth + 1 });
+    }
+  }
+  return out;
+}
+
+const fieldName = (p: string) => p.split('.').slice(-2).join('_').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '') || 'value';
+
+export const opcuaConnector: Connector = {
+  manifest: manifest('opcua'),
+  start(ctx) {
+    const s = ctx.settings;
+    const tags = parseTags(str(s.tags));
+    const subject = str(s.subject) || undefined;
+    const sampling = Math.max(100, num(s.samplingMs, 1000));
+    let stopped = false;
+    let conn: Awaited<ReturnType<typeof open>> | null = null;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const latest: Record<string, unknown> = {};
+    let dirty = false;
+    // Changes within one sampling interval go out as one record.
+    const flush = setInterval(() => {
+      if (!dirty || stopped) return;
+      dirty = false;
+      ctx.emit({ source: ctx.source.id, type: 'tags', subject, time: Date.now(), data: { ...latest } });
+    }, sampling);
+    const fail = (e: unknown) => {
+      if (stopped) return;
+      ctx.error(errMsg(e));
+      const c = conn;
+      conn = null;
+      void c?.close();
+      retry ??= setTimeout(() => {
+        retry = null;
+        void go();
+      }, 10_000);
+    };
+    const go = async () => {
+      try {
+        conn = await open(s);
+        if (stopped) return void conn.close();
+        conn.client.on('connection_lost', () => fail(new Error('Connection to the OPC UA server lost.')));
+        const sub = ClientSubscription.create(conn.session, { requestedPublishingInterval: sampling, requestedLifetimeCount: 600, requestedMaxKeepAliveCount: 20, publishingEnabled: true, priority: 10 });
+        sub.on('error', fail);
+        const group = await sub.monitorItems(
+          tags.map((t) => ({ nodeId: t.nodeId, attributeId: AttributeIds.Value })),
+          { samplingInterval: sampling, discardOldest: true, queueSize: 1 },
+          TimestampsToReturn.Both,
+        );
+        group.on('changed', (item, dv) => {
+          const i = group.monitoredItems.indexOf(item);
+          if (i < 0 || !dv.statusCode.isGood()) return;
+          latest[tags[i].field] = value(dv);
+          dirty = true;
+        });
+        ctx.recovered();
+      } catch (e) {
+        fail(e);
+      }
+    };
+    void go();
+    return {
+      stop() {
+        stopped = true;
+        clearInterval(flush);
+        if (retry) clearTimeout(retry);
+        void conn?.close();
+      },
+    };
+  },
+  async test(s) {
+    const t0 = Date.now();
+    let c: Awaited<ReturnType<typeof open>> | null = null;
+    try {
+      c = await open(s);
+      const ms = Date.now() - t0;
+      const tagText = str(s.tags).trim();
+      if (!tagText) return { ok: true, latencyMs: ms, message: `Connected in ${ms} ms. Use Discover to list the tags.` };
+      const { data, bad } = await readOnce(c.session, parseTags(tagText));
+      const show = Object.entries(data).slice(0, 4).map(([k, v]) => `${k} ${v}`).join(', ');
+      if (bad.length) return { ok: false, latencyMs: ms, message: `Connected, but these tags could not be read: ${bad.join(', ')}` };
+      return { ok: true, latencyMs: ms, message: `Connected in ${ms} ms · ${Object.keys(data).length} tag${Object.keys(data).length === 1 ? '' : 's'} read: ${show}` };
+    } catch (e) {
+      return { ok: false, message: errMsg(e) };
+    } finally {
+      await c?.close();
+    }
+  },
+  async discover(s) {
+    const c = await open(s);
+    try {
+      const tagText = str(s.tags).trim();
+      if (tagText) {
+        const { data } = await readOnce(c.session, parseTags(tagText));
+        return { streams: [{ id: 'tags', label: 'Tags', rateHz: 1000 / Math.max(100, num(s.samplingMs, 1000)), fields: inferFields([data]) }], samples: [{ source: 'preview', type: 'tags', subject: str(s.subject) || undefined, time: Date.now(), data }] };
+      }
+      // No tags yet: list the variables, as the lines to paste into Tags.
+      const vars = await browseVariables(c.session);
+      const sample = vars.slice(0, 50);
+      const { data } = await readOnce(c.session, sample.map((v) => ({ field: fieldName(v.path), nodeId: v.nodeId })));
+      return {
+        streams: [
+          {
+            id: 'tags',
+            label: 'Tags',
+            description: `Found ${vars.length} variable${vars.length === 1 ? '' : 's'}. Paste the lines you need into Tags:\n${vars.map((v) => `${fieldName(v.path)} = ${v.nodeId}`).join('\n')}`,
+            fields: inferFields([data]),
+          },
+        ],
+        samples: [{ source: 'preview', type: 'tags', time: Date.now(), data }],
+      };
+    } finally {
+      await c.close();
+    }
+  },
+};

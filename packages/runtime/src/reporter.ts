@@ -1,4 +1,6 @@
 import type { GeofenceStats } from './geofences';
+import type { AgentLive, RelayStatus } from './agents';
+import { steadyInterval } from './timer';
 import type { AuditEntry, PipelineStats, SourceStatus, VaDetection, WebhookDelivery } from '@platform/contracts';
 import type { VaEngineStats } from './video';
 import type { ApiLogEntry } from './api';
@@ -35,6 +37,8 @@ export interface RuntimeReport {
   video?: { stats: Record<string, VaEngineStats>; recent: (VaDetection & { still?: boolean })[] };
   /** Geofence id → who is inside now, entries and alerts since the runtime started. */
   geofences?: Record<string, GeofenceStats & { ids: string[] }>;
+  /** The relay link and every on-site agent: state, pairing requests, health. */
+  agents?: { relay: RelayStatus; agents: Record<string, AgentLive> };
 }
 
 const key = (ws: string) => `platform.runtime.${ws}`;
@@ -83,9 +87,9 @@ export function startBrowserReporter(p: Platform, workspace: string, runtime = '
     }
   };
   send();
-  const id = setInterval(send, everyMs);
+  const stop = steadyInterval(send, everyMs);
   return () => {
-    clearInterval(id);
+    stop();
     ch?.close();
   };
 }

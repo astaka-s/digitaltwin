@@ -5,7 +5,8 @@ import { Button, Card, Chip } from '../../components/common';
 import { NumIn, Row, Select, TextIn } from '../../components/fields';
 import { camerasOf, STREAM_KINDS, useConsoleImage, ZONES } from '../../lib/cameras';
 import { secrets } from '../../lib/sources';
-import { useStudio, useWorking } from '../../state/studio';
+import { useStudio, useWorking, WORKSPACE } from '../../state/studio';
+import { viewableStream } from '@platform/runtime';
 
 /** Everything about one camera: where it is, how its picture arrives, and where analytics should not look. */
 export function CameraEditor({ cam, onDeleted }: { cam: CameraDef; onDeleted: () => void }) {
@@ -126,25 +127,53 @@ export function CameraEditor({ cam, onDeleted }: { cam: CameraDef; onDeleted: ()
                 </Row>
               )}
               {stream.kind === 'rtsp' && (
+                <Row label="On-site agent" hint="Pulls the RTSP stream on the site network and relays it to browsers as HLS, through the relay.">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Select
+                      label="Agent that relays this camera"
+                      value={stream.agentId ?? ''}
+                      options={[{ value: '', label: 'Choose an agent…' }, ...(def.agents ?? []).map((a) => ({ value: a.id, label: `${a.label} (${a.id})` }))]}
+                      onChange={(v) => setStream((s) => (s.agentId = v || undefined))}
+                    />
+                    <label className="flex items-center gap-1 text-ink-300" title="For H.265 cameras: browsers play H.264. Costs CPU on the agent.">
+                      <input type="checkbox" checked={!!stream.transcode} onChange={(e) => setStream((s) => (s.transcode = e.target.checked || undefined))} /> convert to H.264
+                    </label>
+                  </div>
+                  {!(def.agents ?? []).length && <p className="mt-1 text-[11px] text-ink-400">No agents yet: add one in the Agents tab.</p>}
+                </Row>
+              )}
+              {stream.kind === 'rtsp' && (
                 <Row label="Sign-in" hint="Used by the on-site agent; never sent to browsers.">
                   <div className="flex gap-1.5">
                     <TextIn label="Camera user" value={stream.username} placeholder="user" onChange={(v) => setStream((s) => (s.username = v || undefined))} />
+{stream.agentId ? (
+                      <label className="flex items-center gap-1 text-ink-300">
+                        <input type="checkbox" checked={!!stream.password} onChange={(e) => setStream((s) => (s.password = e.target.checked ? { secret: pwName } : undefined))} /> needs a password
+                      </label>
+                    ) : (
                     <input
-                      aria-label="Camera password"
-                      type="password"
-                      autoComplete="new-password"
-                      className="field field-sm"
-                      placeholder={stream.password && secrets.get(stream.password.secret) !== undefined ? '•••• saved in this browser' : 'password'}
-                      value={pw}
-                      onChange={(e) => {
-                        setPw(e.target.value);
-                        if (e.target.value) {
-                          secrets.set(pwName, e.target.value);
-                          if (!stream.password) setStream((s) => (s.password = { secret: pwName }));
-                        }
-                      }}
-                    />
+                        aria-label="Camera password"
+                        type="password"
+                        autoComplete="new-password"
+                        className="field field-sm"
+                        placeholder={stream.password && secrets.get(stream.password.secret) !== undefined ? '•••• saved in this browser' : 'password'}
+                        value={pw}
+                        onChange={(e) => {
+                          setPw(e.target.value);
+                          if (e.target.value) {
+                            secrets.set(pwName, e.target.value);
+                            if (!stream.password) setStream((s) => (s.password = { secret: pwName }));
+                          }
+                        }}
+                      />
+                    )}
                   </div>
+                  {stream.agentId && stream.password && (
+                    <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
+                      The agent reads the password on site: <span className="font-mono text-ink-200">"{pwName}"</span> in its <span className="font-mono">/data/secrets.json</span>, or the variable{' '}
+                      <span className="font-mono text-ink-200">TWIN_SECRET_{pwName.toUpperCase().replace(/[^A-Z0-9]/g, '_')}</span>. It never passes through the platform.
+                    </p>
+                  )}
                 </Row>
               )}
             </>
@@ -166,7 +195,8 @@ const MASK_COLOR = '#f5b301';
 function Preview({ cam, engineClasses }: { cam: CameraDef; engineClasses: string[] }) {
   const edit = useStudio((s) => s.edit);
   const report = useStudio((s) => s.report);
-  const real = cam.stream && cam.stream.kind !== 'scene' ? cam.stream : undefined;
+  const working = useWorking();
+  const real = cam.stream && cam.stream.kind !== 'scene' ? viewableStream(cam.stream, cam.id, working.relay, WORKSPACE, (n) => secrets.get(n)) : undefined;
   const still = useConsoleImage(real ? null : { op: 'camera', id: cam.id, width: 960, height: 540 }, 5000);
   const [drawing, setDrawing] = useState<[number, number][] | null>(null);
   const overlay = useRef<SVGSVGElement>(null);

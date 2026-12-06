@@ -1,0 +1,20 @@
+# The on-site agent with Docker Compose. Copy next to a .env file holding the
+# values from the Studio's Agents tab, then: docker compose up -d
+services:
+  agent:
+    image: twin-agent:0.6.0
+    restart: unless-stopped
+    environment:
+      TWIN_RELAY: ${TWIN_RELAY}
+      TWIN_WORKSPACE: ${TWIN_WORKSPACE}
+      TWIN_AGENT_ID: ${TWIN_AGENT_ID}
+      # Only needed for the first connection; remove once the agent is approved.
+      TWIN_PAIRING_CODE: ${TWIN_PAIRING_CODE}
+      # Passwords for site systems stay on site: here, or in /data/secrets.json.
+      # TWIN_SECRET_WEIGHBRIDGE_DB: ...
+    volumes:
+      - agent-data:/data
+    # Needed for "Find cameras" (ONVIF discovery uses multicast). Without it everything else still works.
+    # network_mode: host
+volumes:
+  agent-data:

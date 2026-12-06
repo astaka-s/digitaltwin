@@ -30,12 +30,15 @@ export function SchemaForm({
   value,
   onChange,
   secretPrefix,
+  onAgent,
 }: {
   manifest: ConnectorManifest;
   value: Record<string, unknown>;
   onChange: (v: Record<string, unknown>) => void;
   /** Secrets are stored as `${secretPrefix}.${field}`. */
   secretPrefix: string;
+  /** Runs on an on-site agent: secrets are set there, not in this browser. */
+  onAgent?: boolean;
 }) {
   const props = (manifest.settingsSchema.properties ?? {}) as Record<string, FieldSchema>;
   const required = new Set((manifest.settingsSchema.required ?? []) as string[]);
@@ -51,7 +54,7 @@ export function SchemaForm({
         {f.title ?? k}
         {required.has(k) && <span className="text-amber">*</span>}
       </span>
-      <Input k={k} f={f} value={value[k]} set={(v) => set(k, v)} secretName={`${secretPrefix}.${k}`} />
+      <Input k={k} f={f} value={value[k]} set={(v) => set(k, v)} secretName={`${secretPrefix}.${k}`} onAgent={onAgent} />
       {f.description && <span className="mt-1 block text-[11px] leading-snug text-ink-400">{f.description}</span>}
     </label>
   );
@@ -72,9 +75,27 @@ export function SchemaForm({
   );
 }
 
-function Input({ k, f, value, set, secretName }: { k: string; f: FieldSchema; value: unknown; set: (v: unknown) => void; secretName: string }) {
+/** The variable an agent reads a secret from (besides /data/secrets.json). */
+export const agentSecretVar = (name: string) => `TWIN_SECRET_${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
+
+function Input({ k, f, value, set, secretName, onAgent }: { k: string; f: FieldSchema; value: unknown; set: (v: unknown) => void; secretName: string; onAgent?: boolean }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState('');
+  if (f.format === 'secret' && onAgent) {
+    const name = isSecretRef(value) ? value.secret : secretName;
+    return (
+      <div className="rounded-md border border-ink-700 bg-ink-900/60 px-2.5 py-2 text-[11.5px]">
+        <label className="flex items-center gap-1.5 text-ink-200">
+          <input type="checkbox" checked={isSecretRef(value)} onChange={(e) => set(e.target.checked ? { secret: secretName } : undefined)} /> Needed
+        </label>
+        {isSecretRef(value) && (
+          <p className="mt-1 leading-relaxed text-ink-400">
+            Set it on the agent, never here: <span className="font-mono text-ink-200">"{name}"</span> in <span className="font-mono">/data/secrets.json</span>, or the variable <span className="font-mono text-ink-200">{agentSecretVar(name)}</span>.
+          </p>
+        )}
+      </div>
+    );
+  }
   if (f.format === 'secret') {
     const stored = isSecretRef(value) && secrets.get(value.secret) !== undefined;
     return (

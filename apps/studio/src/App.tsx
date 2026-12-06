@@ -13,7 +13,7 @@ import { OverviewTab } from './tabs/Overview';
 import { CamerasTab } from './tabs/Cameras';
 import { IntegrationsTab } from './tabs/Integrations';
 import { PipelinesTab } from './tabs/Pipelines';
-import { PlaceholderTab } from './tabs/Placeholder';
+import { AgentsTab } from './tabs/Agents';
 import { SourcesTab } from './tabs/Sources';
 import { MapperDialog } from './tabs/sources/MapperDialog';
 
@@ -24,7 +24,7 @@ const SiteTab = lazy(() => import('./tabs/Site').then((m) => ({ default: m.SiteT
 const TABS: { id: TabId; label: string; icon: string; later?: boolean }[] = [
   { id: 'overview', label: 'Overview', icon: 'flow' },
   { id: 'sources', label: 'Sources', icon: 'database' },
-  { id: 'agents', label: 'Agents', icon: 'server', later: true },
+  { id: 'agents', label: 'Agents', icon: 'server' },
   { id: 'cameras', label: 'Cameras & AI', icon: 'cctv' },
   { id: 'pipelines', label: 'Pipelines', icon: 'plug' },
   { id: 'ontology', label: 'Ontology', icon: 'graph' },
@@ -132,7 +132,7 @@ export function App() {
             <SiteTab />
           </Suspense>
         )}
-        {tab === 'agents' && <PlaceholderTab tab={tab} />}
+        {tab === 'agents' && <AgentsTab />}
       </main>
       {draft && (
         <div className="flex h-8 shrink-0 items-center gap-2 border-t border-warn/30 bg-warn/[0.07] px-4 text-[11.5px] text-ink-200">

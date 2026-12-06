@@ -83,7 +83,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown';
+  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -154,6 +154,21 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Webhook', pub.integrations?.webhooks ?? [], draft.integrations?.webhooks ?? []);
   coll('Camera', pub.cameras ?? [], draft.cameras ?? []);
   coll('AI engine', pub.vaEngines ?? [], draft.vaEngines ?? []);
+  // Agents: say what a pairing change means rather than showing hashes.
+  for (const a of draft.agents ?? []) {
+    const b = (pub.agents ?? []).find((x) => x.id === a.id);
+    if (!b) out.push({ area: 'Agent', kind: 'added', label: a.label, detail: a.pairing ? 'with a pairing code' : undefined });
+    else if (!same(a, b)) {
+      const what: string[] = [];
+      if (a.keyFingerprint !== b.keyFingerprint) what.push(a.keyFingerprint ? 'machine approved (paired key)' : 'pairing reset');
+      if (!same(a.pairing, b.pairing) && a.pairing) what.push('new pairing code');
+      if (a.enabled !== b.enabled) what.push(a.enabled ? 'switched on' : 'switched off');
+      const rest = fieldChanges({ ...b, keyFingerprint: undefined, pairing: undefined, enabled: undefined }, { ...a, keyFingerprint: undefined, pairing: undefined, enabled: undefined });
+      out.push({ area: 'Agent', kind: 'changed', label: a.label, detail: [...what, ...rest].join('; ') });
+    }
+  }
+  for (const b of pub.agents ?? []) if (!(draft.agents ?? []).some((a) => a.id === b.id)) out.push({ area: 'Agent', kind: 'removed', label: b.label });
+  if (!same(pub.relay ?? null, draft.relay ?? null)) out.push({ area: 'Relay', kind: draft.relay ? (pub.relay ? 'changed' : 'added') : 'removed', label: draft.relay?.url || pub.relay?.url || 'Relay' });
   const ps = pub.site;
   const ds = draft.site;
   coll('Site model', (ps?.assets ?? []).filter((a) => a.kind === 'model'), (ds?.assets ?? []).filter((a) => a.kind === 'model'));
@@ -328,10 +343,13 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     const st = c.stream;
     if (st && st.kind !== 'scene') {
       if (!st.url?.trim()) out.push({ level: 'error', where, message: 'Needs a stream address.' });
-      else if (st.kind === 'rtsp') out.push({ level: 'warning', where, message: 'RTSP plays only through an on-site agent (Agents tab, phase 6). Until then the Console shows no picture for it.' });
+      else if (st.kind === 'rtsp') {
+        // The agent that relays it is checked with the agents below.
+        if (!/^rtsps?:\/\//i.test(st.url)) out.push({ level: 'error', where, message: 'An RTSP address starts with rtsp://.' });
+      }
       else if (!/^(https?|wss?):\/\//i.test(st.url)) out.push({ level: 'error', where, message: 'The stream address must start with https://.' });
       else if (/^http:\/\//i.test(st.url) && !/^http:\/\/(localhost|127\.)/i.test(st.url)) out.push({ level: 'warning', where, message: 'Uses http://: browsers block it on an https:// site. Serve the stream over https://.' });
-      if (st.password && venv.hasSecret && !venv.hasSecret(st.password.secret)) out.push({ level: 'warning', where, message: 'Its camera password is not stored in this browser.' });
+      if (st.password && !st.agentId && venv.hasSecret && !venv.hasSecret(st.password.secret)) out.push({ level: 'warning', where, message: 'Its camera password is not stored in this browser.' });
     }
     for (const m of c.masks ?? []) if (m.points.length < 3) out.push({ level: 'error', where, message: `Mask "${m.label}" needs at least 3 corners.` });
   }
@@ -397,6 +415,37 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     }
     if (!(sd.crs.zone >= 1 && sd.crs.zone <= 60)) out.push({ level: 'error', where: 'Site coordinates', message: 'The UTM zone must be between 1 and 60.' });
     if (sd.crs.localGrid && !(sd.crs.localGrid.scale > 0)) out.push({ level: 'error', where: 'Site coordinates', message: 'The mine grid scale must be more than 0.' });
+  }
+  // On-site agents and the relay they meet the platform through.
+  const agents = new Map((def.agents ?? []).map((a) => [a.id, a]));
+  const agentIds = new Set<string>();
+  for (const a of def.agents ?? []) {
+    const where = `Agent ${a.label || a.id}`;
+    if (agentIds.has(a.id)) out.push({ level: 'error', where, message: `Two agents share the id "${a.id}".` });
+    agentIds.add(a.id);
+    if (!a.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
+    if (!a.keyFingerprint && a.pairing && a.pairing.expiresAt < Date.now()) out.push({ level: 'warning', where, message: 'Its pairing code has expired: make a new one to install it.' });
+    if (a.bufferMb !== undefined && !(a.bufferMb >= 10)) out.push({ level: 'error', where, message: 'The buffer needs at least 10 MB.' });
+  }
+  if ((def.agents ?? []).length && !def.relay?.url?.trim()) out.push({ level: 'warning', where: 'Relay', message: 'Agents need a relay address to connect (Agents tab).' });
+  if (def.relay?.url?.trim()) {
+    const u = def.relay.url.trim();
+    if (!/^wss?:\/\/[^/\s]+/i.test(u)) out.push({ level: 'error', where: 'Relay', message: 'The relay address starts with wss:// (or ws:// on this computer).' });
+    else if (/^ws:\/\//i.test(u) && !/^ws:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(u)) out.push({ level: 'warning', where: 'Relay', message: 'Use wss:// for a relay on a network: ws:// is not encrypted.' });
+  }
+  for (const src of def.sources) {
+    if (src.connector === 'sql' && String(src.settings.query ?? '').includes(':since') && !String(src.settings.timeField ?? '').trim())
+      out.push({ level: 'error', where: `Source ${src.label}`, message: 'Its query uses :since: set the time field to the column it compares.' });
+    if (src.runsOn !== 'agent' || !src.enabled) continue;
+    const where = `Source ${src.label}`;
+    if (!src.agentId) out.push({ level: 'warning', where, message: 'Runs on an agent, but none is chosen: it waits.' });
+    else if (!agents.has(src.agentId)) out.push({ level: 'error', where, message: `Runs on agent "${src.agentId}", which does not exist.` });
+  }
+  for (const c of def.cameras ?? []) {
+    if (c.stream?.kind !== 'rtsp' || !c.enabled) continue;
+    const where = `Camera ${c.label || c.id}`;
+    if (!c.stream.agentId) out.push({ level: 'warning', where, message: 'RTSP needs an on-site agent to relay it to browsers.' });
+    else if (!agents.has(c.stream.agentId)) out.push({ level: 'error', where, message: `Relayed by agent "${c.stream.agentId}", which does not exist.` });
   }
   const site = def.objectTypes.find((t) => t.id === 'site');
   for (const k of def.kpis) {

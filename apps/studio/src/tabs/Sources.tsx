@@ -4,7 +4,8 @@ import { Icon } from '@platform/ui';
 import { ago, Button, Card, Chip, Dot, Empty, sampleText } from '../components/common';
 import { SchemaForm } from '../components/SchemaForm';
 import { typesOfStream, vaEngineOf } from '../lib/model';
-import { discoverSource, manifestOf, missingSettings, runsInBrowser, testable, testSource } from '../lib/sources';
+import { canTest, discoverSource, manifestOf, missingSettings, testSource } from '../lib/sources';
+import { RunsOnPicker } from './sources/RunsOnPicker';
 import { isLive, useStudio, useWorking } from '../state/studio';
 import { getPath } from '@platform/runtime';
 import { AddSourceDialog } from './sources/AddSourceDialog';
@@ -97,7 +98,8 @@ function SourceDetail({ src }: { src: SourceDef }) {
   const [test, setTest] = useState<ConnectionTest | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const browser = runsInBrowser(src.connector) && !!testable(src.connector);
+  const agentId = src.runsOn === 'agent' ? src.agentId : undefined;
+  const browser = canTest(src.connector, src.runsOn ?? 'cloud', agentId);
   const missing = missingSettings(m, src.settings);
   const demo = src.connector === 'simulator';
 
@@ -105,13 +107,13 @@ function SourceDetail({ src }: { src: SourceDef }) {
 
   const runTest = async () => {
     setBusy('test');
-    setTest(await testSource(src.connector, src.settings));
+    setTest(await testSource(src.connector, src.settings, agentId));
     setBusy(null);
   };
   const rediscover = async () => {
     setBusy('discover');
     try {
-      const d = await discoverSource(src.connector, src.settings);
+      const d = await discoverSource(src.connector, src.settings, agentId);
       setDiscovery(src.id, d);
       editSrc((s) => {
         for (const ns of d.streams) {
@@ -138,7 +140,7 @@ function SourceDetail({ src }: { src: SourceDef }) {
           onChange={(e) => editSrc((s) => (s.label = e.target.value))}
         />
         <Chip>{m?.label ?? src.connector}</Chip>
-        <Chip>runs on {src.runsOn ?? 'cloud'}</Chip>
+        <Chip>{src.runsOn === 'agent' ? `on agent ${src.agentId ? (def.agents ?? []).find((a) => a.id === src.agentId)?.label ?? src.agentId : '(none chosen)'}` : `runs on ${src.runsOn ?? 'cloud'}`}</Chip>
         {!src.enabled ? <Chip>paused</Chip> : !live ? <Chip>no runtime open</Chip> : status ? <Chip tone={status.state === 'ok' ? 'ok' : status.state === 'degraded' ? 'warn' : 'alarm'}>{status.state}</Chip> : <Chip tone="warn">publish to start</Chip>}
         <span className="ml-auto flex items-center gap-1.5">
           {browser && (
@@ -225,7 +227,19 @@ function SourceDetail({ src }: { src: SourceDef }) {
         >
           {editing ? (
             <div className="max-w-xl p-3.5">
-              <SchemaForm manifest={m} value={src.settings} onChange={(v) => editSrc((s) => (s.settings = v))} secretPrefix={src.id} />
+              <RunsOnPicker
+                manifest={m}
+                value={{ runsOn: src.runsOn ?? 'cloud', agentId: src.agentId }}
+                agents={def.agents ?? []}
+                onChange={(p) =>
+                  editSrc((s) => {
+                    s.runsOn = p.runsOn;
+                    if (p.agentId) s.agentId = p.agentId;
+                    else delete s.agentId;
+                  })
+                }
+              />
+              <SchemaForm manifest={m} value={src.settings} onChange={(v) => editSrc((s) => (s.settings = v))} secretPrefix={src.id} onAgent={src.runsOn === 'agent'} />
             </div>
           ) : (
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 px-3.5 py-2.5 text-[12px]">

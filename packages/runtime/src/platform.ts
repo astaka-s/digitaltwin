@@ -6,6 +6,7 @@ import { Registry, type RegistryStorage } from './registry';
 import { lineageOf, type Lineage } from './lineage';
 import { VideoAnalytics } from './video';
 import { GeofenceMonitor } from './geofences';
+import { AgentHub } from './agents';
 import { describeObject, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 
 export interface PlatformOptions {
@@ -18,6 +19,8 @@ export interface PlatformOptions {
   actor?: string;
   /** Secrets and uploaded files the connectors may read. */
   env?: ConnectorEnv;
+  /** Workspace id (for the agent relay). */
+  workspace?: string;
 }
 
 export interface ActionResult {
@@ -43,6 +46,8 @@ export class Platform {
   readonly video: VideoAnalytics;
   /** Vehicles and machines against the site's geofences → alerts. */
   readonly geofences: GeofenceMonitor;
+  /** On-site agents, through the relay (started by the runtime that owns the workspace). */
+  readonly agents: AgentHub;
   readonly audit: AuditEntry[] = [];
   /** Runtime clock in seconds (advances with tick, stops when paused). */
   time = 0;
@@ -65,6 +70,9 @@ export class Platform {
       for (const l of this.recordListeners) l(e);
     }, o.env ?? noEnv);
     for (const c of o.connectors) this.sources.register(c);
+    this.sources.remoteRunner = true;
+    const env = o.env ?? noEnv;
+    this.agents = new AgentHub(this.sources, o.workspace ?? 'default', (n) => env.secret(n));
     const store = this.objects;
     const self = this;
     this.ctx = {
@@ -89,6 +97,7 @@ export class Platform {
     this.geofences.load(cur.definition);
     this.objects.holdFlush = true;
     this.sources.sync(cur.definition.sources);
+    this.agents.load(cur.definition);
     this.objects.holdFlush = false;
     this.objects.flush();
   }

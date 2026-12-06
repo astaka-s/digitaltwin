@@ -42,7 +42,7 @@ export function CamerasTab() {
             <div className="text-[10.5px] leading-snug text-ink-400">{s.sub}</div>
           </button>
         ))}
-        <p className="mt-4 px-2.5 text-[10.5px] leading-relaxed text-ink-500">Finding cameras on the site network (ONVIF) and relaying RTSP to browsers is done by the on-site agent (phase 6).</p>
+        <p className="mt-4 px-2.5 text-[10.5px] leading-relaxed text-ink-500">RTSP cameras play through an on-site agent, which relays them to browsers. Agents tab → Find cameras lists the ONVIF cameras an agent can see.</p>
       </nav>
       <div className="min-w-0 flex-1 overflow-y-auto p-5 scroll-thin">
         {section === 'cameras' && <CamerasSection selected={id} select={(c) => go('cameras', c)} />}

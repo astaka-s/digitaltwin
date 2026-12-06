@@ -1,4 +1,4 @@
-import { BrowserAssetStore, BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations } from '@platform/runtime';
+import { BrowserAssetStore, BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
 import { browserConnectors } from '@platform/connectors';
 import { setPlatform } from '@platform/sdk';
 import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
@@ -28,6 +28,7 @@ export const twin = new Platform({
   env,
   functions,
   actor: 'operator',
+  workspace: WORKSPACE,
 });
 setPlatform(twin);
 
@@ -37,8 +38,10 @@ export const assets = new BrowserAssetStore(WORKSPACE);
 // Cameras come from the published definitions; alerts from cameras are placed on the terrain.
 twin.video.groundAt = heightAt;
 twin.video.load(twin.definition);
-syncCctv(twin.definition.cameras ?? []);
-twin.registry.subscribe(() => syncCctv(twin.definition.cameras ?? []));
+// RTSP cameras relayed by an on-site agent play from the relay as HLS.
+const viewCameras = () => (twin.definition.cameras ?? []).map((c) => (c.stream ? { ...c, stream: viewableStream(c.stream, c.id, twin.definition.relay, WORKSPACE, (n) => env.secret(n)) } : c));
+syncCctv(viewCameras());
+twin.registry.subscribe(() => syncCctv(viewCameras()));
 
 /** Stills kept for recent detections, so a reviewer sees what the engine saw. */
 const stills = new Map<string, string>();
@@ -63,6 +66,9 @@ export const integrations = startIntegrations(twin, WORKSPACE, env, { browserBri
 const becomePrimary = () => {
   integrations.webhooks.setActive(true);
   startBrowserApiBridge(integrations.api, WORKSPACE);
+  // On-site agents: only the primary holds the relay link (the relay keeps one platform connection per workspace).
+  twin.agents.start();
+  startBrowserAgentService(WORKSPACE, twin.agents);
   twin.video.onDetection((d) => keepStill(d.id, d.camera, d.output === 'alert' || d.confidence < 0.7));
   startBrowserMediaService(WORKSPACE, (r) => {
     const scene = twinApi.get();
@@ -79,6 +85,7 @@ const becomePrimary = () => {
       stats: Object.fromEntries(twin.video.stats),
       recent: twin.video.recent.slice(-60).map((d) => ({ ...d, still: stills.has(d.id) })),
     },
+    agents: twin.agents.snapshot(),
     geofences: Object.fromEntries([...twin.geofences.stats].map(([id, s]) => [id, { ...s, ids: [...(twin.geofences.inside.get(id) ?? [])] }])),
   }));
 };

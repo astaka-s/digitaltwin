@@ -177,6 +177,8 @@ export interface SourceDef {
   location?: string;
   /** Where it runs. */
   runsOn?: 'cloud' | 'agent' | 'browser';
+  /** For runsOn 'agent': which on-site agent runs it. */
+  agentId?: string;
   enabled: boolean;
 }
 
@@ -337,6 +339,8 @@ export interface WebhookDelivery {
 export type StreamKind = 'scene' | 'hls' | 'webrtc' | 'mjpeg' | 'snapshot' | 'rtsp';
 
 export interface CameraStreamDef {
+  /** RTSP cameras: the on-site agent that pulls the stream and relays it as HLS. */
+  agentId?: string;
   kind: StreamKind;
   /** Main stream (HLS playlist, WHEP endpoint, MJPEG or JPEG URL, rtsp://…). */
   url?: string;
@@ -346,6 +350,8 @@ export interface CameraStreamDef {
   password?: SecretRef;
   /** Snapshot cameras: seconds between pictures. */
   refreshSeconds?: number;
+  /** RTSP via an agent: re-encode to H.264 (for H.265 cameras; costs agent CPU). */
+  transcode?: boolean;
 }
 
 /** An area of the picture where detections are ignored (sky, a reflective sign, a flag). */
@@ -574,6 +580,9 @@ export interface PackageDef {
   vaEngines?: VaEngineDef[];
   /** Coordinates, 3D asset library, placements, imagery and geofences. */
   site?: SiteDef;
+  /** On-site agents and the relay they connect through. */
+  agents?: AgentDef[];
+  relay?: RelayDef;
 }
 
 /** A published, immutable version of a workspace's definitions. */
@@ -671,4 +680,108 @@ export interface ConnectorManifest {
   settingsSchema: Record<string, unknown>;
   capabilities: ConnectorCapability[];
   runsOn: ('cloud' | 'agent' | 'browser')[];
+}
+
+// ───────────────────────── on-site agents ─────────────────────────
+
+/** The agent version this platform build ships (agents report theirs; older ones are offered an update). */
+export const AGENT_VERSION = '0.6.0';
+
+/**
+ * A program installed on the mine or port network (Docker) that reads local
+ * systems: PLCs over OPC UA and Modbus, plant databases, cameras. It only
+ * dials out, to the relay; nothing on site has to accept connections.
+ */
+export interface AgentDef {
+  id: string;
+  label: string;
+  location?: string;
+  /** SHA-256 (hex) of the agent's public key, once its pairing was approved. */
+  keyFingerprint?: string;
+  /** An open pairing: SHA-256 (hex) of the one-time code and when it stops working (ms). */
+  pairing?: { codeHash: string; expiresAt: number };
+  /** Most the agent keeps on disk while the link is down (MB). */
+  bufferMb?: number;
+  enabled: boolean;
+}
+
+/** Where agents and the platform meet. Only outbound connections from both sides. */
+export interface RelayDef {
+  /** wss:// address of the relay (ws:// only for local development). */
+  url: string;
+  /** The workspace's relay key (platform side), from the secret store. */
+  key?: SecretRef;
+}
+
+/** What an agent is told to run. */
+export interface AgentConfig {
+  agentId: string;
+  label: string;
+  sources: SourceDef[];
+  /** Cameras whose RTSP stream the agent relays as HLS. */
+  cameras: { id: string; label: string; url: string; username?: string; password?: SecretRef; transcode?: boolean }[];
+  bufferMb: number;
+  /** Latest agent version known to the platform. */
+  latestVersion: string;
+}
+
+export interface AgentCameraStatus {
+  state: 'ok' | 'starting' | 'down';
+  lastSegmentAt: number | null;
+  segments: number;
+  codec?: string;
+  error?: string;
+}
+
+export interface AgentHealth {
+  version: string;
+  startedAt: number;
+  host: { name: string; os: string; arch: string; cpus: number; memMb: number; container: boolean };
+  /** Share of one CPU used by the agent over the last interval (0..n). */
+  cpu: number;
+  /** Resident memory of the agent (MB). */
+  rssMb: number;
+  buffer: { records: number; bytes: number; oldest: number | null; dropped: number; capMb: number };
+  sources: SourceStatus[];
+  cameras: Record<string, AgentCameraStatus>;
+  link: { connectedAt: number | null; reconnects: number; rttMs: number | null };
+}
+
+/** Agent → platform (through the relay). */
+export type AgentMessage =
+  | { t: 'hello'; agentId: string; publicKey: string; fingerprint: string; pairingCode?: string; version: string; host: AgentHealth['host']; bufferId: string }
+  | { t: 'proof'; signature: string }
+  | { t: 'records'; bufferId: string; seq: number; envelopes: Envelope[] }
+  | { t: 'health'; health: AgentHealth }
+  | { t: 'reply'; id: string; ok: boolean; result?: unknown; error?: string }
+  | { t: 'pong'; at: number };
+
+/** Operations the Studio can ask an agent to run. */
+export type AgentCall =
+  | { op: 'test'; source: SourceDef }
+  | { op: 'discover'; source: SourceDef }
+  | { op: 'netcheck' }
+  | { op: 'logs' }
+  | { op: 'restart' }
+  | { op: 'find-cameras'; seconds?: number };
+
+/** Platform → agent (through the relay). */
+export type PlatformMessage =
+  | { t: 'challenge'; nonce: string }
+  | { t: 'welcome'; config: AgentConfig }
+  | { t: 'config'; config: AgentConfig }
+  | { t: 'pending'; message: string }
+  | { t: 'reject'; reason: string }
+  | { t: 'ack'; bufferId: string; seq: number }
+  | { t: 'call'; id: string; call: AgentCall }
+  | { t: 'ping'; at: number }
+  | { t: 'waiting'; reason: string };
+
+/** A camera found on the site network (WS-Discovery / ONVIF). */
+export interface FoundCamera {
+  address: string;
+  xaddrs: string[];
+  name?: string;
+  hardware?: string;
+  location?: string;
 }

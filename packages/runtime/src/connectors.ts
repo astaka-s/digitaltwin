@@ -59,6 +59,8 @@ interface Running {
   /** When the source started (for the first record's grace period). */
   windowStartAt: number;
   sampledAt: Record<string, number>;
+  /** Run by an on-site agent: records and health arrive over the agent link. */
+  remote?: boolean;
 }
 
 /** Runs the configured sources through their connector plugins and tracks their health. */
@@ -87,7 +89,7 @@ export class ConnectorHost {
   sync(sources: SourceDef[]) {
     const want = new Map(sources.filter((s) => s.enabled).map((s) => [s.id, s]));
     for (const [id, r] of this.running) {
-      if (!want.has(id) || JSON.stringify(want.get(id)!.settings) !== JSON.stringify(r.source.settings) || want.get(id)!.connector !== r.source.connector) {
+      if (!want.has(id) || JSON.stringify(want.get(id)!.settings) !== JSON.stringify(r.source.settings) || want.get(id)!.connector !== r.source.connector || want.get(id)!.runsOn !== r.source.runsOn || want.get(id)!.agentId !== r.source.agentId) {
         r.instance.stop();
         this.running.delete(id);
       }
@@ -96,6 +98,19 @@ export class ConnectorHost {
       const status: SourceStatus = { sourceId: s.id, state: 'off', rate: 0, lastSeen: null, errors: 0, samples: {} };
       if (!s.enabled || this.running.has(s.id)) {
         if (!s.enabled) this.running.delete(s.id);
+        continue;
+      }
+      if (this.remoteRunner && s.runsOn === 'agent') {
+        this.running.set(s.id, {
+          source: s,
+          instance: { stop() {} },
+          status: { ...status, state: 'down', lastError: s.agentId ? `Waiting for agent ${s.agentId}.` : 'Choose the on-site agent that runs this source.' },
+          windowCount: 0,
+          windowStart: Date.now(),
+          windowStartAt: Date.now(),
+          sampledAt: {},
+          remote: true,
+        });
         continue;
       }
       const plugin = this.plugins.get(s.connector);
@@ -158,7 +173,7 @@ export class ConnectorHost {
         r.status.rate = Math.round((r.windowCount * 1000) / span);
         r.windowCount = 0;
         r.windowStart = now;
-        if (r.status.state !== 'down') {
+        if (r.status.state !== 'down' && !r.remote) {
           // Quiet is fine for one-off loads; polled sources get three intervals' grace.
           const grace = Math.max(10_000, Number(r.source.settings.pollSeconds ?? 0) * 3000);
           const silent = r.source.settings.mode !== 'once' && (r.status.lastSeen === null ? now - r.windowStartAt > grace : now - r.status.lastSeen > grace);
@@ -166,6 +181,29 @@ export class ConnectorHost {
         }
       }
     }
+  }
+
+  /**
+   * Agent-run sources are not started here: set by the platform when an agent
+   * link exists (the browser demo and the server runtime). Elsewhere (the
+   * agent itself) every source with a plugin runs locally.
+   */
+  remoteRunner = false;
+
+  /** A record from the agent that runs this source. */
+  remoteRecord(sourceId: string, e: Envelope) {
+    const r = this.running.get(sourceId);
+    if (!r?.remote) return false;
+    this.record(r, e);
+    return true;
+  }
+
+  /** Health of an agent-run source, as the agent (or the link) reports it. */
+  setRemoteStatus(sourceId: string, st: Partial<Pick<SourceStatus, 'state' | 'lastError' | 'errors'>>) {
+    const r = this.running.get(sourceId);
+    if (!r?.remote) return;
+    Object.assign(r.status, st);
+    if (!st.lastError) r.status.lastError = undefined;
   }
 
   command(sourceId: string, name: string, args?: unknown) {

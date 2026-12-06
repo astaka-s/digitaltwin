@@ -19,7 +19,7 @@ export function StreamPlayer({ stream, sub, className = '', onState }: { stream:
   };
 
   if (stream.kind === 'rtsp' || stream.kind === 'scene') {
-    const msg = stream.kind === 'rtsp' ? 'RTSP does not play in a browser. An on-site agent relays it as WebRTC or HLS.' : 'Simulated camera: its picture comes from the 3D site.';
+    const msg = stream.kind === 'rtsp' ? 'RTSP does not play in a browser. Choose the on-site agent that relays it (and set the relay in the Agents tab).' : 'Simulated camera: its picture comes from the 3D site.';
     return <Note className={className} text={msg} />;
   }
   if (!url) return <Note className={className} text="No stream address yet." />;

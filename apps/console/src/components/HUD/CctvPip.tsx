@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { StreamPlayer } from '@platform/ui';
 import { useTwinStore } from '../../store/useTwinStore';
-import { CCTV } from '../../data/cctvConfig';
+import { CCTV, cctvVersion, onCctvChange } from '../../data/cctvConfig';
+import { twin } from '../../twin/platform';
 import { pipBus, type Detection } from '../../scene/surveillance/pipDetections';
 import { twinApi } from '../../scene/twinApi';
 import { Icon } from './ui';
@@ -20,18 +22,35 @@ export function CctvPip() {
   const overlay = useRef<HTMLCanvasElement>(null);
   const [count, setCount] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  useSyncExternalStore(onCctvChange, cctvVersion);
   const def = sel?.kind === 'camera' ? CCTV.find((c) => c.id === sel.id) : undefined;
+  /** A real camera stream instead of the simulated 3D view. */
+  const real = def?.stream && def.stream.kind !== 'scene' ? def.stream : undefined;
 
   useEffect(() => {
-    if (!def) return;
+    if (!def || real) return;
     twinApi.get()?.setPipElement(viewport.current);
     return () => twinApi.get()?.setPipElement(null);
-  }, [def]);
+  }, [def, real]);
 
   useEffect(() => {
     if (!def) return;
-    return pipBus.subscribe((camId, dets) => {
-      if (camId !== def.id) return;
+    // Real streams: boxes come from the analytics engine's recent detections for this camera.
+    const fromEngine = () => {
+      const now = Date.now();
+      const dets: Detection[] = twin.video.recent
+        .filter((d) => d.camera === def.id && d.box && now - d.at < 4000)
+        .map((d) => ({ x: d.box![0], y: d.box![1], w: d.box![2], h: d.box![3], label: d.label, conf: d.confidence, tone: d.output === 'alert' ? 'alarm' : 'info' }));
+      draw(def.id, dets);
+    };
+    const id = real ? setInterval(fromEngine, 500) : undefined;
+    const off = real ? () => {} : pipBus.subscribe((camId, dets) => draw(camId, dets));
+    return () => {
+      clearInterval(id);
+      off();
+    };
+    function draw(camId: string, dets: Detection[]) {
+      if (camId !== def!.id) return;
       const cv = overlay.current;
       if (!cv) return;
       const W = cv.clientWidth;
@@ -78,8 +97,8 @@ export function CctvPip() {
         g.fillText(text, x + 4, ty + 11);
       }
       setCount(dets.length);
-    });
-  }, [def]);
+    }
+  }, [def, real]);
 
   if (!def) return null;
   const idx = CCTV.findIndex((c) => c.id === def.id);
@@ -116,14 +135,15 @@ export function CctvPip() {
       </div>
       {/* Transparent hole: the WebGL canvas renders the CCTV view underneath. */}
       <div ref={viewport} className="relative aspect-video w-full">
+        {real && <StreamPlayer stream={real} sub={!expanded} className="absolute inset-0" />}
         <canvas ref={overlay} className="absolute inset-0 h-full w-full" />
         <div className="scanlines pointer-events-none absolute inset-0" />
         <div className="pointer-events-none absolute left-2 top-2 font-mono text-[10px] text-white/85 [text-shadow:0_1px_2px_#000]">
-          REC ● {def.ptz ? 'PTZ' : 'FIXED'} · {def.fov}° · 1080p25
+          REC ● {def.ptz ? 'PTZ' : 'FIXED'} · {def.fov}° · {real ? real.kind.toUpperCase() : '1080p25'}
         </div>
         <PipClock />
         <div className="pointer-events-none absolute bottom-2 left-2 font-mono text-[10px] text-white/85 [text-shadow:0_1px_2px_#000]">
-          {count} objects · edge NPU · 38 ms
+          {count} objects · {real ? 'analytics engine' : 'edge NPU · 38 ms'}
         </div>
       </div>
       <div className="flex items-center gap-2 bg-ink-900/95 px-3 py-2 text-[11px]">
@@ -133,6 +153,11 @@ export function CctvPip() {
         <span className="text-ink-400">
           Range {def.range} m · mast {def.mastHeight} m
         </span>
+        {def.vmsUrl && (
+          <a href={def.vmsUrl} target="_blank" rel="noreferrer" className="ml-auto text-cctv hover:underline">
+            Recordings
+          </a>
+        )}
       </div>
     </div>
   );

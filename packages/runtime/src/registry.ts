@@ -100,8 +100,8 @@ export class Registry {
     const untouched = s?.versions.length === 1 && s.versions[0].publishedBy === 'system';
     if (s?.versions.length && !(untouched && s.versions[0].definition.version !== this.seed.version)) {
       // Stored definitions win: once anyone has published, they are the client's.
-      this.versions = s.versions;
-      this.draftDef = s.draft;
+      this.versions = s.versions.map((v) => ({ ...v, definition: withNewSections(v.definition, this.seed) }));
+      this.draftDef = s.draft && withNewSections(s.draft, this.seed);
     } else {
       // First run, or a newer package release over an install nobody has edited.
       this.versions = [{ version: 1, publishedAt: Date.now(), publishedBy: 'system', note: `Installed package ${this.seed.name} ${this.seed.version}`, definition: this.seed }];
@@ -172,4 +172,21 @@ export class Registry {
   private emit() {
     for (const l of this.listeners) l();
   }
+}
+
+/**
+ * Definitions saved before a section existed (cameras and video analytics came
+ * in a later release) get that section from the package, with what it needs:
+ * its object types and sources. Anything the client already has is kept.
+ */
+export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
+  if (d.cameras !== undefined || !seed.cameras) return d;
+  const needSources = new Set((seed.vaEngines ?? []).map((e) => e.source));
+  return {
+    ...d,
+    cameras: seed.cameras,
+    vaEngines: seed.vaEngines,
+    objectTypes: [...d.objectTypes, ...seed.objectTypes.filter((t) => t.id === 'camera' && !d.objectTypes.some((x) => x.id === t.id))],
+    sources: [...d.sources, ...seed.sources.filter((x) => needSources.has(x.id) && !d.sources.some((y) => y.id === x.id))],
+  };
 }

@@ -1,4 +1,5 @@
-import type { AuditEntry, PipelineStats, SourceStatus, WebhookDelivery } from '@platform/contracts';
+import type { AuditEntry, PipelineStats, SourceStatus, VaDetection, WebhookDelivery } from '@platform/contracts';
+import type { VaEngineStats } from './video';
 import type { ApiLogEntry } from './api';
 import type { WebhookStats } from './webhooks';
 import type { Platform } from './platform';
@@ -29,6 +30,8 @@ export interface RuntimeReport {
   /** Outbound integrations, when started. */
   webhooks?: { deliveries: WebhookDelivery[]; stats: Record<string, WebhookStats> };
   api?: ApiLogEntry[];
+  /** Video analytics: counters per engine and recent detections (with whether a still is kept). */
+  video?: { stats: Record<string, VaEngineStats>; recent: (VaDetection & { still?: boolean })[] };
 }
 
 const key = (ws: string) => `platform.runtime.${ws}`;

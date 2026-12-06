@@ -9,13 +9,6 @@ const COPY: Partial<Record<TabId, { icon: string; title: string; phase: string; 
     body: 'A small program installed at the mine or port that reads local systems (PLCs, historians, cameras) and sends data out, buffering through network drops.',
     items: ['Register an agent with a one-time code', 'See its health, version and buffered records', 'Choose which sources run on it', 'Update it remotely'],
   },
-  cameras: {
-    icon: 'cctv',
-    title: 'Cameras & AI',
-    phase: 'Phase 5',
-    body: 'Video streams and results from video analytics (PPE, proximity, fatigue, spillage) become objects and alerts like any other data.',
-    items: ['Add RTSP / ONVIF cameras and place them on the site', 'Connect an analytics API and map its detections', 'Link detections to vehicles and zones', 'Clip and evidence retention rules'],
-  },
   site3d: {
     icon: 'cube',
     title: 'Site & 3D',

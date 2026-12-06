@@ -15,3 +15,6 @@ export { WebhookDispatcher, deliver, eventMatches, hmacSha256, sha256Hex, type W
 export { ApiHandler, callBrowserApi, startBrowserApiBridge, can, type ApiRequest, type ApiResponse, type ApiLogEntry } from './api';
 export { openApi, graphqlSdl, odataMetadata, typescriptClient } from './specs';
 export { startIntegrations } from './integrations';
+export { VideoAnalytics, cameraAim, inPolygon, thresholdFor, type VaCounters, type VaEngineStats } from './video';
+export { withNewSections } from './registry';
+export { startBrowserMediaService, callBrowserMedia, type MediaRequest, type MediaResponse } from './media';

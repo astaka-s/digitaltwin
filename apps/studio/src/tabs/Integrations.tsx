@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EVENT_TYPES } from '@platform/runtime';
 import { Card } from '../components/common';
 import { useStudio, useWorking } from '../state/studio';
@@ -17,6 +17,14 @@ const SECTIONS: { id: Section; label: string; sub: string }[] = [
 /** Outbound: how other systems read the twin, hear about changes, and show it. */
 export function IntegrationsTab() {
   const [section, setSection] = useState<Section>(() => (SECTIONS.some((s) => s.id === location.hash.split('/')[1]) ? (location.hash.split('/')[1] as Section) : 'api'));
+  useEffect(() => {
+    const on = () => {
+      const s = location.hash.split('/')[1] as Section;
+      if (location.hash.startsWith('#integrations') && SECTIONS.some((x) => x.id === s)) setSection(s);
+    };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
   const go = (s: Section) => {
     setSection(s);
     history.replaceState(null, '', `#integrations/${s}`);

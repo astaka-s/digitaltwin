@@ -23,6 +23,23 @@ export const simulatorManifest: ConnectorManifest = {
   runsOn: ['browser'],
 };
 
+/** Demo video-analytics engine: detections from the simulated cameras of the 3D site. */
+export const edgeAiManifest: ConnectorManifest = {
+  id: 'edge-ai-demo',
+  label: 'Edge AI analytics (demo)',
+  version: '1.0.0',
+  icon: 'cctv',
+  protocol: 'Built in',
+  category: 'demo',
+  description: 'Detections (people, PPE, vehicles, smoke, spillage) from the simulated site cameras, with realistic false alarms.',
+  settingsSchema: {
+    type: 'object',
+    properties: { falseAlarms: { type: 'number', title: 'False alarms per camera per minute', default: 2, minimum: 0, maximum: 20 } },
+  },
+  capabilities: ['stream'],
+  runsOn: ['browser'],
+};
+
 export const serverManifests: ConnectorManifest[] = [
   {
     id: 'webhook',
@@ -111,6 +128,26 @@ export const serverManifests: ConnectorManifest[] = [
       },
     },
     capabilities: ['test', 'stream'],
+    runsOn: ['agent'],
+  },
+  {
+    id: 'onvif',
+    label: 'IP cameras (ONVIF / RTSP)',
+    version: '1.0.0',
+    icon: 'cctv',
+    protocol: 'ONVIF Profile S/T · RTSP',
+    category: 'cameras',
+    description: 'Finds cameras on the site network, reads their streams and PTZ position, and relays video to browsers as WebRTC or HLS.',
+    settingsSchema: {
+      type: 'object',
+      properties: {
+        subnet: { type: 'string', title: 'Search the network', description: 'e.g. 10.20.0.0/24. Empty: the agent\'s own network.' },
+        username: { type: 'string', title: 'Camera user' },
+        password: { type: 'string', title: 'Camera password', format: 'secret' },
+        relay: { type: 'string', title: 'Send video to browsers as', enum: ['webrtc', 'hls'], 'x-labels': ['WebRTC (low delay)', 'HLS (works everywhere)'], default: 'webrtc' },
+      },
+    },
+    capabilities: ['test', 'discover', 'stream'],
     runsOn: ['agent'],
   },
 ];

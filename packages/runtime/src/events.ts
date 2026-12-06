@@ -14,6 +14,7 @@ export const EVENT_TYPES: { type: EventType; label: string; doc: string }[] = [
   { type: 'alert.closed', label: 'Alert closed', doc: 'An alert was acknowledged by a person or cleared itself.' },
   { type: 'action.executed', label: 'Action executed', doc: 'Someone (or a system) ran an action, e.g. acknowledged an alert.' },
   { type: 'object.created', label: 'Object created', doc: 'A new object appeared, e.g. a new truck from the fleet system.' },
+  { type: 'detection.created', label: 'Camera detection', doc: 'A video-analytics engine saw something that passed its rules: a person without a hard hat, smoke, a spill. Alert classes also open an alert.' },
   { type: 'object.changed', label: 'Object changed', doc: 'Any property of an object changed. Frequent: use a throttle and a condition.' },
 ];
 
@@ -79,6 +80,7 @@ export class EventHub {
         const t = setInterval(() => this.sweep(), 1000);
         return () => clearInterval(t);
       })(),
+      this.p.video.onDetection((d) => this.emit('detection.created', this.p.objects.get(d.camera), { ...d }, d.at)),
       this.p.onAction((a) => this.emit('action.executed', a.objectIds[0] ? this.p.objects.get(a.objectIds[0]) : undefined, { action: a.action, actor: a.actor, ok: a.ok, objectIds: a.objectIds, params: a.params, message: a.message }, a.ts)),
     );
   }

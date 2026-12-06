@@ -3,7 +3,7 @@ import type { ConnectionTest, SourceDef } from '@platform/contracts';
 import { Icon } from '@platform/ui';
 import { ago, Button, Card, Chip, Dot, Empty, sampleText } from '../components/common';
 import { SchemaForm } from '../components/SchemaForm';
-import { typesOfStream } from '../lib/model';
+import { typesOfStream, vaEngineOf } from '../lib/model';
 import { discoverSource, manifestOf, missingSettings, runsInBrowser, testable, testSource } from '../lib/sources';
 import { isLive, useStudio, useWorking } from '../state/studio';
 import { getPath } from '@platform/runtime';
@@ -53,7 +53,7 @@ export function SourcesTab() {
                   <div className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-ink-400">
                     <span>{manifestOf(s.connector)?.label ?? s.connector}</span>
                     <span>· {s.streams.length} stream{s.streams.length === 1 ? '' : 's'}</span>
-                    {!mapped && <span className="text-warn">· not mapped</span>}
+                    {!mapped && (vaEngineOf(def, s.id) ? <span>· read by AI engine</span> : <span className="text-warn">· not mapped</span>)}
                     {st && live && s.enabled && <span className="tabular">· {Math.round(st.rate).toLocaleString()}/s</span>}
                     {!s.enabled && <span>· paused</span>}
                   </div>

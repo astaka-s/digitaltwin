@@ -8,6 +8,12 @@ export interface Detection {
   label: string;
   conf: number;
   tone: 'ok' | 'warn' | 'alarm' | 'info';
+  /** Detection class for the analytics engine (person, no-hardhat, vehicle, …). */
+  cls?: string;
+  /** What was detected (object id), so the engine reports it once per sighting. */
+  track?: string;
+  /** Where it is on site. */
+  pos?: [number, number, number];
 }
 
 type Cb = (cameraId: string, d: Detection[]) => void;

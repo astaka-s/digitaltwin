@@ -262,7 +262,7 @@ export function zoneOf(x: number, z: number): Zone {
 }
 
 function nearestCamera(x: number, z: number) {
-  let best = CCTV[0].id;
+  let best = CCTV[0]?.id ?? "CAM-01";
   let bd = Infinity;
   for (const c of CCTV) {
     const d = Math.hypot(c.target.x - x, c.target.z - z);

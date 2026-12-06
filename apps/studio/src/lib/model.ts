@@ -72,13 +72,18 @@ export const typesOfStream = (def: PackageDef, source: string, stream: string) =
 /** Properties not written by any mapping and not derived: shown as "not fed". */
 export function unfed(def: PackageDef, t: ObjectTypeDef): PropertyDef[] {
   const fed = new Set(def.mappings.filter((m) => m.objectType === t.id).flatMap((m) => m.fields.map((f) => f.property)));
+  // Camera objects are kept by the platform from the camera definitions and analytics.
+  if (t.id === 'camera' && def.cameras) return [];
   return t.properties.filter((p) => !p.derive && !fed.has(p.id));
 }
+
+/** A source stream read by a video-analytics engine (it needs no mapping). */
+export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => def.vaEngines?.find((e) => e.source === source && (stream === undefined || e.stream === stream));
 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook';
+  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -147,6 +152,8 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Link', pub.linkTypes, draft.linkTypes);
   coll('API client', pub.integrations?.apiClients ?? [], draft.integrations?.apiClients ?? []);
   coll('Webhook', pub.integrations?.webhooks ?? [], draft.integrations?.webhooks ?? []);
+  coll('Camera', pub.cameras ?? [], draft.cameras ?? []);
+  coll('AI engine', pub.vaEngines ?? [], draft.vaEngines ?? []);
   return out;
 }
 
@@ -299,6 +306,41 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     if (w.events.includes('object.changed') && !w.throttleSeconds && !w.condition?.trim())
       out.push({ level: 'warning', where, message: '"Object changed" fires many times a second for moving trucks. Add a condition or a throttle.' });
     if (w.secret && venv.hasSecret && !venv.hasSecret(w.secret.secret)) out.push({ level: 'warning', where, message: 'Its signing secret is not stored in this browser.' });
+  }
+  const camIds = new Set<string>();
+  for (const c of def.cameras ?? []) {
+    const where = `Camera ${c.label || c.id}`;
+    if (camIds.has(c.id)) out.push({ level: 'error', where, message: `Two cameras share the id "${c.id}".` });
+    camIds.add(c.id);
+    if (!c.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
+    if (!(c.fov >= 5 && c.fov <= 120)) out.push({ level: 'error', where, message: 'Field of view must be between 5° and 120°.' });
+    if (!(c.range > 0)) out.push({ level: 'error', where, message: 'Range must be more than 0 m.' });
+    if (!(c.mastHeight >= 0)) out.push({ level: 'error', where, message: 'Mast height cannot be negative.' });
+    if (!(c.tilt >= -45 && c.tilt <= 90)) out.push({ level: 'error', where, message: 'Tilt must be between -45° (up) and 90° (straight down).' });
+    const st = c.stream;
+    if (st && st.kind !== 'scene') {
+      if (!st.url?.trim()) out.push({ level: 'error', where, message: 'Needs a stream address.' });
+      else if (st.kind === 'rtsp') out.push({ level: 'warning', where, message: 'RTSP plays only through an on-site agent (Agents tab, phase 6). Until then the Console shows no picture for it.' });
+      else if (!/^(https?|wss?):\/\//i.test(st.url)) out.push({ level: 'error', where, message: 'The stream address must start with https://.' });
+      else if (/^http:\/\//i.test(st.url) && !/^http:\/\/(localhost|127\.)/i.test(st.url)) out.push({ level: 'warning', where, message: 'Uses http://: browsers block it on an https:// site. Serve the stream over https://.' });
+      if (st.password && venv.hasSecret && !venv.hasSecret(st.password.secret)) out.push({ level: 'warning', where, message: 'Its camera password is not stored in this browser.' });
+    }
+    for (const m of c.masks ?? []) if (m.points.length < 3) out.push({ level: 'error', where, message: `Mask "${m.label}" needs at least 3 corners.` });
+  }
+  for (const e of def.vaEngines ?? []) {
+    const where = `AI engine ${e.label || e.id}`;
+    const src = def.sources.find((x) => x.id === e.source);
+    if (!src) out.push({ level: 'error', where, message: `Reads source "${e.source}", which does not exist.` });
+    else if (!src.streams.some((x) => x.id === e.stream)) out.push({ level: 'warning', where, message: `Source ${src.label} has no stream "${e.stream}" yet. Detections will be counted once it arrives.` });
+    for (const k of ['camera', 'class', 'confidence'] as const) if (!e.fields[k]?.trim()) out.push({ level: 'error', where, message: `Say which field holds the ${k}.` });
+    const seen = new Set<string>();
+    for (const r of e.classes) {
+      if (seen.has(r.class)) out.push({ level: 'error', where, message: `Class "${r.class}" is set up twice.` });
+      seen.add(r.class);
+      if (!(r.minConfidence >= 0 && r.minConfidence <= 1)) out.push({ level: 'error', where, message: `${r.label}: minimum confidence must be between 0 and 1.` });
+      if (r.output === 'alert' && !r.cooldownSeconds) out.push({ level: 'warning', where, message: `${r.label}: without a cooldown, a person standing in view opens a new alert every few seconds.` });
+    }
+    for (const o of e.overrides ?? []) if (!camIds.has(o.camera)) out.push({ level: 'error', where, message: `Has a threshold for camera "${o.camera}", which does not exist.` });
   }
   const site = def.objectTypes.find((t) => t.id === 'site');
   for (const k of def.kpis) {

@@ -268,7 +268,7 @@ export interface ApiClientDef {
   enabled: boolean;
 }
 
-export type EventType = 'object.created' | 'object.changed' | 'level.changed' | 'alert.opened' | 'alert.closed' | 'action.executed';
+export type EventType = 'object.created' | 'object.changed' | 'level.changed' | 'alert.opened' | 'alert.closed' | 'action.executed' | 'detection.created';
 
 /** A platform event, CloudEvents-style. Webhook bodies are this shape. */
 export interface PlatformEvent {
@@ -323,6 +323,107 @@ export interface WebhookDelivery {
 // ───────────────────────── packages ─────────────────────────
 
 /** Everything that describes one kind of operation; reusable across sites. */
+// ───────────────────────── cameras and video analytics ─────────────────────────
+
+/** How a camera's picture reaches a browser. RTSP needs an on-site agent to relay it. */
+export type StreamKind = 'scene' | 'hls' | 'webrtc' | 'mjpeg' | 'snapshot' | 'rtsp';
+
+export interface CameraStreamDef {
+  kind: StreamKind;
+  /** Main stream (HLS playlist, WHEP endpoint, MJPEG or JPEG URL, rtsp://…). */
+  url?: string;
+  /** Lower-resolution stream for tiles and the camera wall. */
+  subUrl?: string;
+  username?: string;
+  password?: SecretRef;
+  /** Snapshot cameras: seconds between pictures. */
+  refreshSeconds?: number;
+}
+
+/** An area of the picture where detections are ignored (sky, a reflective sign, a flag). */
+export interface CameraMaskDef {
+  id: string;
+  label: string;
+  /** Polygon in picture coordinates, 0..1 from the top left. */
+  points: [number, number][];
+  /** Only these classes are ignored there; none: all. */
+  classes?: string[];
+}
+
+export interface CameraDef {
+  id: string;
+  label: string;
+  zone?: string;
+  /** Mount position in site coordinates (m): east and south of the site origin. */
+  x: number;
+  z: number;
+  /** Absolute height of the mount base when it stands on a structure; omitted: on the ground. */
+  mountY?: number;
+  mastHeight: number;
+  /** Compass bearing of the view, degrees (0 north, 90 east). */
+  heading: number;
+  /** Degrees below the horizon (negative looks up). */
+  tilt: number;
+  /** Vertical field of view, degrees (16:9 picture). */
+  fov: number;
+  /** How far the analytics are trusted, m. */
+  range: number;
+  /** Distance to the point the camera is watching, m (PTZ home position). Default: 60% of range. */
+  focus?: number;
+  ptz: boolean;
+  /** Analytics profile shown on the feed, e.g. "PPE check". */
+  profile?: string;
+  profileLabel?: string;
+  stream?: CameraStreamDef;
+  /** Link to the recording in the video management system. */
+  vmsUrl?: string;
+  masks?: CameraMaskDef[];
+  enabled: boolean;
+}
+
+/** What one detection class becomes. */
+export interface VaClassRule {
+  class: string;
+  label: string;
+  /** alert: also opens an Alert; record: counted, reviewable and sent as an event; ignore: dropped. */
+  output: 'alert' | 'record' | 'ignore';
+  severity: 'critical' | 'warning' | 'info';
+  /** 0..1 */
+  minConfidence: number;
+  /** No new alert for the same camera and class within this many seconds. */
+  cooldownSeconds?: number;
+}
+
+/** A video-analytics engine: detections arrive on a source stream and become records and alerts. */
+export interface VaEngineDef {
+  id: string;
+  label: string;
+  source: string;
+  stream: string;
+  /** Where each value is in a detection record. */
+  fields: { camera: string; class: string; confidence: string; box?: string; time?: string; track?: string };
+  classes: VaClassRule[];
+  /** Stricter or looser thresholds for one camera. */
+  overrides?: { camera: string; class?: string; minConfidence: number }[];
+  enabled: boolean;
+}
+
+/** A detection after the engine's rules: what is counted, reviewed and sent. */
+export interface VaDetection {
+  id: string;
+  engine: string;
+  camera: string;
+  class: string;
+  label: string;
+  confidence: number;
+  /** x, y, w, h in picture coordinates (0..1). */
+  box?: [number, number, number, number];
+  at: number;
+  track?: string;
+  output: 'alert' | 'record';
+  alertId?: string;
+}
+
 export interface PackageDef {
   id: string;
   name: string;
@@ -338,6 +439,10 @@ export interface PackageDef {
   mappings: MappingDef[];
   /** API clients and webhooks of the workspace (optional: packages ship none). */
   integrations?: IntegrationsDef;
+  /** Cameras of the site (placement, stream, masks). */
+  cameras?: CameraDef[];
+  /** Video-analytics engines and their class rules. */
+  vaEngines?: VaEngineDef[];
 }
 
 /** A published, immutable version of a workspace's definitions. */

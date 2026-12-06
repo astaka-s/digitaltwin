@@ -4,6 +4,7 @@ import { MappingEngine } from './mapping';
 import { ConnectorHost, noEnv, type Connector, type ConnectorEnv } from './connectors';
 import { Registry, type RegistryStorage } from './registry';
 import { lineageOf, type Lineage } from './lineage';
+import { VideoAnalytics } from './video';
 import { describeObject, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 
 export interface PlatformOptions {
@@ -37,6 +38,8 @@ export class Platform {
   readonly objects = new ObjectStore();
   readonly sources: ConnectorHost;
   readonly mapping: MappingEngine;
+  /** Detections from video-analytics engines → records, alerts and camera counters. */
+  readonly video: VideoAnalytics;
   readonly audit: AuditEntry[] = [];
   /** Runtime clock in seconds (advances with tick, stops when paused). */
   time = 0;
@@ -51,8 +54,10 @@ export class Platform {
     this.fns = o.functions;
     this.registry = new Registry(o.storage, o.seed);
     this.mapping = new MappingEngine(this.objects);
+    this.video = new VideoAnalytics(this.objects);
     this.sources = new ConnectorHost((e) => {
       this.mapping.apply(e);
+      this.video.handle(e);
       for (const l of this.recordListeners) l(e);
     }, o.env ?? noEnv);
     for (const c of o.connectors) this.sources.register(c);
@@ -76,6 +81,7 @@ export class Platform {
     if (cur.version === this.applied) return;
     this.applied = cur.version;
     this.mapping.load(cur.definition.mappings, cur.definition.objectTypes);
+    this.video.load(cur.definition);
     this.objects.holdFlush = true;
     this.sources.sync(cur.definition.sources);
     this.objects.holdFlush = false;

@@ -1,13 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useTwinStore } from '../../store/useTwinStore';
-import { CCTV, type CctvDef } from '../../data/cctvConfig';
+import { CCTV, cctvVersion, onCctvChange, type CctvDef } from '../../data/cctvConfig';
 import { thumbRegistry, wallRegistry } from '../../scene/surveillance/pipDetections';
 import { Panel } from './Panel';
+import { StreamPlayer } from '@platform/ui';
 
 /** Bottom-right wall of live CCTV thumbnails; click one to open the large view. */
 export function CameraWall() {
   const selected = useTwinStore((s) => (s.selection?.kind === 'camera' ? s.selection.id : null));
   const alerts = useTwinStore((s) => s.alerts);
+  useSyncExternalStore(onCctvChange, cctvVersion);
   const alarmed = new Set(alerts.filter((a) => !a.acknowledged && a.severity !== 'info' && a.cameraId).map((a) => a.cameraId!));
 
   return (
@@ -49,6 +51,7 @@ function Tile({ def, selected, alarm }: { def: CctvDef; selected: boolean; alarm
         selected ? 'ring-2 ring-amber' : alarm ? 'ring-alarm/80' : 'ring-ink-600/60 hover:ring-cctv/70'
       }`}
     >
+      {def.stream && def.stream.kind !== 'scene' && <StreamPlayer stream={def.stream} sub className="pointer-events-none absolute inset-0" />}
       <div className="scanlines pointer-events-none absolute inset-0 opacity-60" />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 bg-gradient-to-b from-black/70 to-transparent px-1.5 pb-2 pt-1">
         <span className={`h-1.5 w-1.5 rounded-full ${alarm ? 'bg-alarm pulse-alarm' : 'bg-alarm/90'}`} />

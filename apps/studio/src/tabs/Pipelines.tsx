@@ -3,6 +3,7 @@ import type { Envelope, MappingDef, ObjectRecord, PipelineStats } from '@platfor
 import { previewPipeline } from '@platform/runtime';
 import { ago, Button, Card, Chip, Dot, Empty, sampleText } from '../components/common';
 import { isLive, useStudio, useWorking } from '../state/studio';
+import { vaEngineOf } from '../lib/model';
 import { ChecksEditor, ComputedEditor, FieldsEditor, FilterEditor, type EditMapping } from './pipelines/editors';
 
 /**
@@ -26,7 +27,7 @@ export function PipelinesTab() {
   const live = isLive(report);
   const typeLabel = (id: string) => def.objectTypes.find((t) => t.id === id)?.label ?? id;
   const current = def.mappings.find((m) => m.id === (sel?.kind === 'pipeline' ? sel.id : '')) ?? def.mappings.find((m) => !m.source.startsWith('demo')) ?? def.mappings[0];
-  const unmapped = report?.unmapped.filter(([, n]) => n > 0) ?? [];
+  const unmapped = report?.unmapped.filter(([k, n]) => n > 0 && !vaEngineOf(def, k.split('/')[0], k.split('/')[1])) ?? [];
 
   const groups = useMemo(() => {
     const out = new Map<string, MappingDef[]>();

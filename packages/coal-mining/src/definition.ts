@@ -1,4 +1,4 @@
-import type { FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SourceDef, StreamDef, Transform } from '@platform/contracts';
+import type { CameraDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
 
 /**
  * Coal Mining package: the operation modelled as objects (ISA-95 terms where
@@ -6,8 +6,9 @@ import type { FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, Prope
  * this in the Studio; the Console only ever sees the published result.
  */
 
-export const PACKAGE_VERSION = '0.1.2';
+export const PACKAGE_VERSION = '0.1.3';
 export const DEMO_SOURCE = 'demo-simulator';
+export const EDGE_AI_SOURCE = 'edge-ai';
 
 // ───────────────────────── property helpers ─────────────────────────
 
@@ -454,6 +455,39 @@ const objectTypes: ObjectTypeDef[] = [
     ],
   },
   {
+    id: 'camera',
+    label: 'Camera',
+    plural: 'Cameras',
+    icon: 'cctv',
+    titleTemplate: '{name}',
+    kindProperty: 'profile',
+    zoneProperty: 'zone',
+    statusProperty: 'state',
+    render3d: { kind: 'marker' },
+    properties: [
+      str('name', 'Name', { systemOfRecord: 'platform' }),
+      str('zone', 'Area', { systemOfRecord: 'platform' }),
+      str('profile', 'Analytics', { systemOfRecord: 'platform', cardOrder: 1 }),
+      prop('state', 'State', 'enum', {
+        systemOfRecord: 'platform',
+        enum: [
+          { value: 'online', label: 'Online', level: 'ok' },
+          { value: 'disabled', label: 'Turned off', level: 'warn' },
+          { value: 'needs-agent', label: 'Needs an on-site agent', level: 'warn' },
+        ],
+      }),
+      str('stream', 'Stream', { systemOfRecord: 'platform' }),
+      num('detectionsToday', 'Detections today', '', { systemOfRecord: 'platform', cardOrder: 2 }),
+      num('alertsToday', 'Alerts today', '', { systemOfRecord: 'platform', cardOrder: 3 }),
+      str('lastClass', 'Last detection', { systemOfRecord: 'platform', cardOrder: 4 }),
+      prop('lastDetectionAt', 'Last detection at', 'timestamp', { systemOfRecord: 'platform' }),
+      num('heading', 'Heading', '°', { systemOfRecord: 'platform' }),
+      num('fov', 'Field of view', '°', { systemOfRecord: 'platform' }),
+      num('range', 'Range', 'm', { systemOfRecord: 'platform' }),
+      common.position,
+    ],
+  },
+  {
     id: 'alert',
     label: 'Alert',
     plural: 'Alerts',
@@ -656,6 +690,70 @@ const mappings: MappingDef[] = streams.map((s) => ({
   ].map((f) => (s.ifEmpty?.includes(f.property) ? { ...f, write: 'if-empty' as const } : f)),
 }));
 
+// ───────────────────────── cameras and video analytics ─────────────────────────
+
+const cam = (o: Omit<CameraDef, 'enabled' | 'stream'> & Partial<Pick<CameraDef, 'stream'>>): CameraDef => ({ stream: { kind: 'scene' }, enabled: true, ...o });
+
+/** Site cameras. Position in site metres (east, south of the origin); heading is a compass bearing. */
+const cameras: CameraDef[] = [
+  cam({ id: 'CAM-01', label: 'Pit Loading Face PTZ', zone: 'pit', x: 516.2, z: 311.5, mastHeight: 9, heading: 34.6, tilt: 6.2, fov: 44, range: 95, focus: 56, ptz: true, profile: 'excavator', profileLabel: 'Excavator Swing Zone & Truck Spotting' }),
+  cam({ id: 'CAM-02', label: 'Highwall Slope Monitor', zone: 'pit', x: 156.2, z: 328.6, mastHeight: 10, heading: 201.1, tilt: -6, fov: 50, range: 646, focus: 572, ptz: false, profile: 'highwall', profileLabel: 'Highwall Crest Deformation Watch' }),
+  cam({ id: 'CAM-03', label: 'Ramp Exit / Haul Road', zone: 'haul', x: 1161.9, z: 1152.3, mastHeight: 8, heading: 303.8, tilt: 8.7, fov: 46, range: 130, focus: 112, ptz: true, profile: 'haul-speed', profileLabel: 'Truck Speed & Driver Fatigue Analytics' }),
+  cam({ id: 'CAM-04', label: 'Weighbridge WB-01', zone: 'haul', x: 2213, z: 1714, mastHeight: 7, heading: 321.3, tilt: 11.5, fov: 52, range: 55, focus: 26, ptz: false, profile: 'haul-speed', profileLabel: 'ANPR & Payload Verification' }),
+  cam({ id: 'CAM-05', label: 'ROM Hopper Dump Station', zone: 'plant', x: 2216.7, z: 1689.7, mastHeight: 10, heading: 36.7, tilt: 6.2, fov: 48, range: 60, focus: 49, ptz: true, profile: 'ppe', profileLabel: 'PPE Check · Hard Hat / Hi-Vis' }),
+  cam({ id: 'CAM-06', label: 'CV-02 Transfer Chute', zone: 'plant', x: 2403, z: 1662, mastHeight: 12, heading: 325, tilt: -1.6, fov: 40, range: 55, focus: 37, ptz: false, profile: 'chute', profileLabel: 'Chute Blockage Monitor' }),
+  cam({ id: 'CAM-07', label: 'Clean Coal Stockpile IR', zone: 'plant', x: 2463, z: 1670, mastHeight: 12, heading: 319, tilt: 6.8, fov: 50, range: 75, focus: 51, ptz: false, profile: 'stockpile-thermal', profileLabel: 'Radiometric Thermal · Self-Heating' }),
+  cam({ id: 'CAM-08', label: 'Jetty Shiploader', zone: 'port', x: 2629.2, z: 14105.9, mountY: -9.2, mastHeight: 12, heading: 149.4, tilt: 16.3, fov: 50, range: 105, focus: 57, ptz: true, profile: 'barge-trim', profileLabel: 'Barge Trim Alignment & Spillage' }),
+];
+
+const edgeAiSource: SourceDef = {
+  id: EDGE_AI_SOURCE,
+  label: 'Edge AI analytics (demo)',
+  connector: 'edge-ai-demo',
+  settings: { falseAlarms: 2 },
+  runsOn: 'browser',
+  owner: 'HSE team',
+  location: 'Edge boxes at each camera',
+  enabled: true,
+  streams: [
+    {
+      id: 'detections',
+      label: 'Detections',
+      rateHz: 0.02,
+      fields: [
+        { path: 'camera', type: 'string' },
+        { path: 'class', type: 'string' },
+        { path: 'confidence', type: 'number' },
+        { path: 'box', type: 'json' },
+        { path: 'track', type: 'string' },
+        { path: 'ts', type: 'timestamp' },
+      ],
+    },
+  ],
+};
+
+const vaEngines: VaEngineDef[] = [
+  {
+    id: 'edge-ai',
+    label: 'Edge AI analytics',
+    source: EDGE_AI_SOURCE,
+    stream: 'detections',
+    fields: { camera: 'camera', class: 'class', confidence: 'confidence', box: 'box', time: 'ts', track: 'track' },
+    classes: [
+      { class: 'no-hardhat', label: 'No hard hat', output: 'alert', severity: 'critical', minConfidence: 0.6, cooldownSeconds: 120 },
+      { class: 'no-hivis', label: 'No hi-vis vest', output: 'alert', severity: 'warning', minConfidence: 0.6, cooldownSeconds: 120 },
+      { class: 'person-in-zone', label: 'Person in exclusion zone', output: 'alert', severity: 'critical', minConfidence: 0.55, cooldownSeconds: 60 },
+      { class: 'smoke', label: 'Smoke or fire', output: 'alert', severity: 'critical', minConfidence: 0.7, cooldownSeconds: 300 },
+      { class: 'spillage', label: 'Spillage', output: 'alert', severity: 'warning', minConfidence: 0.65, cooldownSeconds: 300 },
+      { class: 'person', label: 'Person', output: 'record', severity: 'info', minConfidence: 0.5 },
+      { class: 'vehicle', label: 'Vehicle', output: 'record', severity: 'info', minConfidence: 0.5 },
+      { class: 'animal', label: 'Animal', output: 'ignore', severity: 'info', minConfidence: 0.5 },
+    ],
+    overrides: [{ camera: 'CAM-08', class: 'smoke', minConfidence: 0.85 }],
+    enabled: true,
+  },
+];
+
 // ───────────────────────── KPIs ─────────────────────────
 
 const kpi = (id: string, label: string, property: string, unit: string, o: Partial<KpiDef> = {}): KpiDef => ({ id, label, objectId: 'SITE', property, unit, ...o });
@@ -702,6 +800,8 @@ export const coalMining: PackageDef = {
   ],
   rules: [],
   kpis,
-  sources: [demoSource],
+  sources: [demoSource, edgeAiSource],
   mappings,
+  cameras,
+  vaEngines,
 };

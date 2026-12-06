@@ -92,7 +92,7 @@ apps/
     src/scene/             renderer, zones, terrain, surveillance overlays
     src/components/        HUD panels and analytics
   studio/                  where sources, mappings and the ontology are set up (served at /studio/)
-    src/tabs/              Overview, Sources (+ add-source wizard, quick mapper), Pipelines (builder), Ontology, Integrations
+    src/tabs/              Overview, Sources (+ add-source wizard, quick mapper), Pipelines (builder), Ontology, Cameras & AI, Integrations
 packages/
   contracts/               shared shapes: object/link/action types, sources, mappings, packages, envelopes
   runtime/                 object store, mapping engine, connector host, registry (versions), actions + audit
@@ -115,6 +115,12 @@ packages/
   - **Webhooks** for `level.changed`, `alert.opened`, `alert.closed`, `action.executed`, `object.created` and `object.changed` (CloudEvents 1.0 envelope), filtered by object type and an expression, throttled per object, signed with `X-Signature: sha256=<HMAC>`, retried after 5 s and 30 s. A status level must hold for 3 s before `level.changed` is sent, so a value hovering at a limit does not flap. From the browser the receiver must allow cross-origin requests; otherwise delivery is sent blind and the answer cannot be read.
   - **Primary Console.** With several Console tabs open, one (the holder of a Web Lock) delivers webhooks, answers API calls and reports to the Studio; the others only display. When it closes the next takes over.
   - **Embeds.** `?embed=card&id=HT-01`, `?embed=kpis`, `?embed=table&type=haul-truck&fields=fuel,speedKmh` show a live widget without the 3D scene; it reports its height (`twin-embed-size` message) so the host page can fit the iframe. The Studio builds the snippet and previews it.
+- **Cameras & AI** (Studio, Cameras & AI tab). Cameras are definitions like everything else: position (site metres), mast or structure height, compass heading, tilt, field of view, range, PTZ, stream and masks. After publishing, the Console rebuilds the masts and view cones, the camera wall and alert positions.
+  - **Placement map.** A top-down picture rendered by the running Console from the 3D site; drag a camera to move it, drag the handle to aim it and set its range.
+  - **Streams.** The live view and camera wall play WebRTC (WHEP), HLS (native or hls.js, loaded only when needed), MJPEG and JPEG snapshot cameras. Simulated cameras show the 3D site. RTSP needs the on-site agent (phase 6) to relay it.
+  - **AI engines.** An engine is any source whose records are detections (camera, class, confidence, box). Each class becomes an alert, a record or is ignored, above a confidence threshold (per-camera overrides), outside the camera's masks, with a cooldown between alerts. Records count on the Camera object and are sent as `detection.created` events (webhooks); alerts appear in the Console feed. The demo engine reports what the simulated cameras really see, plus typical false alarms (dust as smoke, signs as people).
+  - **Review.** The Console keeps a still for a sample of detections; reviewers mark them correct or wrong, and the Studio shows accuracy per class and the threshold that would remove most false alarms without losing more than a fifth of the real ones, or points to the camera where a mask would help.
+  - The Console keeps its data running in a background tab (about once a second), so the Studio, webhooks and the API stay live while it is not in front. Browsers slow background timers further after a few minutes.
 - **Id conflicts.** A mapping never writes into an object of another type: records whose id already belongs to another type are skipped and reported in the Studio.
 - **Dev helpers:** `window.__platform` (runtime), `window.__sim` (demo simulator), `window.__twin` (scene), `window.__store` (Console state). In a built site add `?debug` to the Console URL.
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TerrainStreamer, type Viewpoint } from './terrain/Terrain';
-import { CCTV } from '../data/cctvConfig';
+import { CCTV, onCctvChange } from '../data/cctvConfig';
 import { TRUCK_SCALE } from './zones/truckModel';
 import { buildVegetation, type Vegetation } from './terrain/vegetation';
 import { heightAt, SEA_Y } from './terrain/heightfield';
@@ -80,7 +80,7 @@ export class SceneManager {
   readonly coal: CoalHaulZone;
   readonly plant: ProcessingPlantZone;
   readonly port: BargePortZone;
-  readonly cctv: CameraFrustums;
+  cctv: CameraFrustums;
   readonly beacons: AlertBeacons;
   readonly highlights: ObjectHighlights;
   private terrain: TerrainStreamer;
@@ -111,6 +111,7 @@ export class SceneManager {
   private fpsTime = 0;
   private pipEl: HTMLElement | null = null;
   private detTimer = 0;
+  private tmp2 = new THREE.Vector3();
   private unsubs: (() => void)[] = [];
   private tmp = new THREE.Vector3();
   private follow: string | null = null;
@@ -182,6 +183,8 @@ export class SceneManager {
       if (o.userData.worker) this.workers.push(o);
       if (o.userData.label) this.labels.push(o as THREE.Sprite);
     });
+    this.unsubs.push(onCctvChange(() => this.rebuildCameras()));
+    this.startHiddenTicker();
 
     this.xrayMat = new THREE.MeshBasicMaterial({
       color: '#5fd3ff',
@@ -1029,9 +1032,9 @@ export class SceneManager {
     const out: Detection[] = [];
     const box = new THREE.Box3();
     const p = sceneData.plant;
-    const add = (b: THREE.Box3, label: string, conf: number, tone: Detection['tone']) => {
+    const add = (b: THREE.Box3, label: string, conf: number, tone: Detection['tone'], cls?: string, track?: string) => {
       const d = projectBox(b, cam);
-      if (d) out.push({ ...d, label, conf, tone });
+      if (d) out.push({ ...d, label, conf, tone, cls, track, pos: cls ? [b.getCenter(this.tmp2).x, b.min.y, this.tmp2.z] : undefined });
     };
     const near = (v: THREE.Vector3) => v.distanceTo(cam.position) < range;
 
@@ -1040,25 +1043,25 @@ export class SceneManager {
       box.setFromCenterAndSize(this.tmp.copy(t.pos).add(new THREE.Vector3(0, 3.6 * TRUCK_SCALE, 0)), new THREE.Vector3(10.5, 7.2, 10.5).multiplyScalar(TRUCK_SCALE));
       const kmh = t.speed * 3.6;
       const alarm = t.status === 'alarm';
-      add(box, `${t.id} · haul truck · ${kmh.toFixed(0)} km/h${t.fatigue > 0.75 ? ' · FATIGUE' : ''}`, 0.93 + Math.random() * 0.05, alarm ? 'alarm' : 'ok');
+      add(box, `${t.id} · haul truck · ${kmh.toFixed(0)} km/h${t.fatigue > 0.75 ? ' · FATIGUE' : ''}`, 0.93 + Math.random() * 0.05, alarm ? 'alarm' : 'ok', 'vehicle', t.id);
     }
     for (const t of sceneData.coalFleet) {
       if (!near(t.pos)) continue;
       box.setFromCenterAndSize(this.tmp.copy(t.pos).add(new THREE.Vector3(0, 1.75 * TRUCK_SCALE, 0)), new THREE.Vector3(8.8, 3.5, 8.8).multiplyScalar(TRUCK_SCALE));
-      add(box, `${t.id} · coal tipper · ${(t.speed * 3.6).toFixed(0)} km/h`, 0.92 + Math.random() * 0.06, t.status === 'alarm' ? 'alarm' : 'ok');
+      add(box, `${t.id} · coal tipper · ${(t.speed * 3.6).toFixed(0)} km/h`, 0.92 + Math.random() * 0.06, t.status === 'alarm' ? 'alarm' : 'ok', 'vehicle', t.id);
     }
     for (const ex of ['EX-01', 'EX-02']) {
       if (this.pit.entityPosition(ex, this.tmp) && near(this.tmp)) {
         box.setFromCenterAndSize(this.tmp.clone().add(new THREE.Vector3(0, 4.2, 0)), new THREE.Vector3(13, 8.5, 13));
-        add(box, `${ex} · excavator · swing zone`, 0.97, 'info');
+        add(box, `${ex} · excavator · swing zone`, 0.97, 'info', 'vehicle', ex);
       }
     }
-    for (const w of this.workers) {
-      const wp = w.getWorldPosition(this.tmp);
+    for (const [wi, w] of this.workers.entries()) {
+      const wp = w.getWorldPosition(this.tmp).sub(this.world.position);
       if (!near(wp)) continue;
       box.setFromCenterAndSize(wp.clone().add(new THREE.Vector3(0, 0.95, 0)), new THREE.Vector3(0.9, 1.9, 0.9));
       const ok = w.userData.worker.compliant;
-      add(box, ok ? 'Person · hard hat ✓ hi-vis ✓' : 'Person · NO HARD HAT', 0.86 + Math.random() * 0.08, ok ? 'ok' : 'alarm');
+      add(box, ok ? 'Person · hard hat ✓ hi-vis ✓' : 'Person · NO HARD HAT', 0.86 + Math.random() * 0.08, ok ? 'ok' : 'alarm', ok ? 'person' : 'no-hardhat', `worker-${wi + 1}`);
     }
     const prof = unit.def.profile;
     if (prof === 'chute') {
@@ -1123,6 +1126,154 @@ export class SceneManager {
     let truckMax = 0;
     for (const t of [...sceneData.fleet, ...sceneData.coalFleet]) truckMax = Math.max(truckMax, Math.abs(t.pos.y - heightAt(t.pos.x, t.pos.z)));
     return { checked, maxDy: +maxDy.toFixed(3), truckMaxDy: +truckMax.toFixed(3), fails };
+  }
+
+  // ───────────────────────── cameras from definitions ─────────────────────────
+
+  /** A new version moved, added or removed cameras: rebuild their masts and view cones. */
+  private rebuildCameras() {
+    this.world.remove(this.cctv.root);
+    this.cctv.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+    });
+    this.cctv = new CameraFrustums();
+    bakeStatic(this.cctv.root);
+    this.world.add(this.cctv.root);
+    this.cctv.setFovVisible(useTwinStore.getState().viewModes.fov);
+    this.cctv.fillScale = this.post.enabled ? 0.3 : 1;
+    this.pickTargets = null;
+    this.terrainViews = [this.terrainViews[0], ...CCTV.map((c) => ({ x: c.base.x, y: c.base.y + 15, z: c.base.z, k: 0.5, maxZoom: 15 }))];
+    const sel = useTwinStore.getState().selection;
+    if (sel?.kind === 'camera' && !this.cctv.get(sel.id)) useTwinStore.getState().select(null);
+  }
+
+  /**
+   * A hidden tab gets no animation frames. Keep the twin's data running about
+   * once a second so sources, webhooks, the API and the Studio stay live while
+   * the Console is in a background tab (the picture catches up when shown).
+   */
+  private startHiddenTicker() {
+    let last = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const dt = Math.min(2, (now - last) / 1000);
+      last = now;
+      if (!document.hidden) return;
+      const st = useTwinStore.getState();
+      twin.tick(st.paused ? 0 : dt * st.timeScale);
+      sceneData.sync();
+    }, 1000);
+    this.unsubs.push(() => clearInterval(id));
+  }
+
+  // ───────────────────────── analytics feed and stills ─────────────────────────
+
+  /** What every camera sees right now (classes and tracks), for the demo analytics engine. */
+  allDetections(): (Detection & { camera: string })[] {
+    const out: (Detection & { camera: string })[] = [];
+    for (const u of this.cctv.units) {
+      const cam = this.aimCctv(u, 16 / 9);
+      cam.updateMatrixWorld();
+      for (const d of this.detect(u.def.id, cam)) if (d.cls) out.push({ ...d, camera: u.def.id });
+    }
+    return out;
+  }
+
+  /** Render with the world root at the origin (site coordinates), then put it back. */
+  private inSiteSpace<T>(fn: () => T): T {
+    const off = this.world.position.clone();
+    this.world.position.set(0, 0, 0);
+    this.world.updateMatrixWorld(true);
+    try {
+      return fn();
+    } finally {
+      this.world.position.copy(off);
+      this.world.updateMatrixWorld(true);
+    }
+  }
+
+  private snapRT: THREE.WebGLRenderTarget | null = null;
+  /**
+   * Draw a camera into the canvas's bottom-left corner and copy it out before the
+   * next frame overwrites it (no preserveDrawingBuffer needed).
+   */
+  private still(cam: THREE.Camera, w: number, h: number, prep?: () => () => void) {
+    const r = this.renderer;
+    const dpr = r.getPixelRatio();
+    const canvas = r.domElement;
+    if (canvas.width < w * dpr || canvas.height < h * dpr) {
+      const k = Math.min(canvas.width / (w * dpr), canvas.height / (h * dpr));
+      w = Math.floor(w * k);
+      h = Math.floor(h * k);
+    }
+    if (w < 16 || h < 16) return null;
+    this.snapRT ??= new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType });
+    if (this.snapRT.width !== w * dpr || this.snapRT.height !== h * dpr) this.snapRT.setSize(w * dpr, h * dpr);
+    return this.inSiteSpace(() => {
+      const hidden = this.hideOverlays();
+      // Alert rings are the Console's markings, not part of what a camera sees.
+      if (this.beacons.root.visible) {
+        this.beacons.root.visible = false;
+        hidden.push(this.beacons.root);
+      }
+      const focus = focusUniform.value;
+      focusUniform.value = 0;
+      const undo = prep?.();
+      r.setRenderTarget(this.snapRT);
+      r.render(this.scene, cam);
+      r.setRenderTarget(null);
+      undo?.();
+      focusUniform.value = focus;
+      for (const o of hidden) o.visible = true;
+      const vp = r.getViewport(new THREE.Vector4());
+      const prevExposure = r.toneMappingExposure;
+      r.toneMappingExposure = 1.1;
+      r.setScissorTest(true);
+      r.setScissor(0, 0, w, h);
+      r.setViewport(0, 0, w, h);
+      if (this.blitMat.map !== this.snapRT!.texture) this.blitMat.map = this.snapRT!.texture;
+      r.render(this.blitScene, this.blitCam);
+      r.setScissorTest(false);
+      r.setViewport(vp);
+      r.toneMappingExposure = prevExposure;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      c.getContext('2d')!.drawImage(canvas, 0, canvas.height - h * dpr, w * dpr, h * dpr, 0, 0, w, h);
+      return c.toDataURL('image/jpeg', 0.82);
+    });
+  }
+
+  /** A JPEG still from one site camera (data URL), as its feed shows it. */
+  snapshotCamera(id: string, w = 640, h = 360): string | null {
+    const u = this.cctv.get(id);
+    if (!u) return null;
+    const cam = this.aimCctv(u, w / h);
+    return this.still(cam, w, h);
+  }
+
+  /** A top-down picture of the site between two corners (site metres), north up. */
+  snapshotMap(minX: number, minZ: number, maxX: number, maxZ: number, w = 1024, h = 768): string | null {
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const hw = (maxX - minX) / 2;
+    const hh = (maxZ - minZ) / 2;
+    const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 10, 6000);
+    cam.position.set(cx, 3000, cz);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(cx, 0, cz);
+    cam.updateMatrixWorld();
+    return this.still(cam, w, h, () => {
+      const fog = this.scene.fog;
+      const skyVisible = this.sky.visible;
+      this.scene.fog = null;
+      this.sky.visible = false;
+      return () => {
+        this.scene.fog = fog;
+        this.sky.visible = skyVisible;
+      };
+    });
   }
 
   dispose() {

@@ -1,8 +1,12 @@
-import { BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserApiBridge, startBrowserReporter, startIntegrations } from '@platform/runtime';
+import { BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations } from '@platform/runtime';
 import { browserConnectors } from '@platform/connectors';
 import { setPlatform } from '@platform/sdk';
 import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
 import { simulatorConnector } from '../demo/simulatorConnector';
+import { edgeAiConnector } from '../demo/edgeAiConnector';
+import { syncCctv } from '../data/cctvConfig';
+import { heightAt } from '../scene/terrain/heightfield';
+import { twinApi } from '../scene/twinApi';
 
 /**
  * The Console's platform: the published definitions for this workspace, the
@@ -19,13 +23,32 @@ const env = envFrom(new BrowserSecretStore(WORKSPACE), new BrowserFileStore(WORK
 export const twin = new Platform({
   seed: coalMining,
   storage: new BrowserRegistryStorage(WORKSPACE),
-  connectors: [simulatorConnector, ...browserConnectors],
+  connectors: [simulatorConnector, edgeAiConnector, ...browserConnectors],
   // Secrets and uploaded files stay in this browser; definitions only reference them.
   env,
   functions,
   actor: 'operator',
 });
 setPlatform(twin);
+
+// Cameras come from the published definitions; alerts from cameras are placed on the terrain.
+twin.video.groundAt = heightAt;
+twin.video.load(twin.definition);
+syncCctv(twin.definition.cameras ?? []);
+twin.registry.subscribe(() => syncCctv(twin.definition.cameras ?? []));
+
+/** Stills kept for recent detections, so a reviewer sees what the engine saw. */
+const stills = new Map<string, string>();
+let lastStill = 0;
+const keepStill = (id: string, camera: string, important: boolean) => {
+  const now = performance.now();
+  if (!important && (now - lastStill < 1500 || Math.random() > 0.5)) return;
+  const img = twinApi.get()?.snapshotCamera(camera, 480, 270);
+  if (!img) return;
+  lastStill = now;
+  stills.set(id, img);
+  if (stills.size > 40) stills.delete(stills.keys().next().value!);
+};
 
 /**
  * Events, webhooks and the API. One Console per browser, the holder of a Web
@@ -37,10 +60,22 @@ export const integrations = startIntegrations(twin, WORKSPACE, env, { browserBri
 const becomePrimary = () => {
   integrations.webhooks.setActive(true);
   startBrowserApiBridge(integrations.api, WORKSPACE);
+  twin.video.onDetection((d) => keepStill(d.id, d.camera, d.output === 'alert' || d.confidence < 0.7));
+  startBrowserMediaService(WORKSPACE, (r) => {
+    const scene = twinApi.get();
+    if (r.op === 'detection') return { image: stills.get(r.id) ?? null };
+    if (!scene) return { image: null, error: 'The 3D view is not running in the Console.' };
+    if (r.op === 'camera') return { image: scene.snapshotCamera(r.id, r.width, r.height) };
+    return { image: scene.snapshotMap(r.minX, r.minZ, r.maxX, r.maxZ, r.width, r.height) };
+  });
   // Health, samples, recent actions, webhook deliveries and API calls for the Studio.
   startBrowserReporter(twin, WORKSPACE, 'Console (browser)', 2000, () => ({
     webhooks: { deliveries: integrations.webhooks.deliveries.slice(-40), stats: Object.fromEntries(integrations.webhooks.stats) },
     api: integrations.api.log.slice(-40),
+    video: {
+      stats: Object.fromEntries(twin.video.stats),
+      recent: twin.video.recent.slice(-60).map((d) => ({ ...d, still: stills.has(d.id) })),
+    },
   }));
 };
 if (!IS_EMBED) {

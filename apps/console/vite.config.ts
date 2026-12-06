@@ -12,7 +12,11 @@ export default defineConfig({
   base: './',
   envDir: root,
   plugins: [react(), tailwindcss()],
-  server: { port: 5173 },
+  server: {
+    port: Number(process.env.CONSOLE_PORT ?? 5173),
+    // The Studio runs on its own dev server (npm run dev starts both); serve it at /studio/ as in the build.
+    proxy: { '/studio': { target: `http://localhost:${process.env.STUDIO_PORT ?? 5174}`, ws: true } },
+  },
   build: {
     outDir: `${root}/dist`,
     emptyOutDir: true,

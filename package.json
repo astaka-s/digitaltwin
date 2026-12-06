@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run dev -w @platform/console",
+    "dev": "node scripts/dev.mjs",
+    "dev:console": "npm run dev -w @platform/console",
     "dev:studio": "npm run dev -w @platform/studio",
     "typecheck": "tsc --noEmit -p packages/contracts && tsc --noEmit -p packages/runtime && tsc --noEmit -p packages/sdk && tsc --noEmit -p packages/ui && tsc --noEmit -p packages/coal-mining && tsc --noEmit -p packages/connectors && npm run typecheck --workspaces --if-present",
     "build": "npm run typecheck && npm run build --workspaces --if-present",

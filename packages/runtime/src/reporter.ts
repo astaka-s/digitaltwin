@@ -1,3 +1,4 @@
+import type { GeofenceStats } from './geofences';
 import type { AuditEntry, PipelineStats, SourceStatus, VaDetection, WebhookDelivery } from '@platform/contracts';
 import type { VaEngineStats } from './video';
 import type { ApiLogEntry } from './api';
@@ -32,6 +33,8 @@ export interface RuntimeReport {
   api?: ApiLogEntry[];
   /** Video analytics: counters per engine and recent detections (with whether a still is kept). */
   video?: { stats: Record<string, VaEngineStats>; recent: (VaDetection & { still?: boolean })[] };
+  /** Geofence id → who is inside now, entries and alerts since the runtime started. */
+  geofences?: Record<string, GeofenceStats & { ids: string[] }>;
 }
 
 const key = (ws: string) => `platform.runtime.${ws}`;

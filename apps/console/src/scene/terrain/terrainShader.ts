@@ -68,6 +68,14 @@ export interface TerrainUniforms {
   /** 1 = satellite environment, 0 = site model (neutral ground, clipped to uSiteRect). */
   uEnv: { value: number };
   uSiteRect: { value: THREE.Vector4 };
+  /** Uploaded site imagery (orthophoto) draped by its bounds: minX, maxX, minZ, maxZ; opacity 0 = off. */
+  uOrtho: { value: THREE.Texture | null };
+  uOrthoRect: { value: THREE.Vector4 };
+  uOrthoOpacity: { value: number };
+  /** Hillshade of an uploaded elevation survey, multiplied over the ground. */
+  uShade: { value: THREE.Texture | null };
+  uShadeRect: { value: THREE.Vector4 };
+  uShadeOpacity: { value: number };
 }
 
 export function createTerrainUniforms(): TerrainUniforms {
@@ -78,6 +86,12 @@ export function createTerrainUniforms(): TerrainUniforms {
     uImgGain: { value: 1.0 },
     uEnv: { value: 1 },
     uSiteRect: { value: new THREE.Vector4() },
+    uOrtho: { value: null },
+    uOrthoRect: { value: new THREE.Vector4(0, 1, 0, 1) },
+    uOrthoOpacity: { value: 0 },
+    uShade: { value: null },
+    uShadeRect: { value: new THREE.Vector4(0, 1, 0, 1) },
+    uShadeOpacity: { value: 0 },
   };
 }
 
@@ -115,6 +129,8 @@ export function patchTerrainMaterial(
         `#include <common>
         uniform float uTime; uniform float uCloud;
         uniform sampler2D uImagery; uniform vec4 uImgXf; uniform float uImgGain; uniform float uEnv; uniform vec4 uSiteRect;
+        uniform sampler2D uOrtho; uniform vec4 uOrthoRect; uniform float uOrthoOpacity;
+        uniform sampler2D uShade; uniform vec4 uShadeRect; uniform float uShadeOpacity;
         varying vec3 vSite; varying vec3 vSiteN; varying vec4 vMask; varying float vRoadD; varying vec2 vImgUv;
         ${NOISE}
         float gWet = 0.0;
@@ -191,6 +207,21 @@ export function patchTerrainMaterial(
             col = mix(col, img, nat);
           }
 
+          // Uploaded survey layers, placed by their site bounds (north up).
+          if (uOrthoOpacity > 0.0) {
+            vec2 ou = vec2((P.x - uOrthoRect.x) / (uOrthoRect.y - uOrthoRect.x), 1.0 - (P.z - uOrthoRect.z) / (uOrthoRect.w - uOrthoRect.z));
+            if (ou.x >= 0.0 && ou.x <= 1.0 && ou.y >= 0.0 && ou.y <= 1.0) {
+              vec4 o = texture2D(uOrtho, ou);
+              col = mix(col, o.rgb, o.a * uOrthoOpacity);
+            }
+          }
+          if (uShadeOpacity > 0.0) {
+            vec2 su = vec2((P.x - uShadeRect.x) / (uShadeRect.y - uShadeRect.x), 1.0 - (P.z - uShadeRect.z) / (uShadeRect.w - uShadeRect.z));
+            if (su.x >= 0.0 && su.x <= 1.0 && su.y >= 0.0 && su.y <= 1.0) {
+              vec4 h = texture2D(uShade, su);
+              col = mix(col, col * (0.35 + 1.3 * h.r), h.a * uShadeOpacity);
+            }
+          }
           // Moving cloud shadows (wind from the south-west).
           vec2 cp = P.xz * 0.0022 + vec2(uTime * 0.0035, uTime * 0.0018);
           float cloud = smoothstep(0.52, 0.72, tFbm(cp)) * uCloud * uEnv;

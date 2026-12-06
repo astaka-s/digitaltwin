@@ -57,9 +57,17 @@ export interface InterfaceDef {
   properties: string[];
 }
 
+/** Real dimensions of a machine (OEM spec sheet), metres. */
+export interface SpecDims {
+  length: number;
+  width: number;
+  height: number;
+}
+
 export type Render3d =
-  | { kind: 'builtin'; ref: string }
-  | { kind: 'model'; assetId: string }
+  | { kind: 'builtin'; ref: string; spec?: SpecDims }
+  /** A model from the Site & 3D library, shared by every object of the type (moving fleets). */
+  | { kind: 'model'; assetId: string; builtin?: string; spec?: SpecDims; scale?: number }
   | { kind: 'marker' }
   | { kind: 'none' };
 
@@ -424,6 +432,127 @@ export interface VaDetection {
   alertId?: string;
 }
 
+// ───────────────────────── site and 3D ─────────────────────────
+
+/**
+ * The site's coordinate reference. Scene coordinates are metres from `origin`:
+ * x east, z south, y up. Every coordinate typed or imported (lat/lon, UTM, a
+ * local mine grid) is converted through it.
+ */
+export interface SiteCrsDef {
+  datum: 'WGS 84';
+  projection: 'UTM';
+  zone: number;
+  hemisphere: 'N' | 'S';
+  origin: { easting: number; northing: number; elevation: number };
+  /**
+   * A local mine grid, if the site uses one: grid = offset + scale × rotate(utm − anchor).
+   * rotation: degrees from UTM grid north to mine grid north, clockwise.
+   */
+  localGrid?: { label: string; anchorEasting: number; anchorNorthing: number; gridEasting: number; gridNorthing: number; rotation: number; scale: number };
+}
+
+export type AssetKind = 'model' | 'imagery' | 'elevation';
+
+/** Applied to an uploaded model before optimising: the apps load models in metres, y up, +x forward, origin on the ground under the centre. */
+export interface ModelNormalise {
+  /** Metres per file unit (0.001 for millimetres). */
+  unit: number;
+  up: 'y' | 'z';
+  forward: '+x' | '-x' | '+z' | '-z';
+  /** base: origin moved to the ground under the centre of the model. */
+  pivot: 'base' | 'file';
+}
+
+/** A file in the site's asset library (stored apart from the definitions; referenced by key). */
+export interface AssetDef {
+  id: string;
+  label: string;
+  kind: AssetKind;
+  /** The optimised file the apps load. */
+  file: { key: string; name: string; bytes: number; format: string };
+  /** What was uploaded (kept, so a model can be normalised again). */
+  original?: { name: string; bytes: number; format: string; key?: string };
+  version: number;
+  source?: string;
+  licence?: string;
+  /** Survey or capture date (YYYY-MM-DD) for imagery and elevation. */
+  date?: string;
+  addedAt: number;
+  model?: {
+    triangles: number;
+    meshes: number;
+    materials: number;
+    textures: number;
+    /** Size after normalisation (m): along forward, across, up. */
+    size: [number, number, number];
+    /** A lighter copy for distance. */
+    lod?: { key: string; triangles: number; bytes: number };
+    /** How the upload was turned into site units and axes (baked into the file). */
+    normalise?: ModelNormalise;
+  };
+  raster?: {
+    /** Site coordinates (m) of the picture's edges. */
+    bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
+    width: number;
+    height: number;
+    /** Elevation rasters: lowest and highest value (m above the datum). */
+    elevation?: { min: number; max: number };
+    /** Elevation rasters: the heights (Float32, row by row from the north-west), for volumes. */
+    grid?: { key: string; width: number; height: number };
+  };
+}
+
+/** A fixed asset placed on the site: a model at a position, optionally standing for an object. */
+export interface PlacementDef {
+  id: string;
+  label: string;
+  assetId: string;
+  /** The ontology object it represents (clicks open its card). */
+  objectId?: string;
+  x: number;
+  z: number;
+  /** Absolute elevation (scene m); omitted: stands on the terrain. */
+  y?: number;
+  /** Compass bearing of the model's front, degrees. */
+  heading: number;
+  pitch?: number;
+  roll?: number;
+  scale: number;
+  enabled: boolean;
+}
+
+/** Which dated imagery or survey is shown in the twin. */
+export interface SiteLayersDef {
+  imagery?: string;
+  elevation?: string;
+  /** 0..1 */
+  opacity?: number;
+}
+
+/** An area drawn on the map: exclusion zone, speed zone, or a named area. Vehicles are checked against it. */
+export interface GeofenceDef {
+  id: string;
+  label: string;
+  kind: 'exclusion' | 'speed' | 'area';
+  /** Polygon in site coordinates (x east, z south), metres. */
+  points: [number, number][];
+  /** Speed zones: km/h. */
+  speedLimit?: number;
+  /** Object types it applies to (none: every type with a position). */
+  objectTypes?: string[];
+  severity?: 'critical' | 'warning' | 'info';
+  enabled: boolean;
+}
+
+export interface SiteDef {
+  crs: SiteCrsDef;
+  assets: AssetDef[];
+  placements: PlacementDef[];
+  layers: SiteLayersDef;
+  geofences: GeofenceDef[];
+}
+
 export interface PackageDef {
   id: string;
   name: string;
@@ -443,6 +572,8 @@ export interface PackageDef {
   cameras?: CameraDef[];
   /** Video-analytics engines and their class rules. */
   vaEngines?: VaEngineDef[];
+  /** Coordinates, 3D asset library, placements, imagery and geofences. */
+  site?: SiteDef;
 }
 
 /** A published, immutable version of a workspace's definitions. */

@@ -9,11 +9,16 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@platform/coal-mining": "*",
+    "@platform/connectors": "*",
     "@platform/contracts": "*",
     "@platform/runtime": "*",
     "@platform/sdk": "*",
     "@platform/ui": "*",
-    "@platform/coal-mining": "*",
-    "@platform/connectors": "*"
+    "geotiff": "^3.0.5",
+    "meshoptimizer": "^1.3.0"
   }
 }

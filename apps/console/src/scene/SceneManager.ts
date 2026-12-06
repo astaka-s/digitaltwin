@@ -10,6 +10,7 @@ import { HaulCorridorZone } from './zones/HaulCorridorZone';
 import { ProcessingPlantZone } from './zones/ProcessingPlantZone';
 import { BargePortZone } from './zones/BargePortZone';
 import { CoalHaulZone } from './zones/CoalHaulZone';
+import { SiteLayer } from './site/SiteLayer';
 import { CameraFrustums } from './surveillance/CameraFrustums';
 import { AlertBeacons } from './surveillance/AlertBeacons';
 import { VehicleTags } from './surveillance/VehicleTags';
@@ -80,6 +81,8 @@ export class SceneManager {
   readonly coal: CoalHaulZone;
   readonly plant: ProcessingPlantZone;
   readonly port: BargePortZone;
+  /** Library models, placed assets, survey layers and geofences from the Studio's Site & 3D tab. */
+  readonly site: SiteLayer;
   cctv: CameraFrustums;
   readonly beacons: AlertBeacons;
   readonly highlights: ObjectHighlights;
@@ -173,6 +176,15 @@ export class SceneManager {
       bakeStatic(z.root);
     }
     bakeStatic(this.cctv.root);
+    this.site = new SiteLayer(this.terrain.uniforms, (type, ctx) => (type === 'haul-truck' ? ctx.stream.fleet : type === 'coal-tipper' ? ctx.stream.coalFleet : []));
+    this.site.onBuiltinVisibility = (type, visible) => {
+      const root = type === 'haul-truck' ? this.haul.root : type === 'coal-tipper' ? this.coal.root : null;
+      root?.traverse((o) => o.userData.truckPart && (o.visible = visible));
+    };
+    this.zones.push(this.site);
+    this.world.add(this.site.root);
+    this.site.load(twin.definition);
+    this.unsubs.push(twin.registry.subscribe(() => this.site.load(twin.definition)));
     this.highlights = new ObjectHighlights(this.world, [this.haul, this.coal]);
     this.beacons = new AlertBeacons(
       (id, out) => this.entityPosition(id, out),
@@ -589,7 +601,8 @@ export class SceneManager {
         frustumHit ??= o.userData.entityId ?? null;
         continue;
       }
-      const truck = this.haul.truckIdFromHit(o, h.instanceId) ?? this.coal.truckIdFromHit(o, h.instanceId);
+      const fleetIds = o.userData.instanceIds as string[] | undefined;
+      const truck = (fleetIds && h.instanceId !== undefined ? fleetIds[h.instanceId] : undefined) ?? this.haul.truckIdFromHit(o, h.instanceId) ?? this.coal.truckIdFromHit(o, h.instanceId);
       if (truck) return { id: truck, kind: 'truck' };
       const id = o.userData.entityId as string | undefined;
       if (id) return { id, kind: kindOf(id) };
@@ -821,7 +834,7 @@ export class SceneManager {
         }
       }
     }
-    for (const o of [this.selectRing, ...this.labels]) {
+    for (const o of [this.selectRing, this.site.fences, ...this.labels]) {
       if (o.visible) {
         o.visible = false;
         hidden.push(o);

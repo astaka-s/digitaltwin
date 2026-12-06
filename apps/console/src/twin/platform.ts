@@ -1,4 +1,4 @@
-import { BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations } from '@platform/runtime';
+import { BrowserAssetStore, BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations } from '@platform/runtime';
 import { browserConnectors } from '@platform/connectors';
 import { setPlatform } from '@platform/sdk';
 import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
@@ -30,6 +30,9 @@ export const twin = new Platform({
   actor: 'operator',
 });
 setPlatform(twin);
+
+/** Models, imagery and elevation files of the Site & 3D library (shared with the Studio in this browser). */
+export const assets = new BrowserAssetStore(WORKSPACE);
 
 // Cameras come from the published definitions; alerts from cameras are placed on the terrain.
 twin.video.groundAt = heightAt;
@@ -76,6 +79,7 @@ const becomePrimary = () => {
       stats: Object.fromEntries(twin.video.stats),
       recent: twin.video.recent.slice(-60).map((d) => ({ ...d, still: stills.has(d.id) })),
     },
+    geofences: Object.fromEntries([...twin.geofences.stats].map(([id, s]) => [id, { ...s, ids: [...(twin.geofences.inside.get(id) ?? [])] }])),
   }));
 };
 if (!IS_EMBED) {

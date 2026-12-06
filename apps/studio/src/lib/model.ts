@@ -51,7 +51,7 @@ export function usesOf(def: PackageDef, t: ObjectTypeDef, prop?: string): Use[] 
     out.push({ where: 'Vehicle tags', detail: 'Floating tags above machines in 3D' });
   }
   if (t.render3d && t.render3d.kind !== 'none' && (!prop || ['position', 'direction', 'bedTilt', 'status', 'boom', 'tonnes', 'draft', 'trim', 'hotspots', 'throughput', 'amps'].includes(prop))) {
-    out.push({ where: '3D scene', detail: t.render3d.kind === 'builtin' ? `Drawn as "${t.render3d.ref}"` : t.render3d.kind === 'marker' ? 'Drawn as a marker' : 'Uploaded model' });
+    out.push({ where: '3D scene', detail: t.render3d.kind === 'builtin' ? `Drawn as "${t.render3d.ref}"` : t.render3d.kind === 'marker' ? 'Drawn as a marker' : `Library model ${t.render3d.assetId}` });
   }
   if (prop && (t.statusProperty === prop || t.healthProperty === prop)) out.push({ where: 'Card header', detail: t.statusProperty === prop ? 'Status line' : 'Health bar' });
   for (const k of def.kpis) {
@@ -83,7 +83,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine';
+  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -154,6 +154,14 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Webhook', pub.integrations?.webhooks ?? [], draft.integrations?.webhooks ?? []);
   coll('Camera', pub.cameras ?? [], draft.cameras ?? []);
   coll('AI engine', pub.vaEngines ?? [], draft.vaEngines ?? []);
+  const ps = pub.site;
+  const ds = draft.site;
+  coll('Site model', (ps?.assets ?? []).filter((a) => a.kind === 'model'), (ds?.assets ?? []).filter((a) => a.kind === 'model'));
+  coll('Site layer', (ps?.assets ?? []).filter((a) => a.kind !== 'model'), (ds?.assets ?? []).filter((a) => a.kind !== 'model'));
+  coll('Placement', ps?.placements ?? [], ds?.placements ?? []);
+  coll('Geofence', ps?.geofences ?? [], ds?.geofences ?? []);
+  if (ds && (!ps || !same(ps.crs, ds.crs))) out.push({ area: 'Site coordinates', kind: 'changed', label: `UTM ${ds.crs.zone}${ds.crs.hemisphere}`, detail: ps ? fieldChanges(ps.crs, ds.crs).join('; ') : undefined });
+  if (ds && !same(ps?.layers ?? {}, ds.layers)) out.push({ area: 'Layers shown', kind: 'changed', label: 'Imagery and elevation in the twin', detail: fieldChanges(ps?.layers ?? {}, ds.layers).join('; ') });
   return out;
 }
 
@@ -341,6 +349,54 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
       if (r.output === 'alert' && !r.cooldownSeconds) out.push({ level: 'warning', where, message: `${r.label}: without a cooldown, a person standing in view opens a new alert every few seconds.` });
     }
     for (const o of e.overrides ?? []) if (!camIds.has(o.camera)) out.push({ level: 'error', where, message: `Has a threshold for camera "${o.camera}", which does not exist.` });
+  }
+  const sd = def.site;
+  if (sd) {
+    const assets = new Map(sd.assets.map((a) => [a.id, a]));
+    for (const t of def.objectTypes) {
+      const r = t.render3d;
+      if (r?.kind !== 'model') continue;
+      const a = assets.get(r.assetId);
+      const where = `${t.label} model`;
+      if (!a) out.push({ level: 'error', where, message: `Uses model "${r.assetId}", which is not in the library.` });
+      else if (a.kind !== 'model') out.push({ level: 'error', where, message: `"${a.label}" is a picture, not a model.` });
+      else if (a.model && r.spec) {
+        const k = r.scale ?? 1;
+        const off = Math.abs((a.model.size[0] * k) / r.spec.length - 1);
+        if (off > 0.25) out.push({ level: 'warning', where, message: `Drawn ${Math.round(a.model.size[0] * k * 10) / 10} m long; the real vehicle is ${r.spec.length} m. Fit it to the real size.` });
+      }
+      if ((a?.model?.triangles ?? 0) > 150_000) out.push({ level: 'warning', where, message: `${a!.model!.triangles.toLocaleString()} triangles per vehicle is heavy for a whole fleet. Use a lighter model (under 50,000).` });
+    }
+    const pids = new Set<string>();
+    for (const p of sd.placements) {
+      const where = `Placement ${p.label || p.id}`;
+      if (pids.has(p.id)) out.push({ level: 'error', where, message: `Two placements share the id "${p.id}".` });
+      pids.add(p.id);
+      const a = assets.get(p.assetId);
+      if (!a) out.push({ level: 'error', where, message: `Uses model "${p.assetId}", which is not in the library.` });
+      else if (a.kind !== 'model') out.push({ level: 'error', where, message: `"${a.label}" is a picture, not a model.` });
+      if (!(p.scale > 0)) out.push({ level: 'error', where, message: 'Scale must be more than 0.' });
+      if (Math.abs(p.x) > 30_000 || Math.abs(p.z) > 30_000) out.push({ level: 'warning', where, message: `It is ${Math.round(Math.hypot(p.x, p.z) / 1000)} km from the site origin. Check the coordinates.` });
+    }
+    for (const [k, id] of [['imagery', sd.layers.imagery], ['elevation', sd.layers.elevation]] as const) {
+      if (!id) continue;
+      const a = assets.get(id);
+      if (!a) out.push({ level: 'error', where: 'Layers shown', message: `The ${k} layer "${id}" is not in the library.` });
+      else if (a.kind !== k) out.push({ level: 'error', where: 'Layers shown', message: `"${a.label}" is not ${k === 'imagery' ? 'imagery' : 'an elevation survey'}.` });
+    }
+    const fids = new Set<string>();
+    const types = new Set(def.objectTypes.map((t) => t.id));
+    for (const f of sd.geofences) {
+      const where = `Geofence ${f.label || f.id}`;
+      if (fids.has(f.id)) out.push({ level: 'error', where, message: `Two areas share the id "${f.id}".` });
+      fids.add(f.id);
+      if (!f.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
+      if (f.points.length < 3) out.push({ level: 'error', where, message: 'Needs at least 3 corners.' });
+      if (f.kind === 'speed' && !(f.speedLimit !== undefined && f.speedLimit > 0)) out.push({ level: 'error', where, message: 'A speed zone needs a speed limit.' });
+      for (const t of f.objectTypes ?? []) if (!types.has(t)) out.push({ level: 'error', where, message: `Applies to "${t}", which is not an object type.` });
+    }
+    if (!(sd.crs.zone >= 1 && sd.crs.zone <= 60)) out.push({ level: 'error', where: 'Site coordinates', message: 'The UTM zone must be between 1 and 60.' });
+    if (sd.crs.localGrid && !(sd.crs.localGrid.scale > 0)) out.push({ level: 'error', where: 'Site coordinates', message: 'The mine grid scale must be more than 0.' });
   }
   const site = def.objectTypes.find((t) => t.id === 'site');
   for (const k of def.kpis) {

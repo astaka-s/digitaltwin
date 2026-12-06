@@ -18,3 +18,7 @@ export { startIntegrations } from './integrations';
 export { VideoAnalytics, cameraAim, inPolygon, thresholdFor, type VaCounters, type VaEngineStats } from './video';
 export { withNewSections } from './registry';
 export { startBrowserMediaService, callBrowserMedia, type MediaRequest, type MediaResponse } from './media';
+export * as geo from './geo';
+export { latLonToUtm, utmToLatLon, utmToSite, siteToUtm, latLonToSite, siteToLatLon, utmToGrid, gridToUtm, toSite, fromSite, guessSystem, inPolygonXZ, type CoordSystem } from './geo';
+export { GeofenceMonitor, SPEED_HOLD_MS, type GeofenceStats } from './geofences';
+export { BrowserAssetStore, newAssetKey } from './assets';

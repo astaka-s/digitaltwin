@@ -5,6 +5,7 @@ import { ConnectorHost, noEnv, type Connector, type ConnectorEnv } from './conne
 import { Registry, type RegistryStorage } from './registry';
 import { lineageOf, type Lineage } from './lineage';
 import { VideoAnalytics } from './video';
+import { GeofenceMonitor } from './geofences';
 import { describeObject, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 
 export interface PlatformOptions {
@@ -40,6 +41,8 @@ export class Platform {
   readonly mapping: MappingEngine;
   /** Detections from video-analytics engines → records, alerts and camera counters. */
   readonly video: VideoAnalytics;
+  /** Vehicles and machines against the site's geofences → alerts. */
+  readonly geofences: GeofenceMonitor;
   readonly audit: AuditEntry[] = [];
   /** Runtime clock in seconds (advances with tick, stops when paused). */
   time = 0;
@@ -55,6 +58,7 @@ export class Platform {
     this.registry = new Registry(o.storage, o.seed);
     this.mapping = new MappingEngine(this.objects);
     this.video = new VideoAnalytics(this.objects);
+    this.geofences = new GeofenceMonitor(this.objects);
     this.sources = new ConnectorHost((e) => {
       this.mapping.apply(e);
       this.video.handle(e);
@@ -82,6 +86,7 @@ export class Platform {
     this.applied = cur.version;
     this.mapping.load(cur.definition.mappings, cur.definition.objectTypes);
     this.video.load(cur.definition);
+    this.geofences.load(cur.definition);
     this.objects.holdFlush = true;
     this.sources.sync(cur.definition.sources);
     this.objects.holdFlush = false;

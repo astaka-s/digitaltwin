@@ -34,7 +34,7 @@ export function OverviewTab() {
     { done: def.sources.length > 0, label: 'Connect a data source', sub: 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources' },
     { done: def.mappings.length > 0, label: 'Map it to objects', sub: 'Say which records are about which trucks, crushers, barges.', tab: 'pipelines' },
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
-    { done: false, label: 'Place 3D assets', sub: 'Upload models and set position, heading and size.', tab: 'site3d', later: 'Phase 5b' },
+    { done: !!def.site?.placements.length || def.objectTypes.some((t) => t.render3d?.kind === 'model'), label: 'Place 3D assets', sub: 'Models, imagery, geofences and the site coordinate system.', tab: 'site3d' },
     { done: !!def.cameras?.length, label: 'Place cameras and tune AI', sub: 'Position, view, streams and masks; detection rules and review.', tab: 'cameras' },
     { done: !!(def.integrations?.apiClients.length || def.integrations?.webhooks.length), label: 'Share with other systems', sub: 'API keys, webhooks and embeds. ERP links come in phase 7.', tab: 'integrations' },
   ];

@@ -9,13 +9,6 @@ const COPY: Partial<Record<TabId, { icon: string; title: string; phase: string; 
     body: 'A small program installed at the mine or port that reads local systems (PLCs, historians, cameras) and sends data out, buffering through network drops.',
     items: ['Register an agent with a one-time code', 'See its health, version and buffered records', 'Choose which sources run on it', 'Update it remotely'],
   },
-  site3d: {
-    icon: 'cube',
-    title: 'Site & 3D',
-    phase: 'Phase 5b – 5c',
-    body: 'Upload 3D models (glTF, IFC, point clouds), place them with coordinates, heading and size, and bind their moving parts to sensor properties.',
-    items: ['Upload models and check their scale', 'Place by GPS, survey grid or drag', 'Bind parts (bed tilt, boom slew) to properties', 'Site terrain, roads and zones'],
-  },
 };
 
 export function PlaceholderTab({ tab }: { tab: TabId }) {

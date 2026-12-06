@@ -180,13 +180,17 @@ export class Registry {
  * its object types and sources. Anything the client already has is kept.
  */
 export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
-  if (d.cameras !== undefined || !seed.cameras) return d;
-  const needSources = new Set((seed.vaEngines ?? []).map((e) => e.source));
-  return {
-    ...d,
-    cameras: seed.cameras,
-    vaEngines: seed.vaEngines,
-    objectTypes: [...d.objectTypes, ...seed.objectTypes.filter((t) => t.id === 'camera' && !d.objectTypes.some((x) => x.id === t.id))],
-    sources: [...d.sources, ...seed.sources.filter((x) => needSources.has(x.id) && !d.sources.some((y) => y.id === x.id))],
-  };
+  let out = d;
+  if (d.cameras === undefined && seed.cameras) {
+    const needSources = new Set((seed.vaEngines ?? []).map((e) => e.source));
+    out = {
+      ...out,
+      cameras: seed.cameras,
+      vaEngines: seed.vaEngines,
+      objectTypes: [...out.objectTypes, ...seed.objectTypes.filter((t) => t.id === 'camera' && !out.objectTypes.some((x) => x.id === t.id))],
+      sources: [...out.sources, ...seed.sources.filter((x) => needSources.has(x.id) && !out.sources.some((y) => y.id === x.id))],
+    };
+  }
+  if (out.site === undefined && seed.site) out = { ...out, site: seed.site };
+  return out;
 }

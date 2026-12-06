@@ -1,5 +1,5 @@
 import { check } from './lib/check';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Icon } from '@platform/ui';
 import { Button, Dot } from './components/common';
 import { FlowStrip } from './components/FlowStrip';
@@ -17,6 +17,9 @@ import { PlaceholderTab } from './tabs/Placeholder';
 import { SourcesTab } from './tabs/Sources';
 import { MapperDialog } from './tabs/sources/MapperDialog';
 
+// Three.js, model optimisation and GeoTIFF reading load only when the tab opens.
+const SiteTab = lazy(() => import('./tabs/Site').then((m) => ({ default: m.SiteTab })));
+
 /** Tabs follow the data: where it comes from, how it is shaped, where it is shown and shared. */
 const TABS: { id: TabId; label: string; icon: string; later?: boolean }[] = [
   { id: 'overview', label: 'Overview', icon: 'flow' },
@@ -25,7 +28,7 @@ const TABS: { id: TabId; label: string; icon: string; later?: boolean }[] = [
   { id: 'cameras', label: 'Cameras & AI', icon: 'cctv' },
   { id: 'pipelines', label: 'Pipelines', icon: 'plug' },
   { id: 'ontology', label: 'Ontology', icon: 'graph' },
-  { id: 'site3d', label: 'Site & 3D', icon: 'cube', later: true },
+  { id: 'site3d', label: 'Site & 3D', icon: 'cube' },
   { id: 'integrations', label: 'Integrations', icon: 'link' },
 ];
 
@@ -124,7 +127,12 @@ export function App() {
         {tab === 'ontology' && <OntologyTab />}
         {tab === 'integrations' && <IntegrationsTab />}
         {tab === 'cameras' && <CamerasTab />}
-        {['agents', 'site3d'].includes(tab) && <PlaceholderTab tab={tab} />}
+        {tab === 'site3d' && (
+          <Suspense fallback={<div className="p-6 text-[12px] text-ink-400">Loading the 3D tools…</div>}>
+            <SiteTab />
+          </Suspense>
+        )}
+        {tab === 'agents' && <PlaceholderTab tab={tab} />}
       </main>
       {draft && (
         <div className="flex h-8 shrink-0 items-center gap-2 border-t border-warn/30 bg-warn/[0.07] px-4 text-[11.5px] text-ink-200">

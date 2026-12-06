@@ -1,4 +1,4 @@
-import type { CameraDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
+import type { CameraDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SiteDef, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
 
 /**
  * Coal Mining package: the operation modelled as objects (ISA-95 terms where
@@ -6,7 +6,7 @@ import type { CameraDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, Packag
  * this in the Studio; the Console only ever sees the published result.
  */
 
-export const PACKAGE_VERSION = '0.1.3';
+export const PACKAGE_VERSION = '0.1.4';
 export const DEMO_SOURCE = 'demo-simulator';
 export const EDGE_AI_SOURCE = 'edge-ai';
 
@@ -130,7 +130,7 @@ const objectTypes: ObjectTypeDef[] = [
     zoneProperty: 'zone',
     statusProperty: 'phase',
     healthProperty: 'health',
-    render3d: { kind: 'builtin', ref: 'rigid-dump-truck' },
+    render3d: { kind: 'builtin', ref: 'rigid-dump-truck', spec: { length: 6.3, width: 3.7, height: 4.6 } },
     properties: vehicleProps(
       [
         ['to-load', 'Returning empty'],
@@ -153,7 +153,7 @@ const objectTypes: ObjectTypeDef[] = [
     zoneProperty: 'zone',
     statusProperty: 'phase',
     healthProperty: 'health',
-    render3d: { kind: 'builtin', ref: 'road-tipper' },
+    render3d: { kind: 'builtin', ref: 'road-tipper', spec: { length: 5.3, width: 1.55, height: 2.05 } },
     properties: vehicleProps(
       [
         ['to-load', 'Returning empty to CPP'],
@@ -754,6 +754,50 @@ const vaEngines: VaEngineDef[] = [
   },
 ];
 
+// ───────────────────────── site and 3D ─────────────────────────
+
+/**
+ * Block A in UTM zone 50S (WGS 84). Scene (0, 0, 0) is the origin below; the
+ * built-in models (pit, plant, port, fleet) need no uploads. Two example
+ * geofences: a speed limit on the pit ramp and a blast exclusion area.
+ */
+const site: SiteDef = {
+  crs: { datum: 'WGS 84', projection: 'UTM', zone: 50, hemisphere: 'S', origin: { easting: 347_240.2, northing: 9_599_203.2, elevation: 15 } },
+  assets: [],
+  placements: [],
+  layers: {},
+  geofences: [
+    {
+      id: 'ramp-speed',
+      label: 'Pit ramp',
+      kind: 'speed',
+      speedLimit: 25,
+      points: [
+        [400.8, 851.2],
+        [419.2, 804.8],
+        [1137.7, 1090.3],
+        [1119.3, 1136.7],
+      ],
+      objectTypes: ['haul-truck'],
+      severity: 'warning',
+      enabled: true,
+    },
+    {
+      id: 'blast-b3',
+      label: 'Blast area B3 (no entry)',
+      kind: 'exclusion',
+      points: [
+        [180, 380],
+        [265, 372],
+        [272, 455],
+        [186, 462],
+      ],
+      severity: 'critical',
+      enabled: true,
+    },
+  ],
+};
+
 // ───────────────────────── KPIs ─────────────────────────
 
 const kpi = (id: string, label: string, property: string, unit: string, o: Partial<KpiDef> = {}): KpiDef => ({ id, label, objectId: 'SITE', property, unit, ...o });
@@ -804,4 +848,5 @@ export const coalMining: PackageDef = {
   mappings,
   cameras,
   vaEngines,
+  site,
 };

@@ -19,6 +19,8 @@ export interface ExprScope {
   obj?: (id: string, prop: string) => unknown;
   /** This object's current stored property (before this record). */
   self?: (prop: string) => unknown;
+  /** The id of the object whose property has this value (e.g. the truck with ERP equipment number 10000003). */
+  find?: (prop: string, value: unknown) => string | undefined;
 }
 
 export type Compiled = (s: ExprScope) => unknown;
@@ -120,7 +122,7 @@ export const EXPR_FUNCTIONS: Record<string, { args: string; doc: string; fn: (..
     return 2 * 6371000 * Math.asin(Math.sqrt(h));
   } },
 };
-const SCOPE_FNS = { obj: 'id, property — a property of another object (join)', self: 'property — this object\'s current value (before this record)' };
+const SCOPE_FNS = { obj: 'id, property — a property of another object (join)', self: 'property — this object\'s current value (before this record)', find: 'property, value — the id of the object whose property has that value (e.g. an ERP number)' };
 export const EXPR_SCOPE_FUNCTIONS = SCOPE_FNS;
 
 class Parser {
@@ -291,6 +293,10 @@ class Parser {
         if (name === 'obj') {
           if (args.length !== 2) throw new ExprError('obj(id, property) needs two values', t.at);
           return (s) => s.obj?.(str(args[0](s)), str(args[1](s)));
+        }
+        if (name === 'find') {
+          if (args.length !== 2) throw new ExprError('find(property, value) needs two values', t.at);
+          return (s) => s.find?.(str(args[0](s)), args[1](s));
         }
         if (name === 'self') {
           if (args.length !== 1) throw new ExprError('self(property) needs one value', t.at);

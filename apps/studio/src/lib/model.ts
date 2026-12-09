@@ -19,8 +19,9 @@ export interface Feed {
 /** Mappings that write a property (or any property of the type when `prop` is omitted). */
 export function feedsOf(def: PackageDef, type: string, prop?: string): Feed[] {
   const out: Feed[] = [];
+  const ifaces = def.objectTypes.find((t) => t.id === type)?.interfaces ?? [];
   for (const m of def.mappings) {
-    if (m.objectType !== type) continue;
+    if (m.objectType !== type && !ifaces.includes(m.objectType)) continue;
     for (const f of m.fields) {
       if (prop && f.property !== prop) continue;
       if (!prop && out.some((o) => o.mapping === m)) continue;
@@ -57,7 +58,7 @@ export function usesOf(def: PackageDef, t: ObjectTypeDef, prop?: string): Use[] 
   for (const k of def.kpis) {
     if ((t.id === 'site' && (!prop || k.property === prop)) || (prop && k.plan === prop && t.id === 'site')) out.push({ where: 'KPI', detail: `${k.label} (top bar)` });
   }
-  for (const a of def.actionTypes) if (a.objectType === t.id && (!prop || a.effects.some((e) => prop in e.set))) out.push({ where: 'Action', detail: a.label });
+  for (const a of def.actionTypes) if ((a.objectType === t.id || t.interfaces?.includes(a.objectType)) && (!prop || a.effects.some((e) => prop in e.set))) out.push({ where: 'Action', detail: a.label });
   for (const l of def.linkTypes) if ((l.from === t.id || l.to === t.id) && (!prop || (l.resolve.by === 'property' && l.resolve.property === prop))) out.push({ where: 'Link', detail: `${l.label}: ${l.from} → ${l.to}` });
   if (t.id === 'alert') out.push({ where: 'Alert feed', detail: 'Live alerts panel, pins and history' });
   return dedupe(out);
@@ -71,7 +72,7 @@ export const typesOfStream = (def: PackageDef, source: string, stream: string) =
 
 /** Properties not written by any mapping and not derived: shown as "not fed". */
 export function unfed(def: PackageDef, t: ObjectTypeDef): PropertyDef[] {
-  const fed = new Set(def.mappings.filter((m) => m.objectType === t.id).flatMap((m) => m.fields.map((f) => f.property)));
+  const fed = new Set(def.mappings.filter((m) => m.objectType === t.id || t.interfaces?.includes(m.objectType)).flatMap((m) => m.fields.map((f) => f.property)));
   // Camera objects are kept by the platform from the camera definitions and analytics.
   if (t.id === 'camera' && def.cameras) return [];
   return t.properties.filter((p) => !p.derive && !fed.has(p.id));
@@ -83,7 +84,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay';
+  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -152,6 +153,7 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Link', pub.linkTypes, draft.linkTypes);
   coll('API client', pub.integrations?.apiClients ?? [], draft.integrations?.apiClients ?? []);
   coll('Webhook', pub.integrations?.webhooks ?? [], draft.integrations?.webhooks ?? []);
+  coll('ERP system', pub.integrations?.erpSystems ?? [], draft.integrations?.erpSystems ?? []);
   coll('Camera', pub.cameras ?? [], draft.cameras ?? []);
   coll('AI engine', pub.vaEngines ?? [], draft.vaEngines ?? []);
   // Agents: say what a pairing change means rather than showing hashes.
@@ -278,6 +280,22 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     const src = def.sources.find((s) => s.id === m.source);
     if (!src) out.push({ level: 'error', where, message: `Reads from source "${m.source}", which does not exist.` });
     else if (!src.streams.some((s) => s.id === m.stream)) out.push({ level: 'error', where, message: `Reads stream "${m.stream}", which ${src.label} does not have.` });
+    const iface = !types.has(m.objectType) ? def.interfaces.find((i) => i.id === m.objectType) : undefined;
+    if (iface) {
+      // A mapping to an interface updates objects of every type that has it.
+      const impl = def.objectTypes.filter((x) => x.interfaces?.includes(iface.id));
+      if (m.mode !== 'patch') out.push({ level: 'error', where, message: `A mapping to the ${iface.label} interface can only update existing objects: set it to "Update only".` });
+      if (!impl.length) out.push({ level: 'warning', where, message: `No object type has the ${iface.label} interface.` });
+      for (const f of m.fields) {
+        const lacking = impl.filter((x) => !x.properties.some((p) => p.id === f.property));
+        if (lacking.length) out.push({ level: 'error', where, message: `Writes "${f.property}", which ${lacking.map((x) => x.label).join(', ')} ${lacking.length === 1 ? 'does' : 'do'} not have.` });
+      }
+      for (const c of m.computed ?? []) {
+        const p = exprProblem(c.expr);
+        if (p) out.push({ level: 'error', where, message: `${c.path}: ${p}` });
+      }
+      continue;
+    }
     const t = types.get(m.objectType);
     if (!t) {
       out.push({ level: 'error', where, message: `Writes to object type "${m.objectType}", which does not exist.` });
@@ -316,6 +334,54 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     const where = `API client ${c.label || c.id}`;
     if (!c.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
     if (!c.scopes.length) out.push({ level: 'error', where, message: 'Give it at least one permission.' });
+  }
+  const erpIds = new Set<string>();
+  for (const e of def.integrations?.erpSystems ?? []) {
+    const where = `ERP system ${e.label || e.id}`;
+    if (erpIds.has(e.id)) out.push({ level: 'error', where, message: `Two ERP systems share the id "${e.id}".` });
+    erpIds.add(e.id);
+    if (!e.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
+    if (e.kind === 'sandbox' ? !/^sandbox:\/\//.test(e.baseUrl) : !/^https?:\/\/\S+$/i.test(e.baseUrl)) out.push({ level: 'error', where, message: e.kind === 'sandbox' ? 'A sandbox address starts with sandbox://' : 'Needs an address starting with https://' });
+    else if (/^http:\/\//i.test(e.baseUrl) && !/^http:\/\/(localhost|127\.)/i.test(e.baseUrl)) out.push({ level: 'warning', where, message: 'Uses http://: passwords and data travel unencrypted.' });
+    if (e.via === 'agent' && !e.agentId) out.push({ level: 'error', where, message: 'Choose the on-site agent that reaches it.' });
+    if (e.via === 'agent' && e.agentId && !(def.agents ?? []).some((a) => a.id === e.agentId)) out.push({ level: 'error', where, message: `Agent "${e.agentId}" does not exist.` });
+    if (e.kind === 'sandbox' && e.via === 'agent') out.push({ level: 'error', where, message: 'The demo sandbox runs in the browser; an agent cannot reach it.' });
+    if (e.auth.kind === 'oauth2' && !e.auth.tokenUrl) out.push({ level: 'error', where, message: 'OAuth2 needs a token URL.' });
+    if (e.via === 'platform' && venv.hasSecret)
+      for (const k of ['password', 'token', 'apiKey', 'clientSecret'] as const) {
+        const v = e.auth[k];
+        if (v && typeof v === 'object' && 'secret' in v && !venv.hasSecret(v.secret)) out.push({ level: 'warning', where, message: `Its ${k} is not stored in this browser.` });
+      }
+  }
+  for (const s of def.sources)
+    if (s.connector === 'erp') {
+      const id = s.settings.systemId;
+      if (!id) out.push({ level: 'error', where: `Source ${s.label}`, message: 'Choose the ERP system it reads.' });
+      else if (!erpIds.has(String(id))) out.push({ level: 'error', where: `Source ${s.label}`, message: `ERP system "${String(id)}" does not exist (Integrations › ERP & maintenance).` });
+    }
+  for (const a of def.actionTypes) {
+    const where = `Action ${a.label}`;
+    if (!types.has(a.objectType) && !def.interfaces.some((i) => i.id === a.objectType)) out.push({ level: 'error', where, message: `Acts on "${a.objectType}", which is neither an object type nor an interface.` });
+    const wb = a.writeBack;
+    if (!wb) continue;
+    const sys = def.integrations?.erpSystems?.find((x) => x.id === wb.system);
+    if (!sys) out.push({ level: 'error', where, message: `Sends to ERP system "${wb.system}", which does not exist.` });
+    try {
+      JSON.parse(wb.body.replace(/\{[a-zA-Z]+(?:\.[\w.-]+)?\}/g, 'x'));
+    } catch {
+      out.push({ level: 'error', where, message: 'The request body is not valid JSON.' });
+    }
+    if (wb.approval !== 'none' && !wb.approverRoles?.length) out.push({ level: 'warning', where, message: 'No approver role chosen: anyone may approve.' });
+    const impl = def.objectTypes.filter((t) => t.id === a.objectType || t.interfaces?.includes(a.objectType));
+    for (const k of ['resultProperty', 'statusProperty'] as const) {
+      const prop = wb[k];
+      if (prop && impl.some((t) => !t.properties.some((p) => p.id === prop))) out.push({ level: 'error', where, message: `Writes its ${k === 'resultProperty' ? 'ERP number' : 'progress'} to "${prop}", which not every target type has.` });
+    }
+    for (const e of a.effects)
+      for (const k of Object.keys(e.set)) {
+        const owner = impl.map((t) => t.properties.find((p) => p.id === k)?.systemOfRecord).find((x) => x === 'erp' || x === 'sensor');
+        if (owner) out.push({ level: 'error', where, message: `Changes "${k}", which the ${owner === 'erp' ? 'ERP' : 'sensors'} own: actions cannot change it.` });
+      }
   }
   for (const w of def.integrations?.webhooks ?? []) {
     const where = `Webhook ${w.label || w.id}`;

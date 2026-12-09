@@ -4,17 +4,19 @@ import { Card } from '../components/common';
 import { useStudio, useWorking } from '../state/studio';
 import { ApiSection } from './integrations/ApiSection';
 import { EmbedsSection } from './integrations/EmbedsSection';
+import { ErpSection } from './integrations/ErpSection';
 import { sampleEvent, WebhooksSection } from './integrations/WebhooksSection';
 
-type Section = 'api' | 'webhooks' | 'embeds' | 'events';
+type Section = 'api' | 'webhooks' | 'erp' | 'embeds' | 'events';
 const SECTIONS: { id: Section; label: string; sub: string }[] = [
   { id: 'api', label: 'API', sub: 'Other apps read objects and run actions' },
   { id: 'webhooks', label: 'Webhooks', sub: 'The twin calls other systems when things happen' },
+  { id: 'erp', label: 'ERP & maintenance', sub: 'SAP, Maximo: work orders in, requests out' },
   { id: 'embeds', label: 'Embeds', sub: 'Live widgets on other pages' },
   { id: 'events', label: 'Events', sub: 'What can happen, and what it looks like' },
 ];
 
-/** Outbound: how other systems read the twin, hear about changes, and show it. */
+/** Other systems: how they read the twin, hear about changes and show it, and the two-way ERP link. */
 export function IntegrationsTab() {
   const [section, setSection] = useState<Section>(() => (SECTIONS.some((s) => s.id === location.hash.split('/')[1]) ? (location.hash.split('/')[1] as Section) : 'api'));
   useEffect(() => {
@@ -38,11 +40,11 @@ export function IntegrationsTab() {
             <div className="text-[10.5px] leading-snug text-ink-400">{s.sub}</div>
           </button>
         ))}
-        <p className="mt-4 px-2.5 text-[10.5px] leading-relaxed text-ink-500">Two-way business system links (ERP, maintenance, write-back with approvals) come in phase 7.</p>
       </nav>
       <div className="min-w-0 flex-1 overflow-y-auto p-5 scroll-thin">
         {section === 'api' && <ApiSection />}
         {section === 'webhooks' && <WebhooksSection />}
+        {section === 'erp' && <ErpSection />}
         {section === 'embeds' && <EmbedsSection />}
         {section === 'events' && <EventsSection />}
       </div>

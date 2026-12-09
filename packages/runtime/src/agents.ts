@@ -1,5 +1,6 @@
 import { AGENT_VERSION, type AgentCall, type AgentConfig, type AgentDef, type AgentHealth, type AgentMessage, type CameraStreamDef, type PackageDef, type PlatformMessage, type RelayDef } from '@platform/contracts';
 import type { ConnectorHost } from './connectors';
+import { resolveErpSources } from './outbox';
 import { steadyInterval } from './timer';
 
 /**
@@ -339,7 +340,7 @@ export class AgentHub {
     return {
       agentId,
       label: a.label,
-      sources: d.sources.filter((s) => s.enabled && s.runsOn === 'agent' && s.agentId === agentId),
+      sources: resolveErpSources(d).filter((s) => s.enabled && s.runsOn === 'agent' && s.agentId === agentId),
       cameras: (d.cameras ?? [])
         .filter((cam) => cam.enabled && cam.stream?.kind === 'rtsp' && cam.stream.agentId === agentId && cam.stream.url)
         .map((cam) => ({ id: cam.id, label: cam.label, url: cam.stream!.url!, username: cam.stream!.username, password: cam.stream!.password, transcode: cam.stream!.transcode })),

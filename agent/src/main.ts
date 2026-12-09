@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AGENT_VERSION, type AgentCall, type AgentConfig, type AgentHealth, type AgentMessage, type Envelope, type PlatformMessage } from '@platform/contracts';
 import { ConnectorHost, resolveSettings, type ConnectorEnv } from '@platform/runtime';
-import { mqttConnector, restConnector } from '@platform/connectors';
+import { erpConnector, erpFetch, mqttConnector, restConnector } from '@platform/connectors';
 import { DiskBuffer } from './buffer';
 import { Cameras } from './cameras';
 import { modbusConnector } from './connectors/modbus';
@@ -73,7 +73,7 @@ const secretHint = (names: Set<string>) =>
   `Not set on this agent: ${[...names].map((n) => `"${n}" (secrets.json, or TWIN_SECRET_${n.toUpperCase().replace(/[^A-Z0-9]/g, '_')})`).join(', ')}.`;
 
 const host = new ConnectorHost((e) => pending.push(e), cenv);
-for (const c of [restConnector, mqttConnector, sqlConnector, opcuaConnector, modbusConnector]) {
+for (const c of [restConnector, mqttConnector, erpConnector, sqlConnector, opcuaConnector, modbusConnector]) {
   // A source whose password is missing here says so, instead of the system's own login error.
   host.register({
     ...c,
@@ -327,6 +327,15 @@ async function call(c: AgentCall): Promise<unknown> {
       return { restarting: true };
     case 'find-cameras':
       return findCameras(c.seconds ?? 4);
+    case 'erp': {
+      // A write-back or test call to an ERP inside the site network, with this agent's credentials.
+      loadSecrets();
+      const missing = missingSecrets(c.system.auth);
+      if (missing.size) return { status: 0, ok: false, body: null, ms: 0, error: secretHint(missing) };
+      if (c.system.kind === 'sandbox') return { status: 0, ok: false, body: null, ms: 0, error: 'The demo sandbox runs in the browser; an agent cannot reach it.' };
+      log.info(`ERP ${c.request.method} ${c.system.label} ${c.request.path.split('?')[0]}`);
+      return erpFetch(c.system, c.request, secret);
+    }
   }
 }
 

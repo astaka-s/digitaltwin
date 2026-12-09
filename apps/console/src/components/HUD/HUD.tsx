@@ -8,6 +8,7 @@ import { MenuBar } from './MenuBar';
 import { CameraPresets, SimulationControls, ViewModeToggles } from './ControlRail';
 import { AlertFeed } from './AlertFeed';
 import { ObjectInspector } from './ObjectInspector';
+import { ErpRequestsButton, ErpRequestsPanel } from './Erp';
 import { CctvPip } from './CctvPip';
 import { CameraWall } from './CameraWall';
 import { SafetyKpiPanel } from './SafetyKpiPanel';
@@ -86,6 +87,10 @@ export function HUD() {
           <div className="relative flex min-w-0 flex-1 flex-col justify-end">
             <div className="absolute left-0 top-0">
               <HoverChip />
+            </div>
+            <div className="absolute right-0 top-0 z-30">
+              <ErpRequestsButton />
+              <ErpRequestsPanel />
             </div>
             <div className="flex items-end justify-between gap-3">
               <ObjectInspector />

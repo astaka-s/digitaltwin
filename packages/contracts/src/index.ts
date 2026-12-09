@@ -45,6 +45,12 @@ export interface PropertyDef {
   /** Computed from other properties by a package function. */
   derive?: string;
   systemOfRecord?: SystemOfRecord;
+  /**
+   * When a source that is not the owner writes this property while the owner
+   * also feeds it: keep the owner's value (default), take the latest write,
+   * or hold the other value for a person to review.
+   */
+  onConflict?: 'keep-owner' | 'last-write' | 'review';
   /** Position in the object card; omitted = not shown there (still readable). */
   cardOrder?: number;
 }
@@ -113,14 +119,42 @@ export interface ActionTypeDef {
   id: string;
   label: string;
   description?: string;
-  /** Object type the action changes; its id comes from the param named `target`. */
+  /** Object type (or interface) the action changes; its id comes from the param named `target`. */
   objectType: string;
   params: ParamDef[];
   /** Only allowed when the target's property matches (e.g. status = open). */
   when?: { property: string; equals: unknown };
   effects: { set: Record<string, ValueExpr> }[];
   roles?: string[];
+  /** Also send a request to an ERP or maintenance system (through the outbox). */
+  writeBack?: WriteBackDef;
 }
+
+/**
+ * What an action sends to an ERP or maintenance system. The body is a JSON
+ * template: {param.x}, {target.prop}, {target.id}, {actor}, {now} and
+ * {link.prop} (the object the target is about, e.g. an alert's equipment).
+ */
+export interface WriteBackDef {
+  system: string;
+  /** Kind of request; decides the path, how the reply is read and the default body. */
+  operation: ErpOperation;
+  /** Overrides the operation's path, e.g. /sap/opu/odata/sap/API_MAINTNOTIFICATION/MaintenanceNotification. */
+  path?: string;
+  method?: 'POST' | 'PATCH' | 'PUT';
+  body: string;
+  /** none: sent at once; one: someone with an approver role; two-person: an approver other than the requester. */
+  approval: 'none' | 'one' | 'two-person';
+  approverRoles?: string[];
+  /** Where the ERP's reference (notification / work order number) is written on the target object. */
+  resultProperty?: string;
+  /** Reply field holding the reference, for the generic REST operation (dot path). */
+  resultPath?: string;
+  /** Where the request's progress (awaiting approval, sent, failed…) is written on the target object. */
+  statusProperty?: string;
+}
+
+export type ErpOperation = 'sap-notification' | 'sap-order' | 'sap-confirmation' | 'maximo-sr' | 'rest';
 
 export interface RuleDef {
   id: string;
@@ -179,6 +213,8 @@ export interface SourceDef {
   runsOn?: 'cloud' | 'agent' | 'browser';
   /** For runsOn 'agent': which on-site agent runs it. */
   agentId?: string;
+  /** What this source is the system of record for (default from the connector: ERP connectors 'erp', forms 'person', the rest 'sensor'). */
+  system?: SystemOfRecord;
   enabled: boolean;
 }
 
@@ -232,6 +268,8 @@ export interface PipelineStats {
   noId: number;
   conflicts: number;
   errors: number;
+  /** Values not written because another system owns the property. */
+  ownerHeld?: number;
   lastAt: number | null;
   lastError?: string;
   /** Per check: failures and the latest failing example. */
@@ -242,6 +280,7 @@ export interface MappingDef {
   id: string;
   source: string;
   stream: string;
+  /** An object type, or an interface (then only patch: updates existing objects of any type that has it). */
   objectType: string;
   /** Pipeline steps, in order: keep records where `filter` is true, add computed fields, run checks, then map fields. */
   filter?: string;
@@ -313,6 +352,104 @@ export interface WebhookDef {
 export interface IntegrationsDef {
   apiClients: ApiClientDef[];
   webhooks: WebhookDef[];
+  /** ERP and maintenance systems the twin reads from and writes back to. */
+  erpSystems?: ErpSystemDef[];
+}
+
+/** SAP S/4HANA (OData), IBM Maximo (OSLC REST), any REST API or the client's middleware, or the demo sandbox. */
+export type ErpKind = 'sap-s4' | 'maximo' | 'rest' | 'sandbox';
+
+export interface ErpSystemDef {
+  id: string;
+  label: string;
+  kind: ErpKind;
+  /** e.g. https://s4.example.com, https://maximo.example.com/maximo, or sandbox://sap for the demo sandbox. */
+  baseUrl: string;
+  /** SAP client (sap-client), e.g. 100. */
+  sapClient?: string;
+  auth: {
+    kind: 'none' | 'basic' | 'bearer' | 'api-key' | 'oauth2';
+    username?: string;
+    password?: SecretRef;
+    token?: SecretRef;
+    apiKeyHeader?: string;
+    apiKey?: SecretRef;
+    tokenUrl?: string;
+    clientId?: string;
+    clientSecret?: SecretRef;
+    scope?: string;
+  };
+  /** Calls go from the platform, or from an on-site agent when the ERP is inside the site network. */
+  via: 'platform' | 'agent';
+  agentId?: string;
+  /** Link to an object in the ERP's own screens: {erpId} and {id} are filled in. */
+  openUrl?: string;
+  enabled: boolean;
+}
+
+/** A request to an ERP: what an outbox item sends and an agent relays. */
+export interface ErpRequest {
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT';
+  /** Path below the system's base URL, with its query. */
+  path: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+  /** Sent as Idempotency-Key where the system supports it; always kept with the item. */
+  idempotencyKey?: string;
+}
+
+export interface ErpResponse {
+  status: number;
+  ok: boolean;
+  body: unknown;
+  ms: number;
+  error?: string;
+}
+
+/** One write-back on its way to an ERP: kept, approved, sent and answered in order. */
+export interface OutboxItem {
+  /** Also the idempotency key. */
+  id: string;
+  actionId: string;
+  actionLabel: string;
+  system: string;
+  target: string;
+  requestedBy: string;
+  requestedAt: number;
+  request: ErpRequest;
+  /** For people: what is being sent, in one line. */
+  summary: string;
+  state: 'awaiting-approval' | 'queued' | 'sending' | 'sent' | 'failed' | 'unknown' | 'rejected';
+  approval: WriteBackDef['approval'];
+  approverRoles?: string[];
+  operation: ErpOperation;
+  /** Reply field holding the ERP's number (else the operation's usual one). */
+  resultPath?: string;
+  approvedBy?: string;
+  approvedAt?: number;
+  rejectedBy?: string;
+  note?: string;
+  attempts: number;
+  nextAttemptAt?: number;
+  lastError?: string;
+  response?: ErpResponse;
+  /** The ERP's reference for what was created (notification / work order number). */
+  erpId?: string;
+  sentAt?: number;
+}
+
+/** A value held back because another system owns the property. */
+export interface OwnerConflict {
+  id: string;
+  objectId: string;
+  property: string;
+  owner: SystemOfRecord;
+  ownerValue: unknown;
+  /** The source that tried to write, and its value. */
+  source: string;
+  system: SystemOfRecord;
+  value: unknown;
+  at: number;
 }
 
 export interface WebhookDelivery {
@@ -763,7 +900,9 @@ export type AgentCall =
   | { op: 'netcheck' }
   | { op: 'logs' }
   | { op: 'restart' }
-  | { op: 'find-cameras'; seconds?: number };
+  | { op: 'find-cameras'; seconds?: number }
+  /** A request to an ERP inside the site network; the agent adds the credentials it holds. */
+  | { op: 'erp'; system: ErpSystemDef; request: ErpRequest };
 
 /** Platform → agent (through the relay). */
 export type PlatformMessage =

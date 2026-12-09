@@ -4,6 +4,7 @@ import { useTwinStore, type TwinAlert } from '../../store/useTwinStore';
 import type { ObjectCard } from '@platform/sdk';
 import { twin } from '../../twin/platform';
 import { twinApi } from '../../scene/twinApi';
+import { ErpActions, ErpRequestStatus, WorkOrders } from './Erp';
 import { Icon, severityTone, timeAgo, toneBg, toneText } from './ui';
 
 const KIND_ICON: Record<string, string> = { truck: 'truck', barge: 'port', stockpile: 'flame', machine: 'plant' };
@@ -102,6 +103,8 @@ export function ObjectInspector() {
           </div>
         ))}
       </dl>
+      <WorkOrders objectId={sel.id} />
+      <ErpActions objectId={sel.id} />
       {data.latLon && (
         <div className="mx-3.5 mb-2 font-mono text-[10px] text-ink-400">
           GPS {data.latLon.lat.toFixed(6)}, {data.latLon.lon.toFixed(6)}
@@ -266,6 +269,7 @@ function EntityAlerts({ alerts }: { alerts: TwinAlert[] }) {
                 <span className="truncate">{a.source}</span>
               </div>
               {a.autoClear && <div className="mt-0.5 pl-4 font-mono text-[10px] text-ink-400">Auto-clears when the condition ends</div>}
+              <ErpRequestStatus objectId={a.id} />
               <div className="mt-1.5 flex gap-1.5 pl-4">
                 {a.cameraId && (
                   <button
@@ -282,6 +286,7 @@ function EntityAlerts({ alerts }: { alerts: TwinAlert[] }) {
                   <Icon name="check" className="w-3.5 h-3.5" /> Acknowledge
                 </button>
               </div>
+              <ErpActions objectId={a.id} compact />
             </li>
           );
         })}

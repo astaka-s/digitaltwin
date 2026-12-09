@@ -419,6 +419,18 @@ function PropertyPanel({ type, propId }: { type: ObjectTypeDef; propId: string }
         <Row label="Owned by" hint="Which system is allowed to set this value">
           <Select label="Owned by" value={p.systemOfRecord ?? 'sensor'} options={SOR} onChange={(v) => editProp((x) => (x.systemOfRecord = v))} />
         </Row>
+        <Row label="If others write" hint="When a source that is not the owner writes this value while the owner feeds it too">
+          <Select
+            label="If others write"
+            value={p.onConflict ?? 'keep-owner'}
+            options={[
+              { value: 'keep-owner', label: "Keep the owner's value" },
+              { value: 'review', label: 'Hold for review (Integrations › ERP)' },
+              { value: 'last-write', label: 'Latest write wins' },
+            ]}
+            onChange={(v) => editProp((x) => (x.onConflict = v === 'keep-owner' ? undefined : v))}
+          />
+        </Row>
         {p.type === 'enum' && (
           <Row label="Values">
             <div className="space-y-1">

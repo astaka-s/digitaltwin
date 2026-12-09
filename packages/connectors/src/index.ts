@@ -3,10 +3,11 @@ import type { Connector } from '@platform/runtime';
 import { fileConnector } from './file';
 import { mqttConnector } from './mqtt';
 import { restConnector } from './rest';
+import { erpConnector } from './erp/read';
 import { edgeAiManifest, serverManifests, simulatorManifest } from './catalog';
 
 /** Connectors this browser runtime can run. */
-export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector];
+export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector];
 
 /** Everything a source can be made from, including what needs the server or an agent. */
 export const catalog: ConnectorManifest[] = [...browserConnectors.map((c) => c.manifest), ...serverManifests, simulatorManifest, edgeAiManifest];
@@ -24,5 +25,10 @@ export const CATEGORY_LABELS: Record<ConnectorManifest['category'], string> = {
   demo: 'Demo',
 };
 
-export { restConnector, mqttConnector, fileConnector, simulatorManifest, edgeAiManifest, serverManifests };
+export { restConnector, mqttConnector, fileConnector, erpConnector, simulatorManifest, edgeAiManifest, serverManifests };
 export { envelope, errMsg, slug } from './common';
+export { erpFetch, joinUrl, listOf, nextOf, cleanRecord, erpError } from './erp/client';
+export { SandboxErp, sandboxFor, type SandboxSeed } from './erp/sandbox';
+export { ERP_ENTITIES } from './erp/read';
+export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEMPLATE_HELP, type ErpFlavour, type ErpOperationSpec, type TemplateContext } from './erp/operations';
+export { ERP_RECIPES, applyRecipe, recipeBlocked, WORK_ORDER_TYPE, type ErpRecipe } from './erp/recipes';

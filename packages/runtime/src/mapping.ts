@@ -1,4 +1,4 @@
-import type { Envelope, FieldMapping, MappingDef, ObjectRecord, ObjectTypeDef, PipelineStats, PropertyType, QualityCheck, Transform } from '@platform/contracts';
+import type { Envelope, FieldMapping, InterfaceDef, MappingDef, ObjectRecord, ObjectTypeDef, OwnerConflict, PipelineStats, PropertyDef, PropertyType, QualityCheck, SourceDef, SystemOfRecord, Transform } from '@platform/contracts';
 import type { ObjectStore } from './objectStore';
 import { compileExpr, isTruthy, type Compiled as CompiledExpr, type ExprScope } from './expr';
 
@@ -71,6 +71,8 @@ export interface CompiledPipeline {
   computed: { path: string; fn: CompiledExpr; uses: (path: string) => boolean }[];
   checks: CompiledCheck[];
   fields: CompiledField[];
+  /** Object types this pipeline may write (one, or every type with the interface). */
+  accepts: (type: string) => boolean;
   /** Set when a step could not be compiled: the pipeline does not run. */
   error?: string;
 }
@@ -151,6 +153,7 @@ export function compilePipeline(m: MappingDef, t?: ObjectTypeDef): CompiledPipel
     computed: [],
     checks: [],
     fields: m.fields.map((f) => compileField(f, t)),
+    accepts: (type) => type === m.objectType,
   };
   try {
     if (m.filter?.trim()) c.filter = compileExpr(m.filter);
@@ -180,7 +183,7 @@ export interface PipelineResult {
  * writes `props`, the Studio shows them as a preview. `get` reads objects
  * (for obj(), self(), if-empty and id conflicts).
  */
-export function runPipeline(c: CompiledPipeline, e: Envelope, get: (id: string) => ObjectRecord | undefined): PipelineResult {
+export function runPipeline(c: CompiledPipeline, e: Envelope, get: (id: string) => ObjectRecord | undefined, find?: ExprScope['find']): PipelineResult {
   const res: PipelineResult = { data: e.data, props: {}, failed: [] };
   if (c.error) return { ...res, skip: 'error', reason: c.error };
   let data = e.data;
@@ -193,6 +196,7 @@ export function runPipeline(c: CompiledPipeline, e: Envelope, get: (id: string) 
         vars: { id, time: e.time, subject: e.subject },
         obj: (oid, prop) => get(oid)?.props[prop],
         self: (prop) => (id ? get(id)?.props[prop] : undefined),
+        find,
       }
     : (undefined as unknown as ExprScope);
   try {
@@ -218,7 +222,7 @@ export function runPipeline(c: CompiledPipeline, e: Envelope, get: (id: string) 
     res.id = id;
     if (!id) return { ...res, skip: 'no-id', reason: 'No object id in the record' };
     const rec = get(id);
-    if (rec && rec.type !== c.def.objectType) return { ...res, skip: 'conflict', reason: `${id} is already a ${rec.type}` };
+    if (rec && !c.accepts(rec.type)) return { ...res, skip: 'conflict', reason: `${id} is already a ${rec.type}` };
     for (const f of c.fields) {
       if (skipPaths && f.path && skipPaths.has(f.path)) continue;
       if (f.ifEmpty && rec && rec.props[f.property] != null) continue;
@@ -249,22 +253,75 @@ export class MappingEngine {
    */
   conflicts = new Map<string, { count: number; example: string; otherType: string }>();
   stats = new Map<string, PipelineStats>();
+  /** Values held for a person to decide: another system owns the property (newest per object and property). */
+  reviews = new Map<string, OwnerConflict>();
   /** When the counters started (they restart with each published version). */
   since = Date.now();
   private getObj: (id: string) => ObjectRecord | undefined;
+  /** Per pipeline: properties it may not overwrite, because their owner feeds them too. */
+  private held = new Map<string, Map<string, { owner: SystemOfRecord; policy: 'keep-owner' | 'review' }>>();
+  private systems = new Map<string, SystemOfRecord>();
+  private index: { version: number; byProp: Map<string, Map<string, string>> } = { version: -1, byProp: new Map() };
 
   constructor(private store: ObjectStore) {
     this.getObj = (id) => store.get(id);
   }
 
-  load(mappings: MappingDef[], types: ObjectTypeDef[] = []) {
+  /** find(property, value): an index rebuilt when objects change (a few thousand objects at most in a browser). */
+  private find = (prop: string, value: unknown) => {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (this.index.version !== this.store.version) this.index = { version: this.store.version, byProp: new Map() };
+    let m = this.index.byProp.get(prop);
+    if (!m) {
+      m = new Map();
+      for (const t of this.store.types()) for (const r of this.store.list(t)) if (r.props[prop] !== undefined && r.props[prop] !== null) m.set(String(r.props[prop]), r.id);
+      this.index.byProp.set(prop, m);
+    }
+    return m.get(String(value));
+  };
+
+  load(mappings: MappingDef[], types: ObjectTypeDef[] = [], interfaces: InterfaceDef[] = [], sources: SourceDef[] = []) {
     this.routes.clear();
     this.unmapped.clear();
     this.conflicts.clear();
     this.stats.clear();
+    this.held.clear();
     this.since = Date.now();
+    this.systems = new Map(sources.map((s) => [s.id, sourceSystem(s)]));
+    const targetTypes = (m: MappingDef) => (types.some((t) => t.id === m.objectType) ? types.filter((t) => t.id === m.objectType) : types.filter((t) => t.interfaces?.includes(m.objectType)));
+    const propOf = (m: MappingDef, id: string): PropertyDef | undefined => {
+      for (const t of targetTypes(m)) {
+        const p = t.properties.find((x) => x.id === id);
+        if (p) return p;
+      }
+      return undefined;
+    };
+    // Which system feeds which property (of which types), to know when an owner is connected.
+    const fedBy = new Map<string, Set<SystemOfRecord>>();
+    for (const m of mappings) for (const f of m.fields) for (const t of targetTypes(m)) {
+      const k = `${t.id}.${f.property}`;
+      const set = fedBy.get(k) ?? new Set();
+      set.add(this.systems.get(m.source) ?? 'sensor');
+      fedBy.set(k, set);
+    }
     for (const m of mappings) {
-      const c = compilePipeline(m, types.find((x) => x.id === m.objectType));
+      const iface = interfaces.find((i) => i.id === m.objectType) && !types.some((t) => t.id === m.objectType);
+      const first = targetTypes(m)[0];
+      const c = compilePipeline(m, first);
+      if (iface) {
+        const ok = new Set(targetTypes(m).map((t) => t.id));
+        c.accepts = (type) => ok.has(type);
+        if (m.mode !== 'patch' && !c.error) c.error = 'A mapping to an interface can only update existing objects (patch).';
+      }
+      const mine = this.systems.get(m.source) ?? 'sensor';
+      const held = new Map<string, { owner: SystemOfRecord; policy: 'keep-owner' | 'review' }>();
+      for (const f of m.fields) {
+        const p = propOf(m, f.property);
+        const owner = p?.systemOfRecord;
+        if (!owner || owner === mine || p.onConflict === 'last-write') continue;
+        if (targetTypes(m).some((t) => fedBy.get(`${t.id}.${f.property}`)?.has(owner))) held.set(f.property, { owner, policy: p.onConflict === 'review' ? 'review' : 'keep-owner' });
+      }
+      if (held.size) this.held.set(m.id, held);
       const st = newStats();
       if (c.error) st.lastError = c.error;
       this.stats.set(m.id, st);
@@ -286,7 +343,7 @@ export class MappingEngine {
       const st = this.stats.get(c.def.id)!;
       st.in++;
       st.lastAt = e.time;
-      const r = runPipeline(c, e, this.getObj);
+      const r = runPipeline(c, e, this.getObj, this.find);
       for (const f of r.failed) {
         const cs = (st.checks[f.check] ??= { failed: 0 });
         cs.failed++;
@@ -314,12 +371,33 @@ export class MappingEngine {
           continue;
         }
       }
+      const held = this.held.get(c.def.id);
+      if (held) {
+        for (const [prop, h] of held) {
+          if (!(prop in r.props)) continue;
+          const cur = this.store.get(r.id!)?.props[prop];
+          if (cur !== undefined && cur !== r.props[prop]) {
+            st.ownerHeld = (st.ownerHeld ?? 0) + 1;
+            if (h.policy === 'review') {
+              const k = `${r.id}.${prop}`;
+              this.reviews.delete(k);
+              this.reviews.set(k, { id: k, objectId: r.id!, property: prop, owner: h.owner, ownerValue: cur, source: c.def.source, system: this.systems.get(c.def.source) ?? 'sensor', value: r.props[prop], at: e.time });
+              if (this.reviews.size > 200) this.reviews.delete(this.reviews.keys().next().value!);
+            }
+          }
+          // Until the owner has said anything, another source may fill the value in.
+          if (cur !== undefined) delete r.props[prop];
+        }
+      }
       st.written++;
       if (c.def.mode === 'patch') this.store.patch(r.id!, r.props, e.time);
       else this.store.upsert(c.def.objectType, r.id!, r.props, e.time);
     }
   }
 }
+
+/** What a source is the system of record for: as set, else ERP connectors 'erp' and the rest 'sensor'. */
+export const sourceSystem = (s: SourceDef): SystemOfRecord => s.system ?? (s.connector === 'erp' ? 'erp' : 'sensor');
 
 /** Run sample records through a mapping as it would run live (for previews). */
 export function previewPipeline(m: MappingDef, t: ObjectTypeDef | undefined, records: Envelope[], get: (id: string) => ObjectRecord | undefined = () => undefined) {

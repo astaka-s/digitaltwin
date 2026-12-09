@@ -22,7 +22,7 @@ export function OverviewTab() {
   const stats = useMemo(() => {
     const props = def.objectTypes.reduce((n, t) => n + t.properties.length, 0);
     const notFed = def.objectTypes.reduce((n, t) => n + unfed(def, t).length, 0);
-    const fedTypes = def.objectTypes.filter((t) => def.mappings.some((m) => m.objectType === t.id)).length;
+    const fedTypes = def.objectTypes.filter((t) => def.mappings.some((m) => m.objectType === t.id || t.interfaces?.includes(m.objectType))).length;
     const objects = Object.values(report?.counts ?? {}).reduce((a, b) => a + b, 0);
     const rate = (report?.sources ?? []).reduce((a, s) => a + s.rate, 0);
     return { props, notFed, fedTypes, objects, rate };
@@ -37,7 +37,8 @@ export function OverviewTab() {
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
     { done: !!def.site?.placements.length || def.objectTypes.some((t) => t.render3d?.kind === 'model'), label: 'Place 3D assets', sub: 'Models, imagery, geofences and the site coordinate system.', tab: 'site3d' },
     { done: !!def.cameras?.length, label: 'Place cameras and tune AI', sub: 'Position, view, streams and masks; detection rules and review.', tab: 'cameras' },
-    { done: !!(def.integrations?.apiClients.length || def.integrations?.webhooks.length), label: 'Share with other systems', sub: 'API keys, webhooks and embeds. ERP links come in phase 7.', tab: 'integrations' },
+    { done: !!def.integrations?.erpSystems?.some((e) => e.kind !== 'sandbox' || def.sources.some((s) => s.settings.systemId === e.id)), label: 'Connect the ERP (optional)', sub: 'Equipment data and work orders from SAP or Maximo; maintenance requests back, with approvals.', tab: 'integrations' },
+    { done: !!(def.integrations?.apiClients.length || def.integrations?.webhooks.length), label: 'Share with other systems', sub: 'API keys, webhooks and embeds.', tab: 'integrations' },
   ];
 
   return (

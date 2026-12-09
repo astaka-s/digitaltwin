@@ -59,7 +59,8 @@ export function lineageOf(
   if (!t || !p) return null;
   const feeds: Feed[] = [];
   for (const m of def.mappings) {
-    if (m.objectType !== typeId) continue;
+    // A mapping may target an interface the type implements.
+    if (m.objectType !== typeId && !t.interfaces?.includes(m.objectType)) continue;
     const f = m.fields.find((x) => x.property === propId);
     if (!f) continue;
     const src = def.sources.find((s) => s.id === m.source);

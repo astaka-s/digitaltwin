@@ -24,3 +24,6 @@ export { latLonToUtm, utmToLatLon, utmToSite, siteToUtm, latLonToSite, siteToLat
 export { GeofenceMonitor, SPEED_HOLD_MS, type GeofenceStats } from './geofences';
 export { BrowserAssetStore, newAssetKey } from './assets';
 export { AgentHub, startBrowserAgentService, callBrowserAgent, sha256Hex as sha256HexBytes, normaliseCode, showFingerprint, relayVideoUrl, viewableStream, type AgentLive, type AgentState, type RelayStatus, type AgentRpc } from './agents';
+export { Outbox, MemoryOutboxStorage, BrowserOutboxStorage, OUTBOX_STATE_LABELS, resolveErpSources, withErpSystem, type ErpSender, type OutboxStorage, type OutboxResult } from './outbox';
+export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEMPLATE_HELP, type ErpFlavour, type ErpOperationSpec, type TemplateContext } from './erpOps';
+export { startBrowserOpsService, sendBrowserOp, type BrowserOp } from './ops';

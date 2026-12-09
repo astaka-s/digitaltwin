@@ -1,5 +1,6 @@
-import { BrowserAssetStore, BrowserFileStore, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
-import { browserConnectors } from '@platform/connectors';
+import { BrowserAssetStore, BrowserFileStore, BrowserOutboxStorage, startBrowserOpsService, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
+import { browserConnectors, erpFetch } from '@platform/connectors';
+import type { ErpRequest, ErpResponse, ErpSystemDef } from '@platform/contracts';
 import { setPlatform } from '@platform/sdk';
 import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
 import { simulatorConnector } from '../demo/simulatorConnector';
@@ -29,7 +30,18 @@ export const twin = new Platform({
   functions,
   actor: 'operator',
   workspace: WORKSPACE,
+  // ERP requests are shared by every tab of this browser (and the Studio); only the primary sends them.
+  outbox: new BrowserOutboxStorage(WORKSPACE),
 });
+
+/** Sends an ERP request from this browser, or through the on-site agent the system is reached by. */
+async function sendErp(sys: ErpSystemDef, req: ErpRequest): Promise<ErpResponse> {
+  if (sys.via !== 'agent') return erpFetch(sys, req, (n) => env.secret(n));
+  const live = sys.agentId ? twin.agents.snapshot().agents[sys.agentId] : undefined;
+  // Not sent at all: safe to try again later.
+  if (!live || live.state !== 'online') return { status: 503, ok: false, body: null, ms: 0, error: `Agent ${sys.agentId ?? '(none chosen)'} is not online; the request waits.` };
+  return (await twin.agents.call(sys.agentId!, { op: 'erp', system: sys, request: req }, 35_000)) as ErpResponse;
+}
 setPlatform(twin);
 
 /** Models, imagery and elevation files of the Site & 3D library (shared with the Studio in this browser). */
@@ -68,6 +80,7 @@ const becomePrimary = () => {
   startBrowserApiBridge(integrations.api, WORKSPACE);
   // On-site agents: only the primary holds the relay link (the relay keeps one platform connection per workspace).
   twin.agents.start();
+  twin.outbox.start(sendErp);
   startBrowserAgentService(WORKSPACE, twin.agents);
   twin.video.onDetection((d) => keepStill(d.id, d.camera, d.output === 'alert' || d.confidence < 0.7));
   startBrowserMediaService(WORKSPACE, (r) => {
@@ -90,6 +103,7 @@ const becomePrimary = () => {
   }));
 };
 if (!IS_EMBED) {
+  startBrowserOpsService(twin, WORKSPACE);
   if (navigator.locks) void navigator.locks.request(`platform.primary.${WORKSPACE}`, () => (becomePrimary(), new Promise<never>(() => {})));
   else becomePrimary();
 }

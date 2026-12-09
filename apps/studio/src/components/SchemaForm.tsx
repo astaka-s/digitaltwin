@@ -4,6 +4,7 @@ import { isSecretRef } from '@platform/contracts';
 import { Icon } from '@platform/ui';
 import { files, secrets } from '../lib/sources';
 import { NumIn } from './fields';
+import { useWorking } from '../state/studio';
 
 /**
  * A settings form generated from a connector's JSON Schema, so a new connector
@@ -159,6 +160,7 @@ function Input({ k, f, value, set, secretName, onAgent }: { k: string; f: FieldS
       </div>
     );
   }
+  if (f.format === 'erp-system') return <ErpSystemSelect k={k} f={f} value={value} set={set} />;
   if (f.enum) {
     return (
       <select aria-label={f.title ?? k} className="field" value={String(value ?? f.default ?? '')} onChange={(e) => set(e.target.value)}>
@@ -180,4 +182,29 @@ function Input({ k, f, value, set, secretName, onAgent }: { k: string; f: FieldS
     return <textarea aria-label={f.title ?? k} rows={3} className="field font-mono" value={String(value ?? '')} onChange={(e) => set(e.target.value)} />;
   }
   return <input aria-label={f.title ?? k} className="field" value={String(value ?? '')} placeholder={f.default !== undefined ? String(f.default) : ''} onChange={(e) => set(e.target.value)} />;
+}
+
+/** ERP systems are defined once under Integrations; sources pick one. */
+function ErpSystemSelect({ k, f, value, set }: { k: string; f: FieldSchema; value: unknown; set: (v: unknown) => void }) {
+  const systems = useWorking().integrations?.erpSystems ?? [];
+  if (!systems.length)
+    return (
+      <p className="rounded-md border border-dashed border-ink-700 px-2.5 py-2 text-[11.5px] text-ink-400">
+        No ERP system yet.{' '}
+        <a href="#integrations/erp" className="text-cctv hover:underline">
+          Add one under Integrations › ERP &amp; maintenance
+        </a>
+        , then come back.
+      </p>
+    );
+  return (
+    <select aria-label={f.title ?? k} className="field" value={String(value ?? '')} onChange={(e) => set(e.target.value || undefined)}>
+      <option value="">Choose…</option>
+      {systems.map((x) => (
+        <option key={x.id} value={x.id}>
+          {x.label} ({x.kind === 'sandbox' ? 'demo sandbox' : x.kind === 'sap-s4' ? 'SAP S/4HANA' : x.kind === 'maximo' ? 'Maximo' : 'REST'})
+        </option>
+      ))}
+    </select>
+  );
 }

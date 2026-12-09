@@ -275,6 +275,10 @@ export class VehicleTags {
         const kmh = (t.truck ? t.truck.speed : t.speed) * 3.6;
         const speedText = kmh < 0.5 ? 'STOP' : `${kmh.toFixed(0)} km/h`;
         if (t.speedEl.textContent !== speedText) t.speedEl.textContent = speedText;
+        // A person may have given the object another id to show.
+        const shownId = twin.get(t.id)?.props.displayId;
+        const idText = typeof shownId === 'string' && shownId ? shownId : t.id;
+        if (t.idEl.textContent !== idText) t.idEl.textContent = idText;
         let [label, level] = t.truck ? truckStatus(t.truck) : machineStatus(t.id);
         // An open alert is the operator-facing reason, so it wins over telemetry status.
         const alert = alerted.get(t.id);

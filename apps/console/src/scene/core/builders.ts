@@ -90,13 +90,27 @@ export function makeLabel(text: string, opts: { color?: string; bg?: string; px?
   return sprite;
 }
 
-export function updateLabel(sprite: THREE.Sprite, text: string, sub?: string) {
+/** Applied to every label's text: renamed areas and labels (people's edits). */
+let labelTransform = (t: string) => t;
+export function setLabelTransform(fn: (t: string) => string) {
+  labelTransform = fn;
+}
+
+/** Draw a label again with the current transform (after a rename). */
+export function refreshLabel(sprite: THREE.Sprite) {
+  const l = sprite.userData.label as { raw?: string; rawSub?: string } | undefined;
+  if (l?.raw !== undefined) updateLabel(sprite, l.raw, l.rawSub);
+}
+
+export function updateLabel(sprite: THREE.Sprite, rawText: string, rawSub?: string) {
   const { canvas, tex, opts } = sprite.userData.label as {
     canvas: HTMLCanvasElement;
     tex: THREE.CanvasTexture;
     opts: { color?: string; bg?: string; px?: number };
   };
-  (sprite.userData.label as { text?: string }).text = text;
+  const text = labelTransform(rawText);
+  const sub = rawSub === undefined ? undefined : labelTransform(rawSub);
+  Object.assign(sprite.userData.label as object, { text, raw: rawText, rawSub });
   const S = 3; // supersampling
   const g = canvas.getContext('2d')!;
   const f1 = `600 ${13 * S}px ${LABEL_FONT}`;

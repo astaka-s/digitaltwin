@@ -89,7 +89,8 @@ export function describeObject(o: ObjectRecord, t: ObjectTypeDef, fns: Record<st
   const lat = o.props.lat;
   const lon = o.props.lon;
   return {
-    id: o.id,
+    // A person may give the object another id to show; sources and links keep the key.
+    id: typeof o.props.displayId === 'string' && o.props.displayId ? o.props.displayId : o.id,
     type: t.id,
     typeLabel: t.label,
     title: fill(t.titleTemplate, o),

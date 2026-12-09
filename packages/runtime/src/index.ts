@@ -4,7 +4,7 @@ export { compileExpr, exprProblem, ExprError, EXPR_FUNCTIONS, EXPR_SCOPE_FUNCTIO
 export { ConnectorHost, type Connector, type ConnectorContext, type ConnectorInstance } from './connectors';
 export { Registry, BrowserRegistryStorage, MemoryRegistryStorage, type RegistryStorage } from './registry';
 export { describeObject, formatValue, levelOf, readProperty, type CardMetric, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
-export { Platform, type ActionResult, type PlatformOptions } from './platform';
+export { Platform, type ActionResult, type PlatformOptions, type EditInfo, type EditableProperty } from './platform';
 export { steadyInterval } from './timer';
 export { buildReport, startBrowserReporter, readRuntimeReport, onRuntimeReport, type RuntimeReport } from './reporter';
 export { resolveSettings, noEnv, type ConnectorEnv } from './connectors';
@@ -27,3 +27,4 @@ export { AgentHub, startBrowserAgentService, callBrowserAgent, sha256Hex as sha2
 export { Outbox, MemoryOutboxStorage, BrowserOutboxStorage, OUTBOX_STATE_LABELS, resolveErpSources, withErpSystem, type ErpSender, type OutboxStorage, type OutboxResult } from './outbox';
 export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEMPLATE_HELP, type ErpFlavour, type ErpOperationSpec, type TemplateContext } from './erpOps';
 export { startBrowserOpsService, sendBrowserOp, type BrowserOp } from './ops';
+export { ObjectEdits, BrowserEditsStorage, MemoryEditsStorage, type EditsState, type EditsStorage, type ObjectEdit, type AreaRename } from './edits';

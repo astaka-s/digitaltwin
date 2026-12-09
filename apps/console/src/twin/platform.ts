@@ -1,4 +1,4 @@
-import { BrowserAssetStore, BrowserFileStore, BrowserOutboxStorage, startBrowserOpsService, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
+import { BrowserAssetStore, BrowserEditsStorage, BrowserFileStore, BrowserOutboxStorage, startBrowserOpsService, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
 import { browserConnectors, erpFetch } from '@platform/connectors';
 import type { ErpRequest, ErpResponse, ErpSystemDef } from '@platform/contracts';
 import { setPlatform } from '@platform/sdk';
@@ -32,6 +32,8 @@ export const twin = new Platform({
   workspace: WORKSPACE,
   // ERP requests are shared by every tab of this browser (and the Studio); only the primary sends them.
   outbox: new BrowserOutboxStorage(WORKSPACE),
+  // People's edits to objects (names, IDs, places) and renamed areas, shared by every tab.
+  edits: new BrowserEditsStorage(WORKSPACE),
 });
 
 /** Sends an ERP request from this browser, or through the on-site agent the system is reached by. */

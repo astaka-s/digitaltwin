@@ -1,4 +1,5 @@
 import { useTwinStore, type GraphicsQuality, type PresetId, type ViewModes } from '../../store/useTwinStore';
+import { useRenamed } from './EditObject';
 import type { FaultKind } from '../../twin/views';
 import { twinApi } from '../../scene/twinApi';
 import { PRESETS } from '../../scene/SceneManager';
@@ -16,8 +17,9 @@ export const PRESET_ORDER: { id: PresetId; icon: string; key: string; num: strin
 
 export function CameraPresets() {
   const active = useTwinStore((s) => s.activePreset);
+  const renamed = useRenamed();
   return (
-    <Panel id="presets" summary={active ? PRESETS[active].label : 'Free camera'}>
+    <Panel id="presets" summary={active ? renamed(PRESETS[active].label) : 'Free camera'}>
       <div className="flex flex-col gap-0.5 px-1.5">
         {PRESET_ORDER.map((p) => {
           const on = active === p.id;
@@ -32,7 +34,7 @@ export function CameraPresets() {
               <Icon name={p.icon} className="w-4 h-4 shrink-0" />
               <span className="flex-1 truncate">
                 {p.num && <span className="font-mono text-ink-400 mr-1">{p.num}.</span>}
-                {PRESETS[p.id].label}
+                {renamed(PRESETS[p.id].label)}
               </span>
               <Kbd>{p.key}</Kbd>
             </button>

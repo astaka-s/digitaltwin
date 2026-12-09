@@ -11,6 +11,16 @@ export interface Selection {
   kind: 'truck' | 'machine' | 'barge' | 'stockpile' | 'camera';
 }
 
+/** What a right-click opened a menu on: an object, or a place label (an area). */
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  target: Selection | null;
+  /** The label's text as drawn, for a place label. */
+  label?: string;
+  preset?: PresetId;
+}
+
 export interface TwinAlert extends AlertEvent {
   cameraId: string | null;
   /** Closed: by an operator, or automatically when its condition ended. Closed alerts stay in the log. */
@@ -76,6 +86,14 @@ interface TwinState {
   setTimeScale: (v: number) => void;
   setActivePreset: (p: PresetId | null) => void;
   trigger: (k: FaultKind) => void;
+  context: ContextMenuState | null;
+  openContext: (c: ContextMenuState | null) => void;
+  /** The object whose edit dialog is open. */
+  editing: string | null;
+  setEditing: (id: string | null) => void;
+  /** The area whose rename dialog is open ('' = choose one). */
+  renaming: string | null;
+  setRenaming: (area: string | null) => void;
 }
 
 function nearestCamera(pos: [number, number, number]) {
@@ -132,6 +150,12 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   setPaused: (paused) => set({ paused }),
   setTimeScale: (timeScale) => set({ timeScale }),
   setActivePreset: (activePreset) => set({ activePreset }),
+  context: null,
+  openContext: (context) => set({ context }),
+  editing: null,
+  setEditing: (editing) => set({ editing, context: null }),
+  renaming: null,
+  setRenaming: (renaming) => set({ renaming, context: null }),
   trigger: (k) => {
     triggerDemoFault(k);
     useWorkspace.getState().reveal('alerts');

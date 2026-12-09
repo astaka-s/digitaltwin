@@ -261,6 +261,8 @@ export class MappingEngine {
   /** Per pipeline: properties it may not overwrite, because their owner feeds them too. */
   private held = new Map<string, Map<string, { owner: SystemOfRecord; policy: 'keep-owner' | 'review' }>>();
   private systems = new Map<string, SystemOfRecord>();
+  /** Pinned edits and renamed areas, applied to every record before it is written. */
+  overlay?: (id: string, type: string, props: Record<string, unknown>) => void;
   private index: { version: number; byProp: Map<string, Map<string, string>> } = { version: -1, byProp: new Map() };
 
   constructor(private store: ObjectStore) {
@@ -371,6 +373,7 @@ export class MappingEngine {
           continue;
         }
       }
+      this.overlay?.(r.id!, this.store.get(r.id!)?.type ?? c.def.objectType, r.props);
       const held = this.held.get(c.def.id);
       if (held) {
         for (const [prop, h] of held) {

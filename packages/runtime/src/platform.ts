@@ -7,6 +7,8 @@ import { lineageOf, type Lineage } from './lineage';
 import { VideoAnalytics } from './video';
 import { GeofenceMonitor } from './geofences';
 import { AgentHub } from './agents';
+import { MemoryEditsStorage, ObjectEdits, type EditsStorage, type ObjectEdit } from './edits';
+import { coerce } from './mapping';
 import { MemoryOutboxStorage, Outbox, OUTBOX_STATE_LABELS, resolveErpSources, type OutboxStorage } from './outbox';
 import { ERP_OPERATIONS, renderTemplate, resultOf } from './erpOps';
 import { describeObject, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
@@ -25,6 +27,36 @@ export interface PlatformOptions {
   workspace?: string;
   /** Where ERP write-back requests are kept (default: memory). */
   outbox?: OutboxStorage;
+  /** Where people's edits to objects are kept (default: memory). */
+  edits?: EditsStorage;
+}
+
+/** One property in the object editor: its value, who owns it, what feeds it, and whether a person may set it. */
+export interface EditableProperty {
+  id: string;
+  label: string;
+  type: string;
+  unit?: string;
+  enum?: { value: string; label: string }[];
+  value: unknown;
+  owner: string;
+  /** Sources whose mappings write it (labels). */
+  feeds: string[];
+  pinned?: ObjectEdit;
+  /** What sources last sent while it was pinned. */
+  sourceValue?: unknown;
+  /** Why it cannot be edited here. */
+  locked?: string;
+}
+
+export interface EditInfo {
+  id: string;
+  displayId: string;
+  type: string;
+  typeLabel: string;
+  zoneProperty?: string;
+  nameProperty?: string;
+  properties: EditableProperty[];
 }
 
 export interface ActionResult {
@@ -55,6 +87,8 @@ export class Platform {
   readonly audit: AuditEntry[] = [];
   /** Requests to ERP and maintenance systems (write-back), with approval and retries. */
   readonly outbox: Outbox;
+  /** People's edits to objects (pinned values, renamed areas). */
+  readonly edits: ObjectEdits;
   /** Runtime clock in seconds (advances with tick, stops when paused). */
   time = 0;
   actor: string;
@@ -84,6 +118,9 @@ export class Platform {
       resultOf: (it, body) => resultOf(it.operation, body, it.resultPath),
       audit: (action, it, actor, ok, message) => this.record(actor, action, { item: it.id, actionId: it.actionId, system: it.system }, [it.target], ok, message),
     });
+    this.edits = new ObjectEdits(o.edits ?? new MemoryEditsStorage());
+    this.mapping.overlay = (id, type, props) => this.edits.overlay(id, props, this.registry.objectType(type)?.zoneProperty ?? 'zone');
+    this.edits.subscribe(() => this.applyEdits());
     // The request's progress and the ERP's number show on the object it is about.
     this.outbox.subscribe((items) => this.syncOutbox(items));
     const store = this.objects;
@@ -96,6 +133,7 @@ export class Platform {
       },
     };
     this.applyDefinitions();
+    this.applyEdits();
     // Definitions published elsewhere (the Studio) take effect without a reload.
     this.registry.subscribe(() => this.applyDefinitions());
   }
@@ -268,6 +306,132 @@ export class Platform {
     const entry = this.record(actor, actionId, params, [targetId], true, item ? `ERP request ${item.id}: ${OUTBOX_STATE_LABELS[item.state].toLowerCase()}` : undefined);
     if (item) this.outbox.add(item);
     return { ok: true, message: item ? (item.state === 'awaiting-approval' ? 'Waiting for approval before it is sent' : 'Queued to send') : undefined, audit: entry };
+  }
+
+  /** Puts every pinned value and renamed area on the objects there are now (new objects get them as they arrive). */
+  applyEdits() {
+    const st = this.edits.snapshot;
+    let changed = false;
+    for (const [id, props] of Object.entries(st.objects)) {
+      const o = this.objects.get(id);
+      if (!o) continue;
+      const patch: Record<string, unknown> = {};
+      for (const [k, e] of Object.entries(props)) if (o.props[k] !== e.value) patch[k] = e.value;
+      if (Object.keys(patch).length) {
+        this.objects.patch(id, patch);
+        changed = true;
+      }
+    }
+    if (Object.keys(st.areas).length)
+      for (const t of this.definition.objectTypes) {
+        const zp = t.zoneProperty ?? 'zone';
+        for (const o of this.objects.list(t.id)) {
+          const z = o.props[zp];
+          if (typeof z === 'string' && st.areas[z]) {
+            this.objects.patch(o.id, { [zp]: st.areas[z].name });
+            changed = true;
+          }
+        }
+      }
+    if (changed) this.objects.flush();
+  }
+
+  /** What the object editor shows for an object. */
+  editInfo(id: string): EditInfo | null {
+    const o = this.objects.get(id);
+    const t = o && this.registry.objectType(o.type);
+    if (!o || !t) return null;
+    const pins = this.edits.of(id);
+    const def = this.definition;
+    const feedsOf = (prop: string) =>
+      def.mappings
+        .filter((m) => (m.objectType === t.id || t.interfaces?.includes(m.objectType)) && m.fields.some((f) => f.property === prop))
+        .map((m) => def.sources.find((s) => s.id === m.source))
+        .filter((s): s is NonNullable<typeof s> => !!s);
+    const properties: EditableProperty[] = t.properties.map((p) => {
+      const sources = feedsOf(p.id);
+      const owner = p.systemOfRecord ?? 'sensor';
+      let locked: string | undefined;
+      if (p.derive) locked = 'Calculated from other values.';
+      else if (owner === 'erp') {
+        const erp = sources.find((s) => (s.system ?? (s.connector === 'erp' ? 'erp' : 'sensor')) === 'erp');
+        if (erp) locked = `The ERP owns this and sends it (${erp.label}). Change it in the ERP; it arrives here on the next read.`;
+      }
+      return {
+        id: p.id,
+        label: p.label,
+        type: p.type,
+        unit: p.unit,
+        enum: p.enum?.map((e) => ({ value: e.value, label: e.label })),
+        value: p.derive ? this.read(id, p.id) : o.props[p.id],
+        owner,
+        feeds: sources.map((s) => s.label),
+        pinned: pins[p.id],
+        sourceValue: pins[p.id] ? this.edits.sourceValues.get(`${id}.${p.id}`) : undefined,
+        locked,
+      };
+    });
+    return { id, displayId: String(pins.displayId?.value ?? id), type: t.id, typeLabel: t.label, zoneProperty: t.zoneProperty, nameProperty: t.properties.some((p) => p.id === 'name') ? 'name' : undefined, properties };
+  }
+
+  /**
+   * A person sets (or, with undefined, reverts) properties of an object. The
+   * values are pinned over what sources send, and the change is audited.
+   */
+  editObject(id: string, changes: Record<string, unknown>, actor = this.actor): ActionResult {
+    const info = this.editInfo(id);
+    const fail = (m: string) => ({ ok: false, message: m, audit: this.record(actor, 'object.edit', changes, [id], false, m) });
+    if (!info) return fail(`Object ${id} not found`);
+    const set: Record<string, unknown> = {};
+    const restore: Record<string, unknown> = {};
+    for (const [k, raw] of Object.entries(changes)) {
+      if (k === 'displayId') {
+        const v = typeof raw === 'string' ? raw.trim() : undefined;
+        if (v !== undefined && v !== id && this.objects.get(v)) return fail(`${v} is already the id of another object.`);
+        set.displayId = !v || v === id ? undefined : v;
+        if (set.displayId === undefined) restore.displayId = undefined;
+        continue;
+      }
+      const p = info.properties.find((x) => x.id === k);
+      if (!p) return fail(`${info.typeLabel} has no property "${k}".`);
+      if (p.locked) return fail(`${p.label}: ${p.locked}`);
+      if (raw === undefined) {
+        set[k] = undefined;
+        // Back to what the source said last, if it said anything while pinned.
+        const sv = this.edits.sourceValues.get(`${id}.${k}`);
+        if (sv !== undefined) restore[k] = sv;
+        continue;
+      }
+      const v = p.type === 'vec3' && Array.isArray(raw) ? raw.map((x) => (x === '' || x === null ? NaN : Number(x))) : coerce(raw, p.type as never);
+      if ((p.type === 'number' || p.type === 'integer') && typeof v !== 'number') return fail(`${p.label} must be a number.`);
+      if (p.type === 'vec3' && !(Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)))) return fail(`${p.label} needs three numbers (east, up, south).`);
+      if (p.enum && !p.enum.some((e) => e.value === v)) return fail(`${p.label} must be one of ${p.enum.map((e) => e.label).join(', ')}.`);
+      set[k] = v;
+    }
+    this.edits.set(id, set, actor);
+    const patch = { ...restore, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined)) };
+    if (Object.keys(patch).length) {
+      this.objects.patch(id, patch);
+      this.objects.flush();
+    }
+    const what = Object.entries(changes)
+      .map(([k, v]) => (v === undefined ? `${k} back to its source` : `${k} = ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`))
+      .join('; ');
+    return { ok: true, audit: this.record(actor, 'object.edit', changes, [id], true, what) };
+  }
+
+  /** Renames an area for every object in it, and in labels that mention it. */
+  renameArea(from: string, to: string, actor = this.actor): ActionResult {
+    const name = to.trim();
+    if (!from) return { ok: false, message: 'No area to rename', audit: this.record(actor, 'area.rename', { from, to }, [], false, 'No area') };
+    // Objects already carry the current name: point them at the new one before the rename is stored.
+    for (const t of this.definition.objectTypes) {
+      const zp = t.zoneProperty ?? 'zone';
+      for (const o of this.objects.list(t.id)) if (o.props[zp] === from) this.objects.patch(o.id, { [zp]: name || from });
+    }
+    this.edits.renameArea(from, name, actor);
+    this.objects.flush();
+    return { ok: true, audit: this.record(actor, 'area.rename', { from, to: name }, [], true, `Area "${from}" is now "${name}"`) };
   }
 
   /** A person decides a held value: take it (overwriting the owner's) or keep the owner's. */

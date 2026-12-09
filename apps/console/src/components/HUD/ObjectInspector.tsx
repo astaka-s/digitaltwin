@@ -5,6 +5,7 @@ import type { ObjectCard } from '@platform/sdk';
 import { twin } from '../../twin/platform';
 import { twinApi } from '../../scene/twinApi';
 import { ErpActions, ErpRequestStatus, WorkOrders } from './Erp';
+import { useRenamed } from './EditObject';
 import { Icon, severityTone, timeAgo, toneBg, toneText } from './ui';
 
 const KIND_ICON: Record<string, string> = { truck: 'truck', barge: 'port', stockpile: 'flame', machine: 'plant' };
@@ -13,6 +14,9 @@ const KIND_ICON: Record<string, string> = { truck: 'truck', barge: 'port', stock
 export function ObjectInspector() {
   const sel = useTwinStore((s) => s.selection);
   const select = useTwinStore((s) => s.select);
+  const setEditing = useTwinStore((s) => s.setEditing);
+  const openContext = useTwinStore((s) => s.openContext);
+  useRenamed();
   const [data, setData] = useState<ObjectCard | null>(null);
   const [history, setHistory] = useState<number[]>([]);
   const [trace, setTrace] = useState<string | null>(null);
@@ -41,7 +45,13 @@ export function ObjectInspector() {
 
   return (
     <div key={sel.id} className="panel pointer-events-auto w-[340px] rounded-xl rise">
-      <div className="flex items-start gap-3 px-3.5 pt-3">
+      <div
+        className="flex items-start gap-3 px-3.5 pt-3"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openContext({ x: e.clientX, y: e.clientY, target: sel });
+        }}
+      >
         <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber/12 text-amber">
           <Icon name={KIND_ICON[sel.kind] ?? 'cube'} className="w-5 h-5" />
         </div>
@@ -52,6 +62,9 @@ export function ObjectInspector() {
           <div className="truncate text-[14px] font-semibold text-ink-100">{data.title}</div>
           <div className="truncate text-[11px] text-ink-300">{data.kind}</div>
         </div>
+        <button onClick={() => setEditing(sel.id)} aria-label="Edit properties" title="Edit name, ID, area, place and other properties" className="text-ink-400 hover:text-ink-100">
+          <Icon name="edit" className="w-4 h-4" />
+        </button>
         <button onClick={() => select(null)} aria-label="Close inspector" className="text-ink-400 hover:text-ink-100">
           <Icon name="close" className="w-4 h-4" />
         </button>

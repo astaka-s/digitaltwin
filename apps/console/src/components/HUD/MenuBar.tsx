@@ -7,6 +7,7 @@ import { PRESETS } from '../../scene/SceneManager';
 import { fetchHistory, historyConfigured } from '../../data/alertHistoryDb';
 import { FAULTS, MODES, PRESET_ORDER, QUALITIES } from './ControlRail';
 import { Icon } from './ui';
+import { useRenamed } from './EditObject';
 
 /**
  * Desktop-style menu bar (File, Edit, View, Settings, Help). Hidden by default:
@@ -117,6 +118,7 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
 
 export function MenuBar() {
   const s = useTwinStore();
+  const renamed = useRenamed();
   const role = useWorkspace((w) => w.role);
   const setRole = useWorkspace((w) => w.setRole);
   const resetLayout = useWorkspace((w) => w.reset);
@@ -207,6 +209,8 @@ export function MenuBar() {
         item(`Clear closed alerts from feed${closedCount ? ` (${closedCount})` : ''}`, s.clearAcknowledged, { disabled: !closedCount }),
         sep,
         item('Deselect', () => s.select(null), { kbd: 'Esc', disabled: !s.selection }),
+        item('Edit selected object…', () => s.selection && s.setEditing(s.selection.id), { disabled: !s.selection || s.selection.kind === 'camera' }),
+        item('Rename an area…', () => s.setRenaming('')),
         item(`Reset ${roleLabel} layout`, resetLayout),
       ],
     },
@@ -218,7 +222,7 @@ export function MenuBar() {
         item('Analytics dashboard', () => s.setView('analytics'), { radio: true, checked: !twin }),
         sep,
         head('Fly to'),
-        ...PRESET_ORDER.map((p) => item(PRESETS[p.id].label, () => fly(p.id), { kbd: p.key, radio: true, checked: twin && s.activePreset === p.id })),
+        ...PRESET_ORDER.map((p) => item(renamed(PRESETS[p.id].label), () => fly(p.id), { kbd: p.key, radio: true, checked: twin && s.activePreset === p.id })),
         sep,
         head('Show'),
         ...MODES.map((m) =>

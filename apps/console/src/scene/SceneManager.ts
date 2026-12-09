@@ -19,7 +19,7 @@ import { ObjectHighlights } from './surveillance/ObjectHighlights';
 import { pipBus, thumbRegistry, wallRegistry, type Detection } from './surveillance/pipDetections';
 import { bakeStatic } from './core/staticBatcher';
 import { applyFocusClasses, focusUniform } from './core/focusGrade';
-import { groundY } from './core/builders';
+import { groundY, refreshLabel, setLabelTransform } from './core/builders';
 import { PostFX, QUALITY, type Quality } from './core/postfx';
 import { terrainNoiseTexture } from './terrain/terrainShader';
 import { REBASE_DISTANCE } from './core/geo';
@@ -196,6 +196,13 @@ export class SceneManager {
       if (o.userData.label) this.labels.push(o as THREE.Sprite);
     });
     this.unsubs.push(onCctvChange(() => this.rebuildCameras()));
+    // Renamed areas show in every label that mentions them.
+    setLabelTransform((t) => twin.edits.rename(t));
+    const relabel = () => {
+      for (const l of this.labels) refreshLabel(l);
+    };
+    relabel();
+    this.unsubs.push(twin.edits.subscribe(relabel));
     this.startHiddenTicker();
 
     this.xrayMat = new THREE.MeshBasicMaterial({
@@ -527,6 +534,22 @@ export class SceneManager {
       el.style.cursor = pin || label || hit ? 'pointer' : 'grab';
       useTwinStore.getState().setHovered(label ? `fly:${(label.userData.label as { text?: string }).text ?? ''}` : (hit?.id ?? null));
     };
+    // Right-click (without dragging: right-drag pans) opens a menu for what is under the pointer.
+    const context = (e: MouseEvent) => {
+      e.preventDefault();
+      if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 5) return;
+      const pe = e as PointerEvent;
+      const tag = this.tags.hitTest(e.clientX, e.clientY);
+      const label = tag ? null : this.pickLabel(pe);
+      const st = useTwinStore.getState();
+      if (label) {
+        const a = label.userData.flyTo as { preset?: PresetId; entity?: string; kind?: Selection['kind'] };
+        const text = (label.userData.label as { text?: string }).text ?? '';
+        return st.openContext({ x: e.clientX, y: e.clientY, target: a.entity && a.kind ? { id: a.entity, kind: a.kind } : null, label: text, preset: a.preset });
+      }
+      const hit = tag ?? this.pick(pe, true);
+      st.openContext(hit && hit.kind !== 'camera' ? { x: e.clientX, y: e.clientY, target: hit } : null);
+    };
     const leave = () => {
       this.alertTags.setHover(null);
       this.setLabelHover(null);
@@ -540,12 +563,14 @@ export class SceneManager {
     el.addEventListener('pointerup', up);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerleave', leave);
+    el.addEventListener('contextmenu', context);
     this.controls.addEventListener('start', start);
     this.unsubs.push(() => {
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerleave', leave);
+      el.removeEventListener('contextmenu', context);
       this.controls.removeEventListener('start', start);
     });
   }

@@ -3,6 +3,7 @@ import { DockColumn, FloatingPanels } from './Panel';
 import type { PanelId } from '../../store/useWorkspace';
 import { useTwinStore, type PresetId } from '../../store/useTwinStore';
 import { twinApi } from '../../scene/twinApi';
+import { twin } from '../../twin/platform';
 import { TopKpiBar } from './TopKpiBar';
 import { MenuBar } from './MenuBar';
 import { CameraPresets, SimulationControls, ViewModeToggles } from './ControlRail';
@@ -10,6 +11,7 @@ import { AlertFeed } from './AlertFeed';
 import { ObjectInspector } from './ObjectInspector';
 import { ErpRequestsButton, ErpRequestsPanel } from './Erp';
 import { CctvPip } from './CctvPip';
+import { ContextMenu, EditObjectDialog, RenameAreaDialog } from './EditObject';
 import { CameraWall } from './CameraWall';
 import { SafetyKpiPanel } from './SafetyKpiPanel';
 import { AnalyticsDashboard } from '../Analytics/AnalyticsDashboard';
@@ -20,9 +22,9 @@ const KEY_PRESETS: Record<string, PresetId> = { '0': 'overview', '1': 'pit', '2'
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
       const s = useTwinStore.getState();
-      if (s.view !== 'twin') return;
+      if (s.view !== 'twin' || s.editing || s.renaming !== null || s.context) return;
       const k = e.key.toLowerCase();
       if (KEY_PRESETS[k]) twinApi.get()?.flyToPreset(KEY_PRESETS[k]);
       else if (k === 'x') s.toggleView('xray');
@@ -64,7 +66,7 @@ function HoverChip() {
         </>
       ) : (
         <>
-          {hovered} <span className="text-ink-400">· click to inspect</span>
+          {twin.describe(hovered)?.id ?? hovered} <span className="text-ink-400">· click to inspect, right-click for more</span>
         </>
       )}
     </div>
@@ -102,6 +104,9 @@ export function HUD() {
           <FloatingPanels render={renderPanel} />
         </div>
       )}
+      <ContextMenu />
+      <EditObjectDialog />
+      <RenameAreaDialog />
       {view !== 'analytics' && (
         <div className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-ink-950/55 px-2 py-0.5 text-[10px] text-ink-200">
           {site().attribution}

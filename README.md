@@ -26,6 +26,13 @@ node scripts/verify.mjs http://localhost:5173/ verify-out   # browser check (nee
 - Keyboard: focus a card with Tab, then ←/→ reorders it, +/− resizes it and M minimises it.
 - Small docked cards sit beside the title while they fit; otherwise they wrap onto their own row.
 
+**Editing objects.** Right-click a machine, truck, barge or stockpile (or use the pencil on its card, or Edit › Edit selected object…) to change its shown ID, name, area, position and other properties. Right-click an area label in the 3D view (or Edit › Rename an area…) to rename an area: every object in it, the 3D labels and the camera presets take the new name, for example *Bunati Port* → *Port XXX*.
+- Edited values are pinned. They stay over what sources send until someone reverts them, and the dialog shows who changed each value and what the source sends now.
+- The shown ID is for display; sources, links and history keep the original key.
+- Calculated properties can't be edited. Neither can properties the ERP owns once an ERP source sends them: change those in the ERP.
+- Every edit goes in the audit log. Edits are kept in this browser (`platform.edits.<workspace>`) and shared by its tabs.
+- Demo limit: changing a position changes the data only. The built-in 3D models of fixed assets don't move; place your own models in Studio › Site & 3D.
+
 Click a truck, machine, barge or stockpile to see live telemetry. Click a CCTV cone, a camera button in the alert feed, or a tile in the **Live cameras** wall (bottom right) to open the AI video picture-in-picture. Expand it for a large view, and step through cameras with the arrow buttons.
 
 The top bar tracks coal mined, overburden removed (bcm) and the **stripping ratio**: overburden (bcm) ÷ coal (t), against a 4.8 bcm/t plan.

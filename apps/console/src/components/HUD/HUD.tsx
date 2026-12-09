@@ -11,6 +11,7 @@ import { AlertFeed } from './AlertFeed';
 import { ObjectInspector } from './ObjectInspector';
 import { ErpRequestsButton, ErpRequestsPanel } from './Erp';
 import { CctvPip } from './CctvPip';
+import { DriversPanel } from './DriversPanel';
 import { ContextMenu, EditObjectDialog, RenameAreaDialog } from './EditObject';
 import { CameraWall } from './CameraWall';
 import { SafetyKpiPanel } from './SafetyKpiPanel';
@@ -52,6 +53,7 @@ const PANEL_VIEWS: Record<PanelId, () => ReactNode> = {
   sim: () => <SimulationControls />,
   alerts: () => <AlertFeed />,
   cameras: () => <CameraWall />,
+  drivers: () => <DriversPanel />,
 };
 const renderPanel = (id: PanelId) => PANEL_VIEWS[id]();
 

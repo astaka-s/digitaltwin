@@ -7,6 +7,7 @@ import { lineageOf, type Lineage } from './lineage';
 import { VideoAnalytics } from './video';
 import { GeofenceMonitor } from './geofences';
 import { AgentHub } from './agents';
+import { RulesEngine } from './rules';
 import { MemoryEditsStorage, ObjectEdits, type EditsStorage, type ObjectEdit } from './edits';
 import { coerce } from './mapping';
 import { MemoryOutboxStorage, Outbox, OUTBOX_STATE_LABELS, resolveErpSources, type OutboxStorage } from './outbox';
@@ -89,6 +90,8 @@ export class Platform {
   readonly outbox: Outbox;
   /** People's edits to objects (pinned values, renamed areas). */
   readonly edits: ObjectEdits;
+  /** Conditions on objects → alerts (definition rules). */
+  readonly rules: RulesEngine;
   /** Runtime clock in seconds (advances with tick, stops when paused). */
   time = 0;
   actor: string;
@@ -104,12 +107,14 @@ export class Platform {
     this.mapping = new MappingEngine(this.objects);
     this.video = new VideoAnalytics(this.objects);
     this.geofences = new GeofenceMonitor(this.objects);
+    this.rules = new RulesEngine(this.objects);
     this.sources = new ConnectorHost((e) => {
       this.mapping.apply(e);
       this.video.handle(e);
       for (const l of this.recordListeners) l(e);
     }, o.env ?? noEnv);
     for (const c of o.connectors) this.sources.register(c);
+    this.sources.objects = { get: (id) => this.objects.get(id), list: (t) => this.objects.list(t) };
     this.sources.remoteRunner = true;
     const env = o.env ?? noEnv;
     this.agents = new AgentHub(this.sources, o.workspace ?? 'default', (n) => env.secret(n));
@@ -146,6 +151,7 @@ export class Platform {
     this.mapping.load(cur.definition.mappings, cur.definition.objectTypes, cur.definition.interfaces, cur.definition.sources);
     this.video.load(cur.definition);
     this.geofences.load(cur.definition);
+    this.rules.load(cur.definition);
     this.objects.holdFlush = true;
     this.sources.sync(resolveErpSources(cur.definition));
     this.agents.load(cur.definition);
@@ -164,7 +170,14 @@ export class Platform {
     this.sources.tick(dt);
     this.objects.holdFlush = false;
     this.objects.flush();
+    const now = Date.now();
+    if (now - this.rulesAt >= 1000) {
+      this.rulesAt = now;
+      this.rules.tick();
+      this.objects.flush();
+    }
   }
+  private rulesAt = 0;
 
   get(id: string): ObjectRecord | undefined {
     return this.objects.get(id);

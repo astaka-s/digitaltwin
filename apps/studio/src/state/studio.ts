@@ -40,6 +40,9 @@ interface StudioState {
   liveSamples: Record<string, Envelope[]>;
   /** The stream whose mapping is being edited, if any. */
   mapping: { source: string; stream: string } | null;
+  /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
+  dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | null;
+  openDialog: (d: StudioState['dialog']) => void;
   setDiscovery: (source: string, d: Discovery) => void;
   openMapper: (m: { source: string; stream: string } | null) => void;
   setTab: (t: TabId) => void;
@@ -76,6 +79,8 @@ export const useStudio = create<StudioState>((set, get) => ({
   discoveries: {},
   liveSamples: {},
   mapping: null,
+  dialog: null,
+  openDialog: (dialog) => set({ dialog }),
   setDiscovery: (source, d) => set((s) => ({ discoveries: { ...s.discoveries, [source]: d } })),
   openMapper: (mapping) => set({ mapping }),
   setTab: (tab) => {

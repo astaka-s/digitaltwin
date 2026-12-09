@@ -1,6 +1,7 @@
 import { Icon } from '@platform/ui';
 import { feedsOf, typesOfStream, usesOf } from '../lib/model';
 import { useStudio, useWorking, type TabId } from '../state/studio';
+import { NextStepBar } from './Journey';
 
 /**
  * The thread through every tab: for whatever is selected, where its data comes
@@ -21,14 +22,9 @@ export function FlowStrip() {
   const setTab = useStudio((s) => s.setTab);
 
   let steps: Step[] = [];
-  if (!sel) {
-    steps = [
-      { layer: 'Sources', label: `${def.sources.length} connected`, tab: 'sources' },
-      { layer: 'Pipelines', label: `${def.mappings.length} mappings`, tab: 'pipelines' },
-      { layer: 'Ontology', label: `${def.objectTypes.length} object types`, tab: 'ontology' },
-      { layer: 'Apps', label: 'Console · cards, 3D, KPIs, alerts', tab: 'overview' },
-    ];
-  } else if (sel.kind === 'type' || sel.kind === 'property') {
+  // Nothing selected: what to do next instead of the whole chain.
+  if (!sel) return <NextStepBar />;
+  if (sel.kind === 'type' || sel.kind === 'property') {
     const typeId = sel.kind === 'type' ? sel.id : sel.type;
     const t = def.objectTypes.find((x) => x.id === typeId);
     const prop = sel.kind === 'property' ? sel.id : undefined;

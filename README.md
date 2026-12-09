@@ -142,6 +142,31 @@ services/relay/            the relay where agents and the platform meet (WebSock
   - **Health.** Every 5 s: version, CPU and memory, buffer (records, size, oldest, dropped), each source's state, each camera's state and codec, link uptime, reconnects and round trip. Tools: network check (name lookup and TCP connect to every source, camera and the relay), the last 300 log lines, restart.
   - **Install.** `docker build -f agent/Dockerfile -t twin-agent:0.6.0 .` then the `docker run` or compose snippet the Studio shows (`agent/docker-compose.example.yml`). The image is Node 22 on Alpine with ffmpeg, runs as a non-root user, and has a health check. Updating is pulling a new image and recreating the container; the volume keeps the key, buffer and settings. The Studio flags agents older than the platform.
   - **Test plant.** `npx tsx agent/test/fixtures.mts` starts an OPC UA server (crusher tags) on 4841 and a Modbus device (sump pump) on 5020.
+- **Guided setup** (Studio). With nothing selected, the strip under the tabs shows the next step and a button that does it. The stages are Connect › Model › Check › Publish › Live. Steps count as done from live data, not because something exists:
+  - A source is *connected* when records arrive.
+  - It is *mapped* when a pipeline reads it.
+  - It is *published* when the live version has it as drafted.
+  - It is *live* when its records change objects in a running Console.
+
+  Each source shows these four stages, with the reason any of them isn't done. After publishing, the review shows whether the Console runs the new version and links to the Console at an object of the changed type (`?object=HT-03`; `?panel=drivers` opens a panel).
+- **Rules → alerts** (Studio, Pipelines › Rules; `packages/runtime/src/rules.ts`). A rule watches an object type, or an interface (every type that has it), with an expression over its properties, e.g. `coolantTemp >= 105`.
+  - When the expression has held for the given time, an alert opens in the Console feed about that object, with a message filled from its values.
+  - Auto-clearing rules close the alert when the condition ends.
+  - A condition that keeps holding opens one alert, even if someone closes it. The same object gets at most one new alert from the same rule every 30 s.
+  - The running Console reports counters per rule.
+- **Driver behaviour monitoring** (Studio, Sources › Add a system; `packages/connectors/src/dms/`). A kit for in-cab systems, set up as six steps:
+  1. **Source.** The demo feed, an MQTT gateway, or a webhook from the vendor's cloud (server only), with the payload each one must send.
+  2. **Ontology.** The *In-cab monitoring* interface on the chosen trucks and machines:
+     - Driver: state, seatbelt, PERCLOS, camera status, last event.
+     - Engine (OBD-II / J1939): RPM, load, coolant, oil, fuel rate, battery, check-engine lamp, fault codes.
+
+     Plus a new *Operator* type, linked to the vehicle (*Driven by*).
+  3. **Pipeline.** Four mappings. Camera events below a chosen confidence are dropped as likely false alarms; "no reading" coolant values (255) are skipped.
+  4. **Rules.** Eyes closed, drowsy, phone, looking away, smoking, no seatbelt, camera blocked, overheating, low oil pressure, fault code, operator needs a rest.
+  5. **Review & publish.**
+  6. **Live.** Checks against the running Console.
+
+  The Console's **Drivers** panel lists operators, open alerts first, then what the cab camera sees now, then fatigue; a row flies to the vehicle. The demo feed follows the simulated fleet: busier than a real fleet, one truck overheating now and then, one with a fault lamp on, and some low-confidence false alarms.
 - **ERP & maintenance** (Studio, Integrations › ERP & maintenance; `packages/connectors/src/erp/`, `packages/runtime/src/outbox.ts`). Two-way links with SAP S/4HANA (OData v2, plant maintenance), IBM Maximo (OSLC REST) or any JSON API / the site's middleware:
   - **Systems** are defined once: address, SAP client, sign-in (user and password, bearer token, API key, OAuth2 client credentials; secrets kept apart as for sources), and whether calls go from the platform or through an on-site agent (the agent applies its own secrets). From a browser an ERP must allow cross-origin requests; most do not, so real systems go through an agent or the middleware. SAP changes fetch a CSRF token first and retry once when it expires; other systems get an `Idempotency-Key`.
   - **Reading.** The `erp` connector reads SAP equipment, notifications and maintenance orders, or Maximo assets, work orders and service requests (or any path), follows paging, and after the first read asks only for records changed since the newest it has seen (`$filter=… gt datetimeoffset'…'`, `oslc.where=changedate>"…"`); every 30th check reads everything again.

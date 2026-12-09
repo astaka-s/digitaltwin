@@ -57,6 +57,16 @@ export class BrowserRegistryStorage implements RegistryStorage {
     this.channel?.postMessage('changed');
   }
 
+  /** A cheap fingerprint of what is stored: changes whenever a version or the draft is saved. */
+  private latest(): string {
+    try {
+      const raw = localStorage.getItem(this.key) ?? '';
+      return `${raw.length}:${raw.slice(-64)}`;
+    } catch {
+      return '';
+    }
+  }
+
   saveVersions(versions: PublishedVersion[]) {
     // Keep the 30 most recent versions in the browser.
     this.write({ versions: versions.slice(-30) });
@@ -68,8 +78,23 @@ export class BrowserRegistryStorage implements RegistryStorage {
 
   onExternalChange(cb: () => void) {
     const onMsg = () => cb();
+    // The channel is the fast path; the storage event and a slow check catch a missed message.
+    const onStorage = (e: StorageEvent) => e.key === this.key && cb();
+    let last = this.latest();
+    const poll = setInterval(() => {
+      const v = this.latest();
+      if (v !== last) {
+        last = v;
+        cb();
+      }
+    }, 5000);
     this.channel?.addEventListener('message', onMsg);
-    return () => this.channel?.removeEventListener('message', onMsg);
+    if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+    return () => {
+      this.channel?.removeEventListener('message', onMsg);
+      if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+      clearInterval(poll);
+    };
   }
 }
 

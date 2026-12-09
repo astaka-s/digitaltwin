@@ -57,6 +57,7 @@ export const iconPaths: Record<string, string> = {
   eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   copy: 'M9 9h11v11H9V9ZM5 15H4V4h11v1',
   undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21a8 8 0 0 1 16 0',
 };
 
 export function Icon({ name, className = 'w-4 h-4', ...rest }: { name: string; className?: string } & Omit<SVGProps<SVGSVGElement>, 'name'>) {

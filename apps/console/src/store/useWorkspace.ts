@@ -10,7 +10,7 @@ import { create } from 'zustand';
  * arrange the screen for their job; everything is saved in the browser.
  */
 
-export type PanelId = 'safety' | 'presets' | 'modes' | 'sim' | 'alerts' | 'cameras';
+export type PanelId = 'safety' | 'presets' | 'modes' | 'sim' | 'alerts' | 'cameras' | 'drivers';
 export type Side = 'left' | 'right';
 export type Role = 'operator' | 'hse' | 'manager';
 
@@ -21,6 +21,7 @@ export const PANELS: Record<PanelId, { title: string; minW: number; minH: number
   sim: { title: 'Simulation', minW: 220, minH: 100 },
   alerts: { title: 'Live AI surveillance & alerts', minW: 280, minH: 160, grow: true },
   cameras: { title: 'Live cameras', minW: 260, minH: 140 },
+  drivers: { title: 'Drivers · fatigue & in-cab events', minW: 260, minH: 140 },
 };
 export const PANEL_IDS = Object.keys(PANELS) as PanelId[];
 
@@ -98,7 +99,8 @@ export function defaultLayout(role: Role): Layout {
           modes: panel('modes', 'left', 2, { min: true }),
           sim: panel('sim', 'left', 3, { min: true }),
           alerts: panel('alerts', 'right', 0),
-          cameras: panel('cameras', 'right', 1),
+          cameras: panel('cameras', 'right', 2),
+          drivers: panel('drivers', 'right', 1),
         },
       };
     case 'manager':
@@ -113,6 +115,7 @@ export function defaultLayout(role: Role): Layout {
           sim: panel('sim', 'left', 3, { min: true, hidden: true }),
           alerts: panel('alerts', 'right', 0),
           cameras: panel('cameras', 'right', 1, { hidden: true }),
+          drivers: panel('drivers', 'left', 4, { min: true }),
         },
       };
     default:
@@ -127,6 +130,7 @@ export function defaultLayout(role: Role): Layout {
           sim: panel('sim', 'left', 2, { min: true }),
           alerts: panel('alerts', 'right', 0),
           cameras: panel('cameras', 'right', 1),
+          drivers: panel('drivers', 'left', 4, { min: true }),
         },
       };
   }

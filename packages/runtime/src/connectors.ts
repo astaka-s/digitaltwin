@@ -1,4 +1,4 @@
-import { isSecretRef, type ConnectionTest, type ConnectorManifest, type Discovery, type Envelope, type SourceDef, type SourceStatus } from '@platform/contracts';
+import { isSecretRef, type ObjectRecord, type ConnectionTest, type ConnectorManifest, type Discovery, type Envelope, type SourceDef, type SourceStatus } from '@platform/contracts';
 
 /** What a connector may read besides its settings: secrets and uploaded files, by reference. */
 export interface ConnectorEnv {
@@ -15,6 +15,13 @@ export interface ConnectorContext {
   error(message: string): void;
   /** Clear an earlier error once the connection works again. */
   recovered(): void;
+  /** The twin's objects as they are now (read only), where the runtime offers them: demo feeds follow the simulated fleet with it. */
+  objects?: ObjectsView;
+}
+
+export interface ObjectsView {
+  get(id: string): ObjectRecord | undefined;
+  list(type: string): readonly ObjectRecord[];
 }
 
 export const noEnv: ConnectorEnv = { secret: () => undefined, file: () => undefined };
@@ -72,6 +79,9 @@ export class ConnectorHost {
     private onRecord: (e: Envelope) => void,
     private env: ConnectorEnv = noEnv,
   ) {}
+
+  /** Read access to the twin for connectors (set by the platform). */
+  objects?: ObjectsView;
 
   plugin(id: string): Connector | undefined {
     return this.plugins.get(id);
@@ -135,6 +145,7 @@ export class ConnectorHost {
           source: s,
           settings: resolveSettings(s.settings, this.env),
           env: this.env,
+          objects: this.objects,
           emit: (e) => this.record(r, e),
           error: (m) => {
             r.status.errors++;

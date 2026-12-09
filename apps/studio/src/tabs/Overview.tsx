@@ -4,6 +4,8 @@ import { Icon } from '@platform/ui';
 import { ago, Card, Chip, Dot, Stat, when } from '../components/common';
 import { diff, unfed } from '../lib/model';
 import { isLive, useStudio, useWorking, type TabId } from '../state/studio';
+import { sampleObject, sourceStages, type JourneyAction } from '../lib/journey';
+import { useJourneyAction } from '../components/Journey';
 
 /**
  * Overview: the whole chain on one screen. Sources feed object types through
@@ -18,6 +20,7 @@ export function OverviewTab() {
   const select = useStudio((s) => s.select);
   const setTab = useStudio((s) => s.setTab);
   const live = isLive(report);
+  const run = useJourneyAction();
 
   const stats = useMemo(() => {
     const props = def.objectTypes.reduce((n, t) => n + t.properties.length, 0);
@@ -30,13 +33,21 @@ export function OverviewTab() {
   const changes = useMemo(() => (draft ? diff(published.definition, draft).length : 0), [draft, published]);
   const errors = useMemo(() => check(def).filter((i) => i.level === 'error').length, [def]);
 
-  const steps: { done: boolean; label: string; sub: string; tab: TabId; later?: string }[] = [
-    { done: def.sources.length > 0, label: 'Connect a data source', sub: 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources' },
+  // Done means it works now (live data), not that something exists.
+  const stages = def.sources.filter((x) => x.enabled).map((x) => sourceStages(x, def, published, report, live));
+  const anyConnected = stages.some((st) => st[0].state === 'done');
+  const allMapped = stages.length > 0 && stages.every((st) => st[1].state === 'done');
+  const anyLive = live && report?.definitionVersion === published.version && stages.some((st) => st[3].state === 'done');
+  const steps: { done: boolean; label: string; sub: string; tab?: TabId; run?: JourneyAction; later?: string }[] = [
+    { done: anyConnected, label: 'Connect a data source', sub: anyConnected ? 'Records are arriving.' : def.sources.length ? (live ? 'No source is sending records yet.' : 'Open the Console to check that records arrive.') : 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources', run: def.sources.length ? undefined : { kind: 'add-source' } },
     { done: (def.agents ?? []).some((a) => !!a.keyFingerprint), label: 'Install an on-site agent (optional)', sub: 'For PLCs (OPC UA, Modbus), site databases and RTSP cameras inside the mine network.', tab: 'agents' },
-    { done: def.mappings.length > 0, label: 'Map it to objects', sub: 'Say which records are about which trucks, crushers, barges.', tab: 'pipelines' },
+    { done: allMapped, label: 'Map it to objects', sub: allMapped ? 'Every source feeds objects.' : 'Say which records are about which trucks, crushers, barges.', tab: 'pipelines' },
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
+    { done: !draft && errors === 0, label: 'Publish', sub: draft ? `${changes} change${changes === 1 ? '' : 's'} waiting${errors ? `, ${errors} problem${errors === 1 ? '' : 's'} to fix first` : ''}.` : `v${published.version} is live.`, run: { kind: 'publish' } },
+    { done: !!anyLive, label: 'See it live', sub: anyLive ? 'Objects change in the Console as records arrive.' : live ? 'Waiting for records to change objects.' : 'Open the Console: sources start there.', run: { kind: 'console', object: sampleObject(report, [...new Set(def.mappings.map((m) => m.objectType))]) } },
     { done: !!def.site?.placements.length || def.objectTypes.some((t) => t.render3d?.kind === 'model'), label: 'Place 3D assets', sub: 'Models, imagery, geofences and the site coordinate system.', tab: 'site3d' },
     { done: !!def.cameras?.length, label: 'Place cameras and tune AI', sub: 'Position, view, streams and masks; detection rules and review.', tab: 'cameras' },
+    { done: def.sources.some((x) => x.id.startsWith('driver-monitoring')), label: 'Add driver monitoring (optional)', sub: 'In-cab cameras (drowsiness, phone, seatbelt) and engine data, with operators and alert rules.', run: { kind: 'kit' } },
     { done: !!def.integrations?.erpSystems?.some((e) => e.kind !== 'sandbox' || def.sources.some((s) => s.settings.systemId === e.id)), label: 'Connect the ERP (optional)', sub: 'Equipment data and work orders from SAP or Maximo; maintenance requests back, with approvals.', tab: 'integrations' },
     { done: !!(def.integrations?.apiClients.length || def.integrations?.webhooks.length), label: 'Share with other systems', sub: 'API keys, webhooks and embeds.', tab: 'integrations' },
   ];
@@ -59,7 +70,7 @@ export function OverviewTab() {
           <ol className="divide-y divide-ink-800">
             {steps.map((s) => (
               <li key={s.label}>
-                <button onClick={() => setTab(s.tab)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-ink-800/50">
+                <button onClick={() => (s.run ? run(s.run) : s.tab && setTab(s.tab))} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-ink-800/50">
                   <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${s.done ? 'border-ok/50 bg-ok/15 text-ok' : 'border-ink-600 text-ink-500'}`}>
                     {s.done && <Icon name="check" className="h-3 w-3" />}
                   </span>

@@ -1,7 +1,8 @@
 export { ObjectStore, type ChangeSet } from './objectStore';
 export { MappingEngine, applyTransforms, coerce, compilePipeline, runPipeline, previewPipeline, type PipelineResult, type CompiledPipeline } from './mapping';
 export { compileExpr, exprProblem, ExprError, EXPR_FUNCTIONS, EXPR_SCOPE_FUNCTIONS, type ExprScope } from './expr';
-export { ConnectorHost, type Connector, type ConnectorContext, type ConnectorInstance } from './connectors';
+export { ConnectorHost, type Connector, type ConnectorContext, type ConnectorInstance, type ObjectsView } from './connectors';
+export { RulesEngine, fillMessage, type RuleStats } from './rules';
 export { Registry, BrowserRegistryStorage, MemoryRegistryStorage, type RegistryStorage } from './registry';
 export { describeObject, formatValue, levelOf, readProperty, type CardMetric, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 export { Platform, type ActionResult, type PlatformOptions, type EditInfo, type EditableProperty } from './platform';

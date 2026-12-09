@@ -4,6 +4,8 @@ import { previewPipeline } from '@platform/runtime';
 import { ago, Button, Card, Chip, Dot, Empty, sampleText } from '../components/common';
 import { isLive, useStudio, useWorking } from '../state/studio';
 import { vaEngineOf } from '../lib/model';
+import { RulesEditor } from './pipelines/RulesEditor';
+import { Icon } from '@platform/ui';
 import { ChecksEditor, ComputedEditor, FieldsEditor, FilterEditor, type EditMapping } from './pipelines/editors';
 
 /**
@@ -24,6 +26,7 @@ export function PipelinesTab() {
   const openMapper = useStudio((s) => s.openMapper);
   const [q, setQ] = useState('');
   const [picking, setPicking] = useState(false);
+  const [rules, setRules] = useState(location.hash === '#pipelines/rules');
   const live = isLive(report);
   const typeLabel = (id: string) => def.objectTypes.find((t) => t.id === id)?.label ?? id;
   const current = def.mappings.find((m) => m.id === (sel?.kind === 'pipeline' ? sel.id : '')) ?? def.mappings.find((m) => !m.source.startsWith('demo')) ?? def.mappings[0];
@@ -85,8 +88,8 @@ export function PipelinesTab() {
                 return (
                   <button
                     key={m.id}
-                    onClick={() => select({ kind: 'pipeline', id: m.id })}
-                    className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition ${m.id === current?.id ? 'bg-ink-700/80' : 'hover:bg-ink-800'}`}
+                    onClick={() => (setRules(false), select({ kind: 'pipeline', id: m.id }))}
+                    className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition ${m.id === current?.id && !rules ? 'bg-ink-700/80' : 'hover:bg-ink-800'}`}
                   >
                     <Dot tone={!st ? 'off' : st.errors ? 'alarm' : bad ? 'warn' : 'ok'} />
                     <span className="min-w-0 flex-1 truncate">{pipelineName(m, typeLabel(m.objectType))}</span>
@@ -97,9 +100,19 @@ export function PipelinesTab() {
             </div>
           ))}
         </div>
+        <button
+          onClick={() => setRules(true)}
+          className={`mx-1.5 mb-1.5 flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-[12px] ${rules ? 'border-ink-500 bg-ink-700/80' : 'border-ink-800 hover:bg-ink-800'}`}
+        >
+          <Icon name="bell" className="h-3.5 w-3.5 text-amber" />
+          <span className="flex-1">Rules → alerts</span>
+          <span className="text-[10.5px] text-ink-400">{def.rules.filter((r) => r.enabled).length} on</span>
+        </button>
         {unmapped.length > 0 && <div className="border-t border-ink-800 px-3 py-2 text-[11px] text-warn">Arriving but not mapped: {unmapped.map(([k]) => k.split('/')[1]).join(', ')}</div>}
       </aside>
-      {current ? (
+      {rules ? (
+        <RulesEditor />
+      ) : current ? (
         <Builder key={current.id} m={current} />
       ) : (
         <Empty icon="plug" title="No pipelines yet">

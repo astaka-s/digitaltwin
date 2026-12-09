@@ -4,10 +4,11 @@ import { fileConnector } from './file';
 import { mqttConnector } from './mqtt';
 import { restConnector } from './rest';
 import { erpConnector } from './erp/read';
+import { dmsDemoConnector } from './dms/feed';
 import { edgeAiManifest, serverManifests, simulatorManifest } from './catalog';
 
 /** Connectors this browser runtime can run. */
-export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector];
+export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector, dmsDemoConnector];
 
 /** Everything a source can be made from, including what needs the server or an agent. */
 export const catalog: ConnectorManifest[] = [...browserConnectors.map((c) => c.manifest), ...serverManifests, simulatorManifest, edgeAiManifest];
@@ -32,3 +33,5 @@ export { SandboxErp, sandboxFor, type SandboxSeed } from './erp/sandbox';
 export { ERP_ENTITIES } from './erp/read';
 export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEMPLATE_HELP, type ErpFlavour, type ErpOperationSpec, type TemplateContext } from './erp/operations';
 export { ERP_RECIPES, applyRecipe, recipeBlocked, WORK_ORDER_TYPE, type ErpRecipe } from './erp/recipes';
+export { dmsDemoConnector, DmsFeed, DMS_STREAMS, DRIVER_STATES, type DriverState } from './dms/feed';
+export { applyDmsKit, dmsKitBlocked, dmsSource, DMS_EXAMPLES, DMS_INTERFACE, DMS_INTERFACE_DEF, DMS_LINK, DMS_PROPERTIES, DMS_RULES, DMS_SOURCE, OPERATOR_TYPE, OPERATOR_TYPE_DEF, type DmsFeedKind, type DmsKitOptions } from './dms/kit';

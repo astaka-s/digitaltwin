@@ -108,6 +108,7 @@ export const EXPR_FUNCTIONS: Record<string, { args: string; doc: string; fn: (..
   concat: { args: 'a, b, …', doc: 'Join as text', fn: (...a) => a.map(str).join('') },
   contains: { args: 's, part', doc: 'Text contains part', fn: (s, p) => str(s).includes(str(p)) },
   startsWith: { args: 's, part', doc: 'Text starts with part', fn: (s, p) => str(s).startsWith(str(p)) },
+  join: { args: 'list, separator', doc: 'A list as text, e.g. fault codes "P0217, P0087"', fn: (l, sep) => (Array.isArray(l) ? l.map(str).join(sep === undefined ? ', ' : str(sep)) : str(l)) },
   len: { args: 'x', doc: 'Length of text or list', fn: (x) => (Array.isArray(x) ? x.length : str(x).length) },
   coalesce: { args: 'a, b, …', doc: 'First value that is not empty', fn: (...a) => a.find((x) => x !== undefined && x !== null && x !== '') },
   if: { args: 'cond, a, b', doc: 'a when cond is true, else b', fn: (c, a, b) => (truthy(c) ? a : b) },

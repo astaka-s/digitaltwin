@@ -6,9 +6,9 @@ import { SchemaForm } from '../components/SchemaForm';
 import { typesOfStream, vaEngineOf } from '../lib/model';
 import { canTest, discoverSource, manifestOf, missingSettings, testSource } from '../lib/sources';
 import { RunsOnPicker } from './sources/RunsOnPicker';
+import { StagePills } from '../components/Journey';
 import { isLive, useStudio, useWorking } from '../state/studio';
 import { getPath } from '@platform/runtime';
-import { AddSourceDialog } from './sources/AddSourceDialog';
 
 /**
  * Sources: every system that feeds the twin. Add one from the connector
@@ -21,7 +21,7 @@ export function SourcesTab() {
   const select = useStudio((s) => s.select);
   const report = useStudio((s) => s.report);
   const published = useStudio((s) => s.published.definition);
-  const [adding, setAdding] = useState(false);
+  const openDialog = useStudio((s) => s.openDialog);
   const live = isLive(report);
   const srcId = sel?.kind === 'source' ? sel.id : sel?.kind === 'stream' ? sel.source : def.sources[0]?.id;
   const src = def.sources.find((s) => s.id === srcId);
@@ -30,9 +30,14 @@ export function SourcesTab() {
     <div className="grid h-full min-h-0 grid-cols-[280px_1fr]">
       <aside className="flex min-h-0 flex-col border-r border-ink-800">
         <div className="p-2">
-          <Button kind="outline" icon="plus" onClick={() => setAdding(true)}>
-            Add a source
-          </Button>
+          <div className="flex gap-1.5">
+            <Button kind="outline" icon="plus" onClick={() => openDialog('add-source')}>
+              Add a source
+            </Button>
+            <Button kind="ghost" icon="layers" onClick={() => openDialog('kit')} title="A source with its ontology, pipelines and rules, ready made">
+              Add a system
+            </Button>
+          </div>
         </div>
         <ul className="flex-1 space-y-1 overflow-y-auto px-2 pb-2 scroll-thin">
           {def.sources.map((s) => {
@@ -49,7 +54,10 @@ export function SourcesTab() {
                   <div className="flex items-center gap-2 text-[12.5px]">
                     <Dot tone={tone} />
                     <span className="truncate font-medium">{s.label}</span>
-                    {isNew && <span className="ml-auto"><Chip tone="warn">draft</Chip></span>}
+                    <span className="ml-auto flex items-center gap-1.5">
+                      {isNew && <Chip tone="warn">draft</Chip>}
+                      <StagePills src={s} compact />
+                    </span>
                   </div>
                   <div className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-ink-400">
                     <span>{manifestOf(s.connector)?.label ?? s.connector}</span>
@@ -72,7 +80,6 @@ export function SourcesTab() {
           Add a source to start feeding objects: a fleet API, an MQTT broker, or a CSV export.
         </Empty>
       )}
-      {adding && <AddSourceDialog onClose={() => setAdding(false)} />}
     </div>
   );
 }
@@ -177,6 +184,9 @@ function SourceDetail({ src }: { src: SourceDef }) {
               <Button kind="ghost" icon="trash" onClick={() => setConfirmRemove(true)} title="Remove source" />
             ))}
         </span>
+      </div>
+      <div className="mb-3">
+        <StagePills src={src} />
       </div>
       {test && (
         <div className={`mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[12px] ${test.ok ? 'border-ok/30 bg-ok/5' : 'border-alarm/35 bg-alarm/5'}`}>

@@ -2,7 +2,9 @@ import { check } from '../lib/check';
 import { useMemo, useState } from 'react';
 import { Icon } from '@platform/ui';
 import { diff } from '../lib/model';
-import { useStudio } from '../state/studio';
+import { isLive, useStudio } from '../state/studio';
+import { sampleObject } from '../lib/journey';
+import { consoleUrl, StagePills } from './Journey';
 import { Button, Chip } from './common';
 
 /** Review the draft against the live version: what changes, what is wrong, then publish with a note. */
@@ -14,16 +16,23 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   const notify = useStudio((s) => s.notify);
   const select = useStudio((s) => s.select);
   const [note, setNote] = useState('');
+  const [done, setDone] = useState<{ version: number; types: string[]; sources: string[] } | null>(null);
 
   const changes = useMemo(() => (draft ? diff(published.definition, draft) : []), [draft, published]);
   const issues = useMemo(() => (draft ? check(draft) : []), [draft]);
   const errors = issues.filter((i) => i.level === 'error');
 
+  if (done) return <Published {...done} onClose={onClose} />;
   if (!draft) return null;
   const go = () => {
+    // What this version changes, to show it working right after.
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    const changedMaps = draft.mappings.filter((m) => !same(m, published.definition.mappings.find((x) => x.id === m.id)));
+    const sources = draft.sources.filter((x) => !same(x, published.definition.sources.find((y) => y.id === x.id))).map((x) => x.id);
+    const types = [...new Set(changedMaps.map((m) => m.objectType)), ...draft.mappings.filter((m) => sources.includes(m.source)).map((m) => m.objectType)];
     const v = publish(note.trim());
     notify(`Version ${v.version} is live. Open Consoles update within a second.`);
-    onClose();
+    setDone({ version: v.version, types: [...new Set(types)], sources: [...new Set([...sources, ...changedMaps.map((m) => m.source)])] });
   };
 
   return (
@@ -112,6 +121,52 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
           <Button kind="primary" icon="check" disabled={errors.length > 0 || changes.length === 0} onClick={go}>
             Publish
           </Button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/** After publishing: is it running, and a way straight to it in the Console. */
+function Published({ version, types, sources, onClose }: { version: number; types: string[]; sources: string[]; onClose: () => void }) {
+  const report = useStudio((s) => s.report);
+  const def = useStudio((s) => s.published.definition);
+  const live = isLive(report);
+  const running = live && report!.definitionVersion >= version;
+  const types2 = types.length ? types : [...new Set(def.mappings.map((m) => m.objectType))];
+  const object = sampleObject(report, types2);
+  const label = (t: string) => def.objectTypes.find((x) => x.id === t)?.label ?? def.interfaces.find((x) => x.id === t)?.label ?? t;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink-950/70 pt-[10vh] backdrop-blur-sm" onClick={onClose}>
+      <div role="dialog" aria-label="Published" className="panel w-[560px] rounded-xl" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-center gap-2 border-b border-ink-700 px-4 py-3">
+          <Icon name="check" className="h-4 w-4 text-ok" />
+          <h2 className="text-[14px] font-semibold">Version {version} is published</h2>
+          <button onClick={onClose} className="ml-auto text-ink-400 hover:text-ink-100" aria-label="Close">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="space-y-3 px-4 py-3 text-[12.5px]">
+          <p className={running ? 'text-ok' : 'text-ink-300'}>
+            {running ? `The Console is running v${report!.definitionVersion}.` : live ? `The Console is loading v${version}…` : 'No Console is open. Sources start when one opens.'}
+          </p>
+          {sources.map((id) => {
+            const src = def.sources.find((x) => x.id === id);
+            return src ? (
+              <div key={id}>
+                <div className="mb-1 text-[11px] text-ink-400">{src.label}</div>
+                <StagePills src={src} />
+              </div>
+            ) : null;
+          })}
+          {types.length > 0 && <p className="text-[11.5px] text-ink-400">Changed: {types.map(label).join(', ')}.</p>}
+        </div>
+        <footer className="flex items-center gap-2 border-t border-ink-700 px-4 py-3">
+          <Button onClick={onClose}>Close</Button>
+          <a href={consoleUrl(object)} target="twin-console" className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-amber px-3 py-1.5 text-[12px] font-medium text-ink-950 hover:bg-amber/90">
+            {object ? `See ${object} in the Console` : 'Open the Console'}
+            <Icon name="external" className="h-3.5 w-3.5" />
+          </a>
         </footer>
       </div>
     </div>

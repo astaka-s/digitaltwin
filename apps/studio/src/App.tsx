@@ -16,6 +16,8 @@ import { PipelinesTab } from './tabs/Pipelines';
 import { AgentsTab } from './tabs/Agents';
 import { SourcesTab } from './tabs/Sources';
 import { MapperDialog } from './tabs/sources/MapperDialog';
+import { AddSourceDialog } from './tabs/sources/AddSourceDialog';
+import { DmsKitDialog } from './kits/DmsKitDialog';
 
 // Three.js, model optimisation and GeoTIFF reading load only when the tab opens.
 const SiteTab = lazy(() => import('./tabs/Site').then((m) => ({ default: m.SiteTab })));
@@ -40,7 +42,8 @@ export function App() {
   const report = useStudio((s) => s.report);
   const toast = useStudio((s) => s.toast);
   const mapping = useStudio((s) => s.mapping);
-  const [dialog, setDialog] = useState<'publish' | 'history' | 'search' | null>(null);
+  const dialog = useStudio((s) => s.dialog);
+  const setDialog = useStudio((s) => s.openDialog);
   const [, tick] = useState(0);
 
   // Re-render every few seconds so "live" and "x s ago" stay true without new reports.
@@ -53,7 +56,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setDialog((d) => (d === 'search' ? null : 'search'));
+        setDialog(useStudio.getState().dialog === 'search' ? null : 'search');
       }
       if (e.key === 'Escape') setDialog(null);
     };
@@ -143,6 +146,8 @@ export function App() {
       {dialog === 'publish' && <PublishDialog onClose={() => setDialog(null)} />}
       {dialog === 'history' && <HistoryDrawer onClose={() => setDialog(null)} />}
       {dialog === 'search' && <SearchPalette onClose={() => setDialog(null)} />}
+      {dialog === 'add-source' && <AddSourceDialog onClose={() => setDialog(null)} />}
+      {dialog === 'kit' && <DmsKitDialog onClose={() => setDialog(null)} />}
       {mapping && <MapperDialog key={`${mapping.source}/${mapping.stream}`} />}
       {toast && (
         <div role="status" className="panel fixed bottom-12 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-[12.5px]">

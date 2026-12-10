@@ -9,6 +9,9 @@ import { sceneData, type VehicleView } from '../../twin/sceneData';
 import { TRUCK_SCALE } from './truckModel';
 import { tipperParts, TIPPER_HINGE, TIPPER_LOAD_BASE } from './tipperModel';
 import { DustSystem } from './dust';
+
+/** Trucks that can join after start-up without rebuilding the fleet. */
+const SPARE_TRUCKS = 24;
 import { buildRoadSurface } from './road';
 
 /**
@@ -82,7 +85,6 @@ export class CoalHaulZone implements Zone {
   readonly root = new THREE.Group();
   private parts: Record<string, THREE.InstancedMesh> = {};
   private fleet: VehicleView[] = [];
-  readonly truckIds: string[] = [];
   /** Trucks with open alerts → glow colour (set by ObjectHighlights). */
   truckAlerts = new Map<string, THREE.Color>();
   readonly dust = new DustSystem({ rear: 1.7 * S, side: 1.0 * S, scale: 0.6, maxRate: 10 });
@@ -174,7 +176,9 @@ export class CoalHaulZone implements Zone {
     const m = materials();
     const p = tipperParts();
     const mk = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true) => {
-      const im = new THREE.InstancedMesh(geo, mat, sceneData.coalFleet.length);
+      // Room for trucks added later (a tracker connected in the Studio); `count` follows the fleet.
+      const im = new THREE.InstancedMesh(geo, mat, sceneData.coalFleet.length + SPARE_TRUCKS);
+      im.count = sceneData.coalFleet.length;
       im.castShadow = shadow;
       im.receiveShadow = true;
       im.name = `tipper-${name}`;
@@ -196,8 +200,7 @@ export class CoalHaulZone implements Zone {
     mk('body', p.body, paint(0.6));
     mk('load', p.load, m.coal);
     mk('beacon', p.beacon, new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), false);
-    for (let i = 0; i < sceneData.coalFleet.length; i++) {
-      this.truckIds.push(`DT-${String(i + 1).padStart(2, '0')}`);
+    for (let i = 0; i < sceneData.coalFleet.length + SPARE_TRUCKS; i++) {
       this.parts.cab.setColorAt(i, CAB_COLORS[i % CAB_COLORS.length]);
       this.parts.body.setColorAt(i, BODY_COLORS[i % BODY_COLORS.length]);
       this.parts.chassis.setColorAt(i, this.white);
@@ -207,11 +210,14 @@ export class CoalHaulZone implements Zone {
 
   update(dt: number, ctx: ZoneContext) {
     this.fleet = ctx.stream.coalFleet;
+    const shown = Math.min(this.fleet.length, (Object.values(this.parts)[0]?.instanceMatrix.count ?? 0));
+    for (const im of Object.values(this.parts)) im.count = shown;
     this.dust.update(dt, this.fleet);
     const P = this.parts;
     const rigid = [P.chassis, P.cab, P.glass, P.trim, P.lights, P.tail, P.wheels, P.rims, P.beacon];
     let loading: VehicleView | null = null;
     this.fleet.forEach((t, i) => {
+      if (i >= shown) return;
       if (t.phase === 'loading') loading = t;
       const yaw = Math.atan2(-t.dir.z, t.dir.x);
       const pitch = Math.asin(THREE.MathUtils.clamp(t.dir.y, -0.5, 0.5));
@@ -278,7 +284,7 @@ export class CoalHaulZone implements Zone {
 
   truckIdFromHit(obj: THREE.Object3D, instanceId: number | undefined) {
     if (!obj.userData.truckPart || instanceId === undefined || !obj.name.startsWith('tipper-')) return null;
-    return this.truckIds[instanceId] ?? null;
+    return this.fleet[instanceId]?.id ?? null;
   }
 
   entityPosition(id: string, out: THREE.Vector3) {

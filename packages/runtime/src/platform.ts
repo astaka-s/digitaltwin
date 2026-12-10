@@ -1,6 +1,6 @@
 import type { ActionTypeDef, AuditEntry, Envelope, ObjectRecord, OutboxItem, PackageDef, SourceStatus, ValueExpr } from '@platform/contracts';
 import { ObjectStore } from './objectStore';
-import { MappingEngine } from './mapping';
+import { MappingEngine, siteFn } from './mapping';
 import { ConnectorHost, noEnv, type Connector, type ConnectorEnv } from './connectors';
 import { Registry, type RegistryStorage } from './registry';
 import { lineageOf, type Lineage } from './lineage';
@@ -148,6 +148,7 @@ export class Platform {
     const cur = this.registry.current;
     if (cur.version === this.applied) return;
     this.applied = cur.version;
+    this.mapping.site = siteFn(cur.definition.site?.crs);
     this.mapping.load(cur.definition.mappings, cur.definition.objectTypes, cur.definition.interfaces, cur.definition.sources);
     this.video.load(cur.definition);
     this.geofences.load(cur.definition);

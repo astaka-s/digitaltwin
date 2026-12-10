@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ObjectRecord } from '@platform/contracts';
 import { twin } from './platform';
+import { heightAt } from '../scene/terrain/heightfield';
 
 /**
  * What the 3D scene animates from, read from platform objects every frame.
@@ -207,6 +208,8 @@ export class SceneData {
       v.fatigue = num(o, 'fatigue');
       v.overspeed = !!q.overspeed;
       vec(q.position, v.pos);
+      // GPS altitude is off by metres: a truck from a tracker drives on the ground.
+      if (q.trackerId !== undefined && Number.isFinite(v.pos.x + v.pos.z)) v.pos.y = heightAt(v.pos.x, v.pos.z);
       vec(q.direction, v.dir);
       v.status = (q.status as VehicleView['status']) ?? 'ok';
     }

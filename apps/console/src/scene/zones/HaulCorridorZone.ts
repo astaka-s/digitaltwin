@@ -8,6 +8,9 @@ import { HAUL_LOOP, LAYOUT, ROAD_CENTER, ROAD_WIDTH, STATIONS, ZONE_LABELS, samp
 import { sceneData, type VehicleView } from '../../twin/sceneData';
 import { truckParts, TRUCK_SCALE } from './truckModel';
 import { DustSystem } from './dust';
+
+/** Trucks that can join after start-up without rebuilding the fleet. */
+const SPARE_TRUCKS = 24;
 import { buildRoadSurface } from './road';
 
 /**
@@ -41,7 +44,6 @@ export class HaulCorridorZone implements Zone {
   private wbLight: THREE.Mesh;
   private wbLightMat = new THREE.MeshBasicMaterial({ color: '#2fd4a3' });
   /** Mesh → truck id mapping for picking. */
-  readonly truckIds: string[] = [];
   /** Trucks with open alerts → glow colour (set by ObjectHighlights). */
   truckAlerts = new Map<string, THREE.Color>();
   readonly dust = new DustSystem();
@@ -154,7 +156,9 @@ export class HaulCorridorZone implements Zone {
     const m = materials();
     const p = truckParts();
     const mk = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true) => {
-      const im = new THREE.InstancedMesh(geo, mat, sceneData.fleet.length);
+      // Room for trucks added later (a tracker connected in the Studio); `count` follows the fleet.
+      const im = new THREE.InstancedMesh(geo, mat, sceneData.fleet.length + SPARE_TRUCKS);
+      im.count = sceneData.fleet.length;
       im.castShadow = shadow;
       im.receiveShadow = true;
       im.name = `truck-${name}`;
@@ -181,19 +185,21 @@ export class HaulCorridorZone implements Zone {
     mk('load', p.load, m.coal);
     const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
     const beacon = mk('beacon', p.beacon, beaconMat, false);
-    for (let i = 0; i < sceneData.fleet.length; i++) {
+    for (let i = 0; i < sceneData.fleet.length + SPARE_TRUCKS; i++) {
       beacon.setColorAt(i, STATUS_COLORS.ok);
       for (const part of ['body', 'bed', 'chassis']) this.parts[part].setColorAt(i, this.white);
-      this.truckIds.push(`HT-${String(i + 1).padStart(2, '0')}`);
     }
   }
 
   update(dt: number, ctx: ZoneContext) {
     this.fleet = ctx.stream.fleet;
+    const shown = Math.min(this.fleet.length, (Object.values(this.parts)[0]?.instanceMatrix.count ?? 0));
+    for (const im of Object.values(this.parts)) im.count = shown;
     this.dust.update(dt, this.fleet);
     const { chassis, body, glass, wheels, rims, trim, lights, bed, load, beacon } = this.parts;
     let anyOnWb = false;
     this.fleet.forEach((t, i) => {
+      if (i >= shown) return;
       const yaw = Math.atan2(-t.dir.z, t.dir.x);
       const pitch = Math.asin(THREE.MathUtils.clamp(t.dir.y, -0.5, 0.5));
       this.e.set(0, yaw, pitch, 'YZX');
@@ -245,7 +251,7 @@ export class HaulCorridorZone implements Zone {
   /** Resolve a raycast hit on any truck instanced mesh. */
   truckIdFromHit(obj: THREE.Object3D, instanceId: number | undefined) {
     if (!obj.userData.truckPart || instanceId === undefined || !obj.name.startsWith('truck-')) return null;
-    return this.truckIds[instanceId] ?? null;
+    return this.fleet[instanceId]?.id ?? null;
   }
 
   entityPosition(id: string, out: THREE.Vector3) {

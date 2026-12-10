@@ -1,5 +1,5 @@
 export { ObjectStore, type ChangeSet } from './objectStore';
-export { MappingEngine, applyTransforms, coerce, compilePipeline, runPipeline, previewPipeline, type PipelineResult, type CompiledPipeline } from './mapping';
+export { MappingEngine, applyTransforms, coerce, compilePipeline, runPipeline, previewPipeline, siteFn, type PipelineResult, type CompiledPipeline } from './mapping';
 export { compileExpr, exprProblem, ExprError, EXPR_FUNCTIONS, EXPR_SCOPE_FUNCTIONS, type ExprScope } from './expr';
 export { ConnectorHost, type Connector, type ConnectorContext, type ConnectorInstance, type ObjectsView } from './connectors';
 export { RulesEngine, fillMessage, type RuleStats } from './rules';

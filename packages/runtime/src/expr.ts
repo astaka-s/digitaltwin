@@ -21,6 +21,8 @@ export interface ExprScope {
   self?: (prop: string) => unknown;
   /** The id of the object whose property has this value (e.g. the truck with ERP equipment number 10000003). */
   find?: (prop: string, value: unknown) => string | undefined;
+  /** GPS to site metres [east, up, south], with the site's coordinate settings. */
+  site?: (lat: number, lon: number, alt?: number) => number[] | undefined;
 }
 
 export type Compiled = (s: ExprScope) => unknown;
@@ -116,6 +118,10 @@ export const EXPR_FUNCTIONS: Record<string, { args: string; doc: string; fn: (..
   now: { args: '', doc: 'Current time (ms)', fn: () => Date.now() },
   time: { args: 'x', doc: 'Date/time text or seconds → ms', fn: (x) => (typeof x === 'number' ? (x < 1e12 ? x * 1000 : x) : Date.parse(str(x))) },
   ageSeconds: { args: 'x', doc: 'Seconds since a time', fn: (x) => (Date.now() - (typeof x === 'number' ? (x < 1e12 ? x * 1000 : x) : Date.parse(str(x)))) / 1000 },
+  headingDir: { args: 'degrees', doc: 'Compass heading → direction of travel [east, 0, south] (for the 3D model)', fn: (h) => {
+    const r = (num(h) * Math.PI) / 180;
+    return [Math.round(Math.sin(r) * 1e4) / 1e4, 0, Math.round(-Math.cos(r) * 1e4) / 1e4];
+  } },
   distance: { args: 'lat1, lon1, lat2, lon2', doc: 'Metres between two GPS points', fn: (a, b, c, d) => {
     const r = Math.PI / 180;
     const [la1, lo1, la2, lo2] = [a, b, c, d].map(num);
@@ -123,7 +129,7 @@ export const EXPR_FUNCTIONS: Record<string, { args: string; doc: string; fn: (..
     return 2 * 6371000 * Math.asin(Math.sqrt(h));
   } },
 };
-const SCOPE_FNS = { obj: 'id, property — a property of another object (join)', self: 'property — this object\'s current value (before this record)', find: 'property, value — the id of the object whose property has that value (e.g. an ERP number)' };
+const SCOPE_FNS = { obj: 'id, property — a property of another object (join)', self: 'property — this object\'s current value (before this record)', find: 'property, value — the id of the object whose property has that value (e.g. an ERP number)', site: 'lat, lon, altitude? — a GPS fix as a site position [east, up, south] in metres' };
 export const EXPR_SCOPE_FUNCTIONS = SCOPE_FNS;
 
 class Parser {
@@ -298,6 +304,10 @@ class Parser {
         if (name === 'find') {
           if (args.length !== 2) throw new ExprError('find(property, value) needs two values', t.at);
           return (s) => s.find?.(str(args[0](s)), args[1](s));
+        }
+        if (name === 'site') {
+          if (args.length < 2 || args.length > 3) throw new ExprError('site(lat, lon) needs two values (altitude optional)', t.at);
+          return (s) => s.site?.(num(args[0](s)), num(args[1](s)), args[2] ? num(args[2](s)) : undefined);
         }
         if (name === 'self') {
           if (args.length !== 1) throw new ExprError('self(property) needs one value', t.at);

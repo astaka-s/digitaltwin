@@ -24,6 +24,8 @@ export interface RuntimeReport {
   counts: Record<string, number>;
   /** One object per type: id and properties (JSON-safe), for previews. */
   samples: Record<string, { id: string; props: Record<string, unknown> }>;
+  /** Object ids per type (types with up to 300 objects, not alerts): so the Studio can tell a new id from a taken one. */
+  ids?: Record<string, string[]>;
   unmapped: [string, number][];
   /** Mapping id → records skipped because the id belongs to another type. */
   conflicts?: [string, { count: number; example: string; otherType: string }][];
@@ -57,9 +59,11 @@ function jsonSafe<T>(v: T): T {
 export function buildReport(p: Platform, workspace: string, runtime: string): RuntimeReport {
   const counts: Record<string, number> = {};
   const samples: RuntimeReport['samples'] = {};
+  const ids: Record<string, string[]> = {};
   for (const t of p.objects.types()) {
     const list = p.objects.list(t);
     counts[t] = list.length;
+    if (t !== 'alert' && list.length <= 300) ids[t] = list.map((o) => o.id);
     // The most recently updated object of the type is the most useful preview.
     let best = list[0];
     for (const o of list) if (o.updatedAt > best.updatedAt) best = o;
@@ -73,6 +77,7 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
     sources: p.sourceStatus(),
     counts,
     samples,
+    ids,
     unmapped: [...p.mapping.unmapped.entries()],
     conflicts: [...p.mapping.conflicts.entries()],
     pipelines: Object.fromEntries(p.mapping.stats),

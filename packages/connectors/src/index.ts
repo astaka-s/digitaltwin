@@ -5,10 +5,11 @@ import { mqttConnector } from './mqtt';
 import { restConnector } from './rest';
 import { erpConnector } from './erp/read';
 import { dmsDemoConnector } from './dms/feed';
+import { trackerDemoConnector } from './tracker/feed';
 import { edgeAiManifest, serverManifests, simulatorManifest } from './catalog';
 
 /** Connectors this browser runtime can run. */
-export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector, dmsDemoConnector];
+export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector, dmsDemoConnector, trackerDemoConnector];
 
 /** Everything a source can be made from, including what needs the server or an agent. */
 export const catalog: ConnectorManifest[] = [...browserConnectors.map((c) => c.manifest), ...serverManifests, simulatorManifest, edgeAiManifest];
@@ -35,3 +36,6 @@ export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEM
 export { ERP_RECIPES, applyRecipe, recipeBlocked, WORK_ORDER_TYPE, type ErpRecipe } from './erp/recipes';
 export { dmsDemoConnector, DmsFeed, DMS_STREAMS, DRIVER_STATES, type DriverState } from './dms/feed';
 export { applyDmsKit, dmsKitBlocked, dmsSource, DMS_EXAMPLES, DMS_INTERFACE, DMS_INTERFACE_DEF, DMS_LINK, DMS_PROPERTIES, DMS_RULES, DMS_SOURCE, OPERATOR_TYPE, OPERATOR_TYPE_DEF, type DmsFeedKind, type DmsKitOptions } from './dms/kit';
+
+export { trackerDemoConnector, TrackerFeed, TRACKER_STREAM, TRACKER_EXAMPLE } from './tracker/feed';
+export * from './tracker/kit';

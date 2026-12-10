@@ -19,6 +19,8 @@ import { MapperDialog } from './tabs/sources/MapperDialog';
 import { AddSourceDialog } from './tabs/sources/AddSourceDialog';
 import { DmsKitDialog } from './kits/DmsKitDialog';
 import { RulesEditor } from './tabs/pipelines/RulesEditor';
+import { TrackerWizard } from './kits/TrackerWizard';
+import { GuideLauncher } from './components/GuideLauncher';
 
 // Three.js, model optimisation and GeoTIFF reading load only when the tab opens.
 const SiteTab = lazy(() => import('./tabs/Site').then((m) => ({ default: m.SiteTab })));
@@ -28,7 +30,7 @@ const SiteTab = lazy(() => import('./tabs/Site').then((m) => ({ default: m.SiteT
  * place it on the site, and decide what the twin does with it. Each step holds
  * one or more pages (the former tabs; their #links still work).
  */
-type Step = { id: string; label: string; n?: number; icon: string; about: string; pages: { id: TabId; label: string }[] };
+type Step = { id: string; label: string; n?: number; icon: string; about: string; pages: { id: TabId; label: string; advanced?: boolean }[] };
 const STEPS: Step[] = [
   { id: 'home', label: 'Home', icon: 'flow', about: 'Where the twin stands and what to do next.', pages: [{ id: 'overview', label: 'Home' }] },
   {
@@ -39,8 +41,8 @@ const STEPS: Step[] = [
     about: 'The systems the twin reads, and the site agents and cameras that reach them.',
     pages: [
       { id: 'sources', label: 'Sources' },
-      { id: 'agents', label: 'Site agents' },
-      { id: 'cameras', label: 'Cameras & AI' },
+      { id: 'agents', label: 'Site agents', advanced: true },
+      { id: 'cameras', label: 'Cameras & AI', advanced: true },
     ],
   },
   {
@@ -51,7 +53,7 @@ const STEPS: Step[] = [
     about: 'Which records are about which trucks, crushers and barges, and what each value means.',
     pages: [
       { id: 'pipelines', label: 'Mappings' },
-      { id: 'ontology', label: 'Object types' },
+      { id: 'ontology', label: 'Object types', advanced: true },
     ],
   },
   { id: 'site', label: 'Site', n: 3, icon: 'cube', about: 'Where things are: 3D models, placed assets, imagery, geofences and coordinates.', pages: [{ id: 'site3d', label: '3D site' }] },
@@ -63,7 +65,7 @@ const STEPS: Step[] = [
     about: 'What the twin does with the data: raise alerts, and share it with other systems.',
     pages: [
       { id: 'rules', label: 'Alert rules' },
-      { id: 'integrations', label: 'API, ERP & sharing' },
+      { id: 'integrations', label: 'API, ERP & sharing', advanced: true },
     ],
   },
 ];
@@ -78,6 +80,7 @@ export function App() {
   const toast = useStudio((s) => s.toast);
   const mapping = useStudio((s) => s.mapping);
   const dialog = useStudio((s) => s.dialog);
+  const simple = useStudio((s) => s.simple);
   const setDialog = useStudio((s) => s.openDialog);
   const [, tick] = useState(0);
 
@@ -132,9 +135,11 @@ export function App() {
             <Icon name="external" className="h-3.5 w-3.5" />
             Open Console
           </a>
-          <Button icon="history" onClick={() => setDialog('history')}>
-            v{published.version}
-          </Button>
+          {!simple && (
+            <Button icon="history" onClick={() => setDialog('history')}>
+              v{published.version}
+            </Button>
+          )}
           <Button kind={draft ? 'primary' : 'outline'} icon="check" disabled={!draft} onClick={() => setDialog('publish')} title={draft ? 'Review and publish the draft' : 'No unpublished changes'}>
             {draft ? `Publish ${changes} change${changes === 1 ? '' : 's'}` : 'Published'}
             {draft && errors > 0 && <span className="ml-1 rounded bg-alarm px-1 text-[10px] text-white">{errors}</span>}
@@ -173,6 +178,8 @@ export function App() {
       {dialog === 'search' && <SearchPalette onClose={() => setDialog(null)} />}
       {dialog === 'add-source' && <AddSourceDialog onClose={() => setDialog(null)} />}
       {dialog === 'kit' && <DmsKitDialog onClose={() => setDialog(null)} />}
+      {dialog === 'tracker' && <TrackerWizard onClose={() => setDialog(null)} />}
+      <GuideLauncher />
       {mapping && <MapperDialog key={`${mapping.source}/${mapping.stream}`} />}
       {toast && (
         <div role="status" className="panel fixed bottom-12 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-[12.5px]">
@@ -186,6 +193,9 @@ export function App() {
 /** The four steps, and the pages of the open step. */
 function StepNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
   const current = stepOf(tab);
+  const simple = useStudio((s) => s.simple);
+  // Simple: only the main page of each step (an advanced page opened by a link still shows).
+  const pages = current.pages.filter((p) => !simple || !p.advanced || p.id === tab);
   // Coming back to a step opens the page last used in it.
   const [last, setLast] = useState<Record<string, TabId>>({});
   useEffect(() => setLast((l) => (l[current.id] === tab ? l : { ...l, [current.id]: tab })), [tab, current.id]);
@@ -197,7 +207,7 @@ function StepNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
           <span key={s.id} className="flex items-end">
             {i > 1 && <Icon name="chevron" className="mb-3.5 h-3 w-3 text-ink-500" />}
             <button
-              onClick={() => setTab(last[s.id] ?? s.pages[0].id)}
+              onClick={() => setTab((simple && s.pages.find((p) => p.id === last[s.id])?.advanced ? undefined : last[s.id]) ?? s.pages[0].id)}
               aria-current={on ? 'step' : undefined}
               title={s.about}
               className={`flex items-center gap-2 border-b-2 px-3 pb-2.5 pt-2 text-[13px] transition ${on ? 'border-amber text-ink-100' : 'border-transparent text-ink-300 hover:text-ink-100'} ${i === 0 ? 'mr-3' : ''}`}
@@ -212,9 +222,9 @@ function StepNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
           </span>
         );
       })}
-      {current.pages.length > 1 && (
+      {pages.length > 1 && (
         <div className="mb-1.5 ml-5 flex items-center gap-0.5 rounded-lg border border-ink-700 bg-ink-850 p-0.5" role="group" aria-label={`${current.label} pages`} title={current.about}>
-          {current.pages.map((p) => (
+          {pages.map((p) => (
             <button
               key={p.id}
               onClick={() => setTab(p.id)}

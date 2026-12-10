@@ -159,7 +159,8 @@ function Builder({ m }: { m: MappingDef }) {
     for (const [t, s] of Object.entries(report?.samples ?? {})) byId.set(s.id, { id: s.id, type: t, props: s.props, updatedAt: 0, version: 0 });
     return (id: string) => byId.get(id);
   }, [report]);
-  const preview = useMemo(() => previewPipeline(m, type, records, lookup), [m, type, records, lookup]);
+  const crs = def.site?.crs;
+  const preview = useMemo(() => previewPipeline(m, type, records, lookup, crs), [m, type, records, lookup, crs]);
 
   const failedChecks = stats ? Object.values(stats.checks).reduce((n, c) => n + c.failed, 0) : 0;
   const badId = stats ? stats.noId + stats.conflicts : 0;

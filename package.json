@@ -12,7 +12,8 @@
     "preview": "vite preview --outDir dist",
     "test:erp": "node --import tsx packages/connectors/test/erp.test.mts",
     "test:edits": "node --import tsx packages/runtime/test/edits.test.mts",
-    "test:dms": "node --import tsx packages/connectors/test/dms.test.mts"
+    "test:dms": "node --import tsx packages/connectors/test/dms.test.mts",
+    "test:tracker": "node --import tsx packages/connectors/test/tracker.test.mts"
   },
   "dependencies": {
     "react": "^19.3.1",

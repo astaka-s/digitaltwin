@@ -1,6 +1,7 @@
-import type { Envelope, FieldMapping, InterfaceDef, MappingDef, ObjectRecord, ObjectTypeDef, OwnerConflict, PipelineStats, PropertyDef, PropertyType, QualityCheck, SourceDef, SystemOfRecord, Transform } from '@platform/contracts';
+import type { Envelope, FieldMapping, InterfaceDef, MappingDef, ObjectRecord, ObjectTypeDef, OwnerConflict, PipelineStats, PropertyDef, PropertyType, QualityCheck, SiteCrsDef, SourceDef, SystemOfRecord, Transform } from '@platform/contracts';
 import type { ObjectStore } from './objectStore';
 import { compileExpr, isTruthy, type Compiled as CompiledExpr, type ExprScope } from './expr';
+import { latLonToSite } from './geo';
 
 type Getter = (data: Record<string, unknown>) => unknown;
 
@@ -183,7 +184,7 @@ export interface PipelineResult {
  * writes `props`, the Studio shows them as a preview. `get` reads objects
  * (for obj(), self(), if-empty and id conflicts).
  */
-export function runPipeline(c: CompiledPipeline, e: Envelope, get: (id: string) => ObjectRecord | undefined, find?: ExprScope['find']): PipelineResult {
+export function runPipeline(c: CompiledPipeline, e: Envelope, get: (id: string) => ObjectRecord | undefined, find?: ExprScope['find'], site?: ExprScope['site']): PipelineResult {
   const res: PipelineResult = { data: e.data, props: {}, failed: [] };
   if (c.error) return { ...res, skip: 'error', reason: c.error };
   let data = e.data;
@@ -197,6 +198,7 @@ export function runPipeline(c: CompiledPipeline, e: Envelope, get: (id: string) 
         obj: (oid, prop) => get(oid)?.props[prop],
         self: (prop) => (id ? get(id)?.props[prop] : undefined),
         find,
+        site,
       }
     : (undefined as unknown as ExprScope);
   try {
@@ -242,7 +244,20 @@ const newStats = (): PipelineStats => ({ in: 0, written: 0, filtered: 0, dropped
  * mappings (pipelines). Compiled once per definition version; counters per
  * pipeline are shown in the Studio as its runs.
  */
+/** site(lat, lon, alt?) for pipelines: GPS to site metres; height is the GPS altitude above the site datum, or 0. */
+export function siteFn(crs: SiteCrsDef | undefined): ExprScope['site'] {
+  if (!crs) return undefined;
+  return (lat, lon, alt) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return undefined;
+    const p = latLonToSite(crs, lat, lon);
+    const r = (x: number) => Math.round(x * 100) / 100;
+    return [r(p.x), alt !== undefined && Number.isFinite(alt) ? r(alt - (crs.origin.elevation ?? 0)) : 0, r(p.z)];
+  };
+}
+
 export class MappingEngine {
+  /** GPS to site metres for site() in pipelines; set from the definition's coordinates. */
+  site: ExprScope['site'];
   private routes = new Map<string, CompiledPipeline[]>();
   /** Records that matched no mapping, per source/stream (shown as "unmapped" in the Studio). */
   unmapped = new Map<string, number>();
@@ -345,7 +360,7 @@ export class MappingEngine {
       const st = this.stats.get(c.def.id)!;
       st.in++;
       st.lastAt = e.time;
-      const r = runPipeline(c, e, this.getObj, this.find);
+      const r = runPipeline(c, e, this.getObj, this.find, this.site);
       for (const f of r.failed) {
         const cs = (st.checks[f.check] ??= { failed: 0 });
         cs.failed++;
@@ -403,7 +418,7 @@ export class MappingEngine {
 export const sourceSystem = (s: SourceDef): SystemOfRecord => s.system ?? (s.connector === 'erp' ? 'erp' : 'sensor');
 
 /** Run sample records through a mapping as it would run live (for previews). */
-export function previewPipeline(m: MappingDef, t: ObjectTypeDef | undefined, records: Envelope[], get: (id: string) => ObjectRecord | undefined = () => undefined) {
+export function previewPipeline(m: MappingDef, t: ObjectTypeDef | undefined, records: Envelope[], get: (id: string) => ObjectRecord | undefined = () => undefined, crs?: SiteCrsDef) {
   const c = compilePipeline(m, t);
-  return { error: c.error, results: records.map((e) => runPipeline(c, e, get)) };
+  return { error: c.error, results: records.map((e) => runPipeline(c, e, get, undefined, siteFn(crs))) };
 }

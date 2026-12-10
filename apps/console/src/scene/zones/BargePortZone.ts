@@ -378,7 +378,10 @@ export class BargePortZone implements Zone {
     for (const s of this.stockpiles) s.update(ctx.wall);
     // The North Stockpile label stays clear of the cone when people make it taller.
     const nth = this.stockpiles[0];
-    if (this.northLabel && nth) this.northLabel.position.y = nth.mesh.position.y + Math.max(32, nth.top + 20);
+    if (this.northLabel && nth) {
+      const at = nth.mesh.position;
+      this.northLabel.position.set(at.x, at.y + Math.max(32, nth.top + 20), at.z);
+    }
 
     // Shiploader trimming: slew sweeps the chute along the hold, luff tracks pile height.
     const loading = ctx.stream.barges.some((b) => b.status === 'loading');

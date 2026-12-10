@@ -421,6 +421,13 @@ export class Platform {
       if (p.enum && !p.enum.some((e) => e.value === v)) return fail(`${p.label} must be one of ${p.enum.map((e) => e.label).join(', ')}.`);
       set[k] = v;
     }
+    // Keep the value from before the first pin, so reverting restores it even when the source sends it only once.
+    const pinned = this.edits.of(id);
+    const current = this.objects.get(id)?.props ?? {};
+    for (const [k, v] of Object.entries(set)) {
+      const key = `${id}.${k}`;
+      if (v !== undefined && !pinned[k] && k in current) this.edits.sourceValues.set(key, current[k]);
+    }
     this.edits.set(id, set, actor);
     const patch = { ...restore, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined)) };
     if (Object.keys(patch).length) {

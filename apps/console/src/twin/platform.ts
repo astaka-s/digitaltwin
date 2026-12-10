@@ -1,6 +1,6 @@
 import { BrowserAssetStore, BrowserEditsStorage, BrowserFileStore, BrowserOutboxStorage, startBrowserOpsService, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
 import { browserConnectors, erpFetch } from '@platform/connectors';
-import type { ErpRequest, ErpResponse, ErpSystemDef } from '@platform/contracts';
+import type { ErpRequest, ErpResponse, ErpSystemDef, CameraDef } from '@platform/contracts';
 import { setPlatform } from '@platform/sdk';
 import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
 import { simulatorConnector } from '../demo/simulatorConnector';
@@ -53,9 +53,18 @@ export const assets = new BrowserAssetStore(WORKSPACE);
 twin.video.groundAt = heightAt;
 twin.video.load(twin.definition);
 // RTSP cameras relayed by an on-site agent play from the relay as HLS.
-const viewCameras = () => (twin.definition.cameras ?? []).map((c) => (c.stream ? { ...c, stream: viewableStream(c.stream, c.id, twin.definition.relay, WORKSPACE, (n) => env.secret(n)) } : c));
+// A position people set moves the mast (same heading, so it keeps looking the same way).
+const placed = (c: CameraDef): CameraDef => {
+  const p = twin.edits.of(c.id).position?.value;
+  if (!Array.isArray(p) || p.length < 3 || !p.every((v) => Number.isFinite(v))) return c;
+  const [x, up, z] = p as number[];
+  return { ...c, x, z, ...(c.mountY !== undefined ? { mountY: up - c.mastHeight } : {}) };
+};
+const viewCameras = () =>
+  (twin.definition.cameras ?? []).map(placed).map((c) => (c.stream ? { ...c, stream: viewableStream(c.stream, c.id, twin.definition.relay, WORKSPACE, (n) => env.secret(n)) } : c));
 syncCctv(viewCameras());
 twin.registry.subscribe(() => syncCctv(viewCameras()));
+twin.edits.subscribe(() => syncCctv(viewCameras()));
 
 /** Stills kept for recent detections, so a reviewer sees what the engine saw. */
 const stills = new Map<string, string>();

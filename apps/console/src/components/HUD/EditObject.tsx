@@ -393,8 +393,8 @@ function EditObjectForm({ id, onClose }: { id: string; onClose: () => void }) {
         <Section title="Place">
           {locP.map(row)}
           <p className="mb-1 ml-[132px] text-[11px] leading-snug text-ink-400">
-            Position is in site metres: east, up, south. Changing it changes the data. The built-in 3D models of this demo don’t move; a live GPS feed will move it back unless you keep the edit. Place
-            your own models in Studio › Site &amp; 3D.
+            Position is in site metres: east, up, south. The 3D model moves with it and sits on the ground there. While the edit is kept, a live GPS feed doesn’t move it back. Place your own
+            models in Studio › Site &amp; 3D.
           </p>
         </Section>
       )}

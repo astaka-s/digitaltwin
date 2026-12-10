@@ -150,15 +150,18 @@ export class Stockpile {
   }
 
   /**
-   * Rebuild the cone when its full size (radius, height) changes, or when the
-   * inventory moves its drawn size by more than 1 %.
+   * Rebuild the cone when it moves, when its full size (radius, height)
+   * changes, or when the inventory moves its drawn size by more than 1 %.
    */
   private resize() {
     const { radius, height } = this.state;
     if (!fits(radius, RADIUS) || !fits(height, HEIGHT)) return;
     const k = pileScale(this.state);
     const b = this.built;
-    if (radius === b.radius && height === b.height && Math.abs(k - b.scale) < 0.01) return;
+    const c = this.state.center;
+    const moved = Number.isFinite(c.x + c.y + c.z) && c.distanceToSquared(this.mesh.position) > 0.01;
+    if (!moved && radius === b.radius && height === b.height && Math.abs(k - b.scale) < 0.01) return;
+    if (moved) this.mesh.position.copy(c);
     const old = this.mesh.geometry;
     this.mesh.geometry = buildCone(radius * k, height * k, this.mesh.position);
     old.dispose();

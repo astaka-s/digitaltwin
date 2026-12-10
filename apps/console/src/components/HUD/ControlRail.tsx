@@ -54,6 +54,7 @@ export const MODES: { key: keyof ViewModes | 'standard'; label: string; icon: st
   { key: 'focus', label: 'Focus on Assets', icon: 'target', hint: 'Mute surroundings, emphasise machines', kbd: 'M' },
   { key: 'tags', label: 'Vehicle Tags', icon: 'truck', hint: 'ID, speed and status above trucks and machines', kbd: 'L' },
   { key: 'fov', label: 'CCTV FOV Cones', icon: 'cctv', hint: 'Camera coverage frustums', kbd: 'F' },
+  { key: 'network', label: 'Network', icon: 'wave', hint: 'Routers, switches, radios and links, coloured by status', kbd: 'N' },
 ];
 
 export function ViewModeToggles() {

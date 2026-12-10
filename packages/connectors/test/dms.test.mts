@@ -75,7 +75,7 @@ console.log('  changes:\n   - ' + changes.join('\n   - '));
 ok(def.interfaces.some((i) => i.id === DMS_INTERFACE) && def.objectTypes.find((t) => t.id === 'haul-truck')!.interfaces!.includes(DMS_INTERFACE), 'haul trucks get the in-cab interface');
 ok(def.objectTypes.find((t) => t.id === 'excavator')!.properties.some((p) => p.id === 'coolantTemp') && !def.objectTypes.find((t) => t.id === 'crusher')!.properties.some((p) => p.id === 'coolantTemp'), 'only chosen types get the properties');
 ok(def.objectTypes.some((t) => t.id === 'operator') && def.mappings.filter((m) => m.source === sourceId).length === 4, 'operator type and four mappings');
-ok(def.rules.length === DMS_RULES.length && def.rules.find((r) => r.id === 'dms-smoking')!.enabled === false, 'rules added; switched-off ones stay off');
+ok(def.rules.filter((r) => DMS_RULES.some((d) => d.id === r.id)).length === DMS_RULES.length && def.rules.find((r) => r.id === 'dms-smoking')!.enabled === false, 'rules added; switched-off ones stay off');
 const again = applyDmsKit(def, { feed: 'demo', objectTypes: ['haul-truck', 'coal-tipper', 'excavator'] });
 ok(again.def.sources.filter((s) => s.id.startsWith('driver-monitoring')).length === 1 && again.def.mappings.length === def.mappings.length && again.def.objectTypes.find((t) => t.id === 'haul-truck')!.properties.length === def.objectTypes.find((t) => t.id === 'haul-truck')!.properties.length, 'applying twice changes nothing twice');
 

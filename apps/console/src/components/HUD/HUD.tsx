@@ -36,6 +36,7 @@ function useShortcuts() {
       else if (k === 'm') s.toggleView('focus');
       else if (k === 'v') s.toggleView('environment');
       else if (k === 'l') s.toggleView('tags');
+      else if (k === 'n') s.toggleView('network');
       else if (k === 's') s.setStandard();
       else if (k === 'b') s.setBrowsing(s.selection ? twin.tree.pathOf(s.selection.id) ?? '' : '');
       else if (k === ' ') {

@@ -13,7 +13,8 @@
     "test:erp": "node --import tsx packages/connectors/test/erp.test.mts",
     "test:edits": "node --import tsx packages/runtime/test/edits.test.mts",
     "test:dms": "node --import tsx packages/connectors/test/dms.test.mts",
-    "test:tracker": "node --import tsx packages/connectors/test/tracker.test.mts"
+    "test:tracker": "node --import tsx packages/connectors/test/tracker.test.mts",
+    "test:network": "node --import tsx packages/connectors/test/network.test.mts"
   },
   "dependencies": {
     "react": "^19.3.1",

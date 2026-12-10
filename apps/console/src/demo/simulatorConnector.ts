@@ -3,7 +3,8 @@ import type { Connector, ConnectorContext } from '@platform/runtime';
 import { simulatorManifest } from '@platform/connectors';
 import { MockTelemetryStream, type AlertCleared, type AlertEvent, type FaultKind, type TruckState } from './simulator';
 import { JETTY } from '../data/siteLayout';
-import { inPit } from '../scene/terrain/heightfield';
+import { heightAt, inPit } from '../scene/terrain/heightfield';
+import { NET_CAMERAS, NetworkSim } from '@platform/coal-mining';
 
 /**
  * The demo simulator as a connector plugin. It emits records on the streams
@@ -47,6 +48,7 @@ export const simulatorConnector: Connector = {
       tick(dt) {
         if (dt <= 0) return; // paused
         sim.update(dt);
+        emitter.net.step(dt);
         emitter.all(dt, false);
       },
       command(name, args) {
@@ -63,14 +65,20 @@ export const simulatorConnector: Connector = {
 
 const sin = Math.sin;
 
+/** Streams whose devices are on the site network: each report also says which radio or switch they are on. */
+const NETWORKED = new Set(['haul-truck-state', 'tipper-state', 'excavator', 'wheel-loader', 'crusher', 'hopper', 'screen', 'cyclone', 'thickener', 'conveyor', 'shiploader', 'slope-radar', 'sump', 'weighbridge', 'fuel-station', 'tug', 'transfer-tower', 'checkpoint', 'jetty', 'barge']);
+
 class Emitter {
   private acc = new Map<string, number>();
+  /** The demo's network management system. */
+  readonly net = new NetworkSim(heightAt);
   constructor(
     private sim: MockTelemetryStream,
     private ctx: ConnectorContext,
   ) {}
 
   send(type: string, subject: string | undefined, data: Record<string, unknown>, time = Date.now()) {
+    if (subject && NETWORKED.has(type)) data = { ...data, ...this.net.attach(subject, data.position as number[] | undefined) };
     const e: Envelope = { source: this.ctx.source.id, type, subject, time, data };
     this.ctx.emit(e);
   }
@@ -219,6 +227,11 @@ class Emitter {
           loadedEmpty: `${loaded} / ${s.coalFleet.length - loaded}`,
         });
       }
+    }
+
+    if (due('network', 1)) {
+      for (const r of this.net.report()) this.send(`net-${r.type}`, r.id, r.data);
+      for (const id of NET_CAMERAS) this.send('camera-net', id, this.net.attach(id));
     }
 
     if (due('static', 0.2)) {

@@ -221,5 +221,57 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
   if (out.dataPackages === undefined && seed.dataPackages) out = { ...out, dataPackages: seed.dataPackages };
   if (out.objectTypes.some((t) => t.category === undefined && seed.objectTypes.some((x) => x.id === t.id && x.category)))
     out = { ...out, objectTypes: out.objectTypes.map((t) => (t.category === undefined ? { ...t, category: seed.objectTypes.find((x) => x.id === t.id)?.category } : t)) };
+  out = withSection(out, seed, 'Network', ['uplink', 'netOnline', 'netRssi']);
   return out;
+}
+
+const byId = <T extends { id: string }>(have: T[] | undefined, add: T[] | undefined) => [...(have ?? []), ...(add ?? []).filter((x) => !(have ?? []).some((y) => y.id === x.id))];
+
+/**
+ * A whole new part of the seed (its types are in `category`) for a definition
+ * published before it existed: the types, the properties it adds to existing
+ * types (`props`), interfaces, links, packages, rules, and the seed source's
+ * streams and mappings for it. Nothing already there is changed.
+ */
+function withSection(d: PackageDef, seed: PackageDef, category: string, props: string[]): PackageDef {
+  const newTypes = seed.objectTypes.filter((t) => t.category === category && !d.objectTypes.some((x) => x.id === t.id));
+  if (!newTypes.length || d.objectTypes.some((t) => t.category === category)) return d;
+  const typeIds = new Set(newTypes.map((t) => t.id));
+  const addProps = <T,>(mine: T[], theirs: T[], key: (x: T) => string) => [...mine, ...theirs.filter((x) => props.includes(key(x)) && !mine.some((y) => key(y) === key(x)))];
+  const objectTypes = [
+    ...d.objectTypes.map((t) => {
+      const st = seed.objectTypes.find((x) => x.id === t.id);
+      return st ? { ...t, properties: addProps(t.properties, st.properties, (p) => p.id) } : t;
+    }),
+    ...newTypes,
+  ];
+  const sources = d.sources.map((src) => {
+    const ss = seed.sources.find((x) => x.id === src.id);
+    if (!ss) return src;
+    const streams = src.streams.map((st) => {
+      const sst = ss.streams.find((x) => x.id === st.id);
+      return sst ? { ...st, fields: addProps(st.fields, sst.fields, (f) => f.path) } : st;
+    });
+    return { ...src, streams: [...streams, ...ss.streams.filter((x) => !src.streams.some((y) => y.id === x.id) && seed.mappings.some((m) => m.source === src.id && m.stream === x.id && (typeIds.has(m.objectType) || m.fields.every((f) => props.includes(f.property)))))] };
+  });
+  const newStreams = new Set(sources.flatMap((s) => s.streams.map((x) => `${s.id}/${x.id}`)));
+  const mappings = [
+    ...d.mappings.map((m) => {
+      const sm = seed.mappings.find((x) => x.id === m.id);
+      return sm ? { ...m, fields: addProps(m.fields, sm.fields, (f) => f.property) } : m;
+    }),
+    ...seed.mappings.filter((m) => !d.mappings.some((x) => x.id === m.id) && newStreams.has(`${m.source}/${m.stream}`) && (typeIds.has(m.objectType) || m.fields.every((f) => props.includes(f.property)))),
+  ];
+  const isNew = (x: { objectType?: string; appliesTo?: string[]; from?: string; to?: string }, ifaces: Set<string>) => [x.objectType, x.from, x.to, ...(x.appliesTo ?? [])].some((v) => v && (typeIds.has(v) || ifaces.has(v)));
+  const ifaces = new Set((seed.interfaces ?? []).filter((i) => !(d.interfaces ?? []).some((x) => x.id === i.id)).map((i) => i.id));
+  return {
+    ...d,
+    objectTypes,
+    interfaces: byId(d.interfaces, seed.interfaces),
+    linkTypes: byId(d.linkTypes, (seed.linkTypes ?? []).filter((l) => isNew(l, ifaces) || props.includes(l.resolve.by === 'property' ? l.resolve.property : ''))),
+    dataPackages: byId(d.dataPackages, (seed.dataPackages ?? []).filter((p) => isNew(p, ifaces) || p.folders.every((f) => f.properties.every((x) => props.includes(x))))),
+    rules: byId(d.rules, (seed.rules ?? []).filter((r) => isNew(r, ifaces))),
+    sources,
+    mappings,
+  };
 }

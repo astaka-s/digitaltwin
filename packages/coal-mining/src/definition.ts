@@ -1,4 +1,5 @@
 import type { CameraDef, DataPackageDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SiteDef, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
+import { NET_DATA_PACKAGES, NET_DEVICE_PROPS, NET_INTERFACES, NET_LINK_TYPES, NET_OBJECT_TYPES, NET_RULES, NET_STREAMS, NET_VEHICLE_PROPS } from './network';
 
 /**
  * Coal Mining package: the operation modelled as objects (ISA-95 terms where
@@ -6,7 +7,7 @@ import type { CameraDef, DataPackageDef, FieldMapping, KpiDef, MappingDef, Objec
  * this in the Studio; the Console only ever sees the published result.
  */
 
-export const PACKAGE_VERSION = '0.1.4';
+export const PACKAGE_VERSION = '0.2.0';
 export const DEMO_SOURCE = 'demo-simulator';
 export const EDGE_AI_SOURCE = 'edge-ai';
 
@@ -36,7 +37,7 @@ const fixed = (o: Omit<ObjectTypeDef, 'titleTemplate' | 'kindProperty' | 'zonePr
   healthProperty: 'health',
   interfaces: ['equipment', ...(o.interfaces ?? [])],
   ...o,
-  properties: [common.name, common.model, common.zone, common.state, common.health, ...o.properties],
+  properties: [common.name, common.model, common.zone, common.state, common.health, ...o.properties, ...NET_DEVICE_PROPS],
 });
 
 const vehicleProps = (phases: [string, string][], extra: PropertyDef[]): PropertyDef[] => [
@@ -77,6 +78,7 @@ const vehicleProps = (phases: [string, string][], extra: PropertyDef[]): Propert
   num('lon', 'Longitude', '°', sensor({ decimals: 7 })),
   num('heading', 'Heading', '°', sensor({ description: 'Degrees from true north' })),
   ...extra,
+  ...NET_VEHICLE_PROPS,
 ];
 
 // ───────────────────────── object types ─────────────────────────
@@ -452,6 +454,7 @@ const objectTypes: ObjectTypeDef[] = [
       num('loadRate', 'Load rate', 't/h', sensor({ cardOrder: 4 })),
       num('etaFull', 'ETA full', 'min', { derive: 'barge.etaFull', systemOfRecord: 'derived', cardOrder: 5 }),
       str('loader', 'Loaded by', { systemOfRecord: 'platform' }),
+      ...NET_DEVICE_PROPS,
     ],
   },
   {
@@ -485,6 +488,7 @@ const objectTypes: ObjectTypeDef[] = [
       num('fov', 'Field of view', '°', { systemOfRecord: 'platform' }),
       num('range', 'Range', 'm', { systemOfRecord: 'platform' }),
       common.position,
+      ...NET_DEVICE_PROPS,
     ],
   },
   {
@@ -572,6 +576,9 @@ const vehicleFields: StreamSpec['fields'] = [
   ['cycles', 'integer'],
   ['fatigue', 'number'],
   ['loader', 'string'],
+  ['uplink', 'string'],
+  ['netOnline', 'boolean'],
+  ['netRssi', 'number', 'dBm'],
 ];
 const gpsFields: StreamSpec['fields'] = [
   ['lat', 'number', '°'],
@@ -585,6 +592,8 @@ const fixedFields = (...extra: StreamSpec['fields']): StreamSpec['fields'] => [
   ['state', 'string'],
   ['health', 'number', '%'],
   ...extra,
+  ['uplink', 'string'],
+  ['netOnline', 'boolean'],
 ];
 
 const streams: StreamSpec[] = [
@@ -627,7 +636,7 @@ const streams: StreamSpec[] = [
     label: 'Barge loading',
     rateHz: 30,
     objectType: 'barge',
-    fields: [['name', 'string'], ['model', 'string'], ['zone', 'string'], ['health', 'number', '%'], ['state', 'string'], ['active', 'boolean'], ['tonnes', 'number', 't'], ['capacity', 'number', 't'], ['draft', 'number', 'm'], ['trim', 'number', 'm'], ['loadRate', 'number', 't/h'], ['loader', 'string']],
+    fields: [['name', 'string'], ['model', 'string'], ['zone', 'string'], ['health', 'number', '%'], ['state', 'string'], ['active', 'boolean'], ['tonnes', 'number', 't'], ['capacity', 'number', 't'], ['draft', 'number', 'm'], ['trim', 'number', 'm'], ['loadRate', 'number', 't/h'], ['loader', 'string'], ['uplink', 'string'], ['netOnline', 'boolean']],
   },
   {
     id: 'site-kpi',
@@ -656,6 +665,9 @@ const streams: StreamSpec[] = [
     consts: { status: 'closed', closedBy: 'auto' },
     ifEmpty: ['closedAt', 'closedBy'],
   },
+  // Site network: one report per element from the network management system, and where each camera is plugged in.
+  ...NET_STREAMS,
+  { id: 'camera-net', label: 'Network management · cameras', rateHz: 1, objectType: 'camera', mode: 'patch', fields: [['uplink', 'string'], ['netOnline', 'boolean']] },
 ];
 
 const demoSource: SourceDef = {
@@ -861,14 +873,16 @@ export const coalMining: PackageDef = {
   interfaces: [
     { id: 'equipment', label: 'Equipment', description: 'Any monitored asset with a health score.', properties: ['health'] },
     { id: 'vehicle', label: 'Vehicle', description: 'A moving asset with a position from GNSS.', properties: ['position', 'direction', 'speedKmh', 'lat', 'lon', 'heading'] },
+    ...NET_INTERFACES,
   ],
-  objectTypes: objectTypes.map((t) => ({ ...t, category: CATEGORY[t.id] ?? t.category })),
-  dataPackages: DATA_PACKAGES,
+  objectTypes: [...objectTypes.map((t) => ({ ...t, category: CATEGORY[t.id] ?? t.category })), ...NET_OBJECT_TYPES],
+  dataPackages: [...DATA_PACKAGES, ...NET_DATA_PACKAGES],
   linkTypes: [
     { id: 'truck-loaded-by', label: 'Loaded by', from: 'haul-truck', to: 'excavator', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },
     { id: 'tipper-loaded-by', label: 'Loaded by', from: 'coal-tipper', to: 'wheel-loader', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },
     { id: 'barge-loaded-by', label: 'Loaded by', from: 'barge', to: 'shiploader', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },
     { id: 'alert-about', label: 'About', from: 'alert', to: 'equipment', cardinality: 'many-to-one', resolve: { by: 'property', property: 'entityId' } },
+    ...NET_LINK_TYPES,
   ],
   actionTypes: [
     {
@@ -882,7 +896,7 @@ export const coalMining: PackageDef = {
       roles: ['operator', 'hse'],
     },
   ],
-  rules: [],
+  rules: NET_RULES,
   kpis,
   sources: [demoSource, edgeAiSource],
   mappings,

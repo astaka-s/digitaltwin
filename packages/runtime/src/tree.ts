@@ -332,10 +332,34 @@ export class ObjectTree {
         ...(card?.zone ? [{ label: 'Area', value: card.zone }] : []),
         ...(card?.status ? [{ label: 'Status', value: card.status, level: card.statusLevel }] : []),
         ...own.filter((p) => !empty(this.read(o, p))).map((p) => ({ label: p.label, value: this.show(p, this.read(o, p)), unit: p.unit })),
+        ...this.networkPath(o),
         { label: 'Open alerts', value: String(openAlerts), level: openAlerts ? ('warn' as const) : undefined },
         inside,
       ],
     };
+  }
+
+  /**
+   * Its path to the core network, by following `uplink` (the next hop: the
+   * radio or switch a device is on, the link a node rides, a link's upstream
+   * end). A hop that is down or cut off is marked.
+   */
+  hopsOf(objectId: string): string[] {
+    const out: string[] = [];
+    for (let at = this.p.get(objectId); at && out.length < 20; ) {
+      out.push(at.id);
+      const up = at.props.uplink;
+      at = typeof up === 'string' && up && !out.includes(up) ? this.p.get(up) : undefined;
+    }
+    return out;
+  }
+
+  private networkPath(o: ObjectRecord): NodeInfo['fields'] {
+    if (typeof o.props.uplink !== 'string' || !o.props.uplink) return [];
+    const hops = this.hopsOf(o.id);
+    const bad = hops.find((h) => h !== o.id && ['down', 'unreachable'].includes(String(this.p.get(h)?.props.status)));
+    const shown = hops.map((h) => (['down'].includes(String(this.p.get(h)?.props.status)) ? `${h} (down)` : h)).join(' → ');
+    return [{ label: 'Path to core', value: shown, level: bad ? 'alarm' : undefined }];
   }
 
   /** The path of an object (to open the browser at it). */

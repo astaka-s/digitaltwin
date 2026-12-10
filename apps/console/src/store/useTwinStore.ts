@@ -42,6 +42,8 @@ export interface ViewModes {
   environment: boolean;
   /** Floating ID / speed / status tags above trucks and heavy machines. */
   tags: boolean;
+  /** Routers, switches, radios and links, coloured by status. */
+  network: boolean;
 }
 
 export type AppView = 'twin' | 'analytics';
@@ -127,7 +129,7 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   ready: false,
   fps: 0,
   drawCalls: 0,
-  viewModes: { xray: false, exploded: false, thermal: false, fov: true, focus: true, environment: true, tags: true },
+  viewModes: { xray: false, exploded: false, thermal: false, fov: true, focus: true, environment: true, tags: true, network: true },
   selection: null,
   hovered: null,
   alerts: [],

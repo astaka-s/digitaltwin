@@ -139,7 +139,7 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
                   <DiscoveryView d={found} />
                 ) : (
                   <div className="py-10 text-center text-[12px] leading-relaxed text-ink-400">
-                    {browser ? `Fill in the form, then find streams to see the fields and a few real records before saving.${agentId ? ' The agent runs the test on the site network (the Console must be open: it holds the link).' : ''}` : 'You can save this source now. It starts when its runtime is connected (Agents tab).'}
+                    {browser ? `Fill in the form, then find streams to see the fields and a few real records before saving.${agentId ? ' The agent runs the test on the site network (the Console must be open: it holds the link).' : ''}` : 'You can save this source now. It starts when its runtime is connected (Data in › Site agents).'}
                     <div className="mt-3 text-[11px]">Passwords, tokens and keys are kept apart from the definitions: publishing or exporting never includes them.</div>
                   </div>
                 )}
@@ -193,7 +193,7 @@ function Catalog({ onPick }: { onPick: (m: ConnectorManifest) => void }) {
         </section>
       ))}
       <p className="text-[11px] text-ink-400">
-        “Ready” connectors run here and can be tested now. “Agent” connectors run on an on-site agent inside the mine network and are tested through it (Agents tab). “Server” connectors start once the server runtime is connected.
+        “Ready” connectors run here and can be tested now. “Agent” connectors run on an on-site agent inside the mine network and are tested through it (Data in › Site agents). “Server” connectors start once the server runtime is connected.
       </p>
     </div>
   );

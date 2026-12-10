@@ -192,7 +192,7 @@ function ErpSystemSelect({ k, f, value, set }: { k: string; f: FieldSchema; valu
       <p className="rounded-md border border-dashed border-ink-700 px-2.5 py-2 text-[11.5px] text-ink-400">
         No ERP system yet.{' '}
         <a href="#integrations/erp" className="text-cctv hover:underline">
-          Add one under Integrations › ERP &amp; maintenance
+          Add one under Outputs › API, ERP &amp; sharing
         </a>
         , then come back.
       </p>

@@ -30,7 +30,7 @@ export function RunsOnPicker({ manifest, value, agents, onChange }: { manifest: 
         options={opts}
         onChange={(v) => onChange(v.startsWith('agent:') ? { runsOn: 'agent', agentId: v.slice(6) || undefined } : { runsOn: v as Place['runsOn'] })}
       />
-      {value.runsOn === 'agent' && !agents.length && <span className="mt-1 block text-[11px] text-warn">Add an agent in the Agents tab first; the source waits for it.</span>}
+      {value.runsOn === 'agent' && !agents.length && <span className="mt-1 block text-[11px] text-warn">Add an agent under Data in › Site agents first; the source waits for it.</span>}
       {value.runsOn === 'agent' && agents.length > 0 && <span className="mt-1 block text-[11px] text-ink-400">Reads the system from inside the site network. Passwords are set on the agent.</span>}
     </label>
   );

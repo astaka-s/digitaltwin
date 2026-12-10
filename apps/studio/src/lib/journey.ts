@@ -72,7 +72,7 @@ export type JourneyAction =
   | { kind: 'kit' };
 
 export interface NextStep {
-  /** 0 Connect · 1 Model · 2 Check · 3 Publish · 4 Live */
+  /** 0 Data in · 1 Meaning · 2 Check · 3 Publish · 4 Live */
   stage: number;
   title: string;
   detail?: string;
@@ -83,7 +83,7 @@ export interface NextStep {
   tone: 'todo' | 'problem' | 'wait' | 'ok';
 }
 
-export const JOURNEY_STAGES = ['Connect', 'Model', 'Check', 'Publish', 'Live'];
+export const JOURNEY_STAGES = ['Data in', 'Meaning', 'Check', 'Publish', 'Live'];
 
 /** One object to open the Console at: the latest sample of a type fed by the source (or any). */
 export function sampleObject(report: RuntimeReport | null, types: string[]): string | undefined {

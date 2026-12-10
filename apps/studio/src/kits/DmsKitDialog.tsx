@@ -412,7 +412,7 @@ function RulesStep({ opts, set }: StepProps) {
           })}
         </tbody>
       </table>
-      <p className="mt-2 text-[11.5px] text-ink-400">Rules stay editable under Pipelines › Rules. A condition that lasts opens one alert, even if someone closes it, until it ends.</p>
+      <p className="mt-2 text-[11.5px] text-ink-400">Rules stay editable under Outputs › Alert rules. A condition that lasts opens one alert, even if someone closes it, until it ends.</p>
     </section>
   );
 }

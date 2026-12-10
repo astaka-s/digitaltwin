@@ -139,7 +139,7 @@ export function CameraEditor({ cam, onDeleted }: { cam: CameraDef; onDeleted: ()
                       <input type="checkbox" checked={!!stream.transcode} onChange={(e) => setStream((s) => (s.transcode = e.target.checked || undefined))} /> convert to H.264
                     </label>
                   </div>
-                  {!(def.agents ?? []).length && <p className="mt-1 text-[11px] text-ink-400">No agents yet: add one in the Agents tab.</p>}
+                  {!(def.agents ?? []).length && <p className="mt-1 text-[11px] text-ink-400">No agents yet: add one under Data in › Site agents.</p>}
                 </Row>
               )}
               {stream.kind === 'rtsp' && (

@@ -18,21 +18,56 @@ import { SourcesTab } from './tabs/Sources';
 import { MapperDialog } from './tabs/sources/MapperDialog';
 import { AddSourceDialog } from './tabs/sources/AddSourceDialog';
 import { DmsKitDialog } from './kits/DmsKitDialog';
+import { RulesEditor } from './tabs/pipelines/RulesEditor';
 
 // Three.js, model optimisation and GeoTIFF reading load only when the tab opens.
 const SiteTab = lazy(() => import('./tabs/Site').then((m) => ({ default: m.SiteTab })));
 
-/** Tabs follow the data: where it comes from, how it is shaped, where it is shown and shared. */
-const TABS: { id: TabId; label: string; icon: string; later?: boolean }[] = [
-  { id: 'overview', label: 'Overview', icon: 'flow' },
-  { id: 'sources', label: 'Sources', icon: 'database' },
-  { id: 'agents', label: 'Agents', icon: 'server' },
-  { id: 'cameras', label: 'Cameras & AI', icon: 'cctv' },
-  { id: 'pipelines', label: 'Pipelines', icon: 'plug' },
-  { id: 'ontology', label: 'Ontology', icon: 'graph' },
-  { id: 'site3d', label: 'Site & 3D', icon: 'cube' },
-  { id: 'integrations', label: 'Integrations', icon: 'link' },
+/**
+ * The Studio follows the data in four steps: bring it in, say what it means,
+ * place it on the site, and decide what the twin does with it. Each step holds
+ * one or more pages (the former tabs; their #links still work).
+ */
+type Step = { id: string; label: string; n?: number; icon: string; about: string; pages: { id: TabId; label: string }[] };
+const STEPS: Step[] = [
+  { id: 'home', label: 'Home', icon: 'flow', about: 'Where the twin stands and what to do next.', pages: [{ id: 'overview', label: 'Home' }] },
+  {
+    id: 'data',
+    label: 'Data in',
+    n: 1,
+    icon: 'database',
+    about: 'The systems the twin reads, and the site agents and cameras that reach them.',
+    pages: [
+      { id: 'sources', label: 'Sources' },
+      { id: 'agents', label: 'Site agents' },
+      { id: 'cameras', label: 'Cameras & AI' },
+    ],
+  },
+  {
+    id: 'meaning',
+    label: 'Meaning',
+    n: 2,
+    icon: 'graph',
+    about: 'Which records are about which trucks, crushers and barges, and what each value means.',
+    pages: [
+      { id: 'pipelines', label: 'Mappings' },
+      { id: 'ontology', label: 'Object types' },
+    ],
+  },
+  { id: 'site', label: 'Site', n: 3, icon: 'cube', about: 'Where things are: 3D models, placed assets, imagery, geofences and coordinates.', pages: [{ id: 'site3d', label: '3D site' }] },
+  {
+    id: 'outputs',
+    label: 'Outputs',
+    n: 4,
+    icon: 'link',
+    about: 'What the twin does with the data: raise alerts, and share it with other systems.',
+    pages: [
+      { id: 'rules', label: 'Alert rules' },
+      { id: 'integrations', label: 'API, ERP & sharing' },
+    ],
+  },
 ];
+const stepOf = (tab: TabId) => STEPS.find((s) => s.pages.some((p) => p.id === tab)) ?? STEPS[0];
 
 export function App() {
   const tab = useStudio((s) => s.tab);
@@ -106,22 +141,7 @@ export function App() {
           </Button>
         </div>
       </header>
-      <nav className="flex h-10 shrink-0 items-end gap-0.5 border-b border-ink-800 bg-ink-900 px-3" aria-label="Studio sections">
-        {TABS.map((t) => (
-          <span key={t.id} className="flex items-end">
-            <button
-              onClick={() => setTab(t.id)}
-              aria-current={tab === t.id ? 'page' : undefined}
-              className={`flex items-center gap-1.5 border-b-2 px-2.5 pb-2 pt-1.5 text-[12.5px] transition ${
-                tab === t.id ? 'border-amber text-ink-100' : 'border-transparent text-ink-300 hover:text-ink-100'
-              } ${t.later ? 'opacity-60' : ''}`}
-            >
-              <Icon name={t.icon} className="h-3.5 w-3.5" />
-              {t.label}
-            </button>
-          </span>
-        ))}
-      </nav>
+      <StepNav tab={tab} setTab={setTab} />
       <FlowStrip />
       <main className="min-h-0 flex-1">
         {tab === 'overview' && <OverviewTab />}
@@ -136,6 +156,11 @@ export function App() {
           </Suspense>
         )}
         {tab === 'agents' && <AgentsTab />}
+        {tab === 'rules' && (
+          <div className="h-full min-h-0 overflow-hidden">
+            <RulesEditor />
+          </div>
+        )}
       </main>
       {draft && (
         <div className="flex h-8 shrink-0 items-center gap-2 border-t border-warn/30 bg-warn/[0.07] px-4 text-[11.5px] text-ink-200">
@@ -155,5 +180,52 @@ export function App() {
         </div>
       )}
     </div>
+  );
+}
+
+/** The four steps, and the pages of the open step. */
+function StepNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
+  const current = stepOf(tab);
+  // Coming back to a step opens the page last used in it.
+  const [last, setLast] = useState<Record<string, TabId>>({});
+  useEffect(() => setLast((l) => (l[current.id] === tab ? l : { ...l, [current.id]: tab })), [tab, current.id]);
+  return (
+    <nav className="flex h-11 shrink-0 items-end gap-1 border-b border-ink-800 bg-ink-900 px-3" aria-label="Studio steps">
+      {STEPS.map((s, i) => {
+        const on = s.id === current.id;
+        return (
+          <span key={s.id} className="flex items-end">
+            {i > 1 && <Icon name="chevron" className="mb-3.5 h-3 w-3 text-ink-500" />}
+            <button
+              onClick={() => setTab(last[s.id] ?? s.pages[0].id)}
+              aria-current={on ? 'step' : undefined}
+              title={s.about}
+              className={`flex items-center gap-2 border-b-2 px-3 pb-2.5 pt-2 text-[13px] transition ${on ? 'border-amber text-ink-100' : 'border-transparent text-ink-300 hover:text-ink-100'} ${i === 0 ? 'mr-3' : ''}`}
+            >
+              {s.n ? (
+                <span className={`grid h-[18px] w-[18px] place-items-center rounded-full text-[10.5px] font-semibold ${on ? 'bg-amber text-ink-950' : 'bg-ink-700 text-ink-200'}`}>{s.n}</span>
+              ) : (
+                <Icon name={s.icon} className="h-3.5 w-3.5" />
+              )}
+              {s.label}
+            </button>
+          </span>
+        );
+      })}
+      {current.pages.length > 1 && (
+        <div className="mb-1.5 ml-5 flex items-center gap-0.5 rounded-lg border border-ink-700 bg-ink-850 p-0.5" role="group" aria-label={`${current.label} pages`} title={current.about}>
+          {current.pages.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => setTab(p.id)}
+              aria-current={tab === p.id ? 'page' : undefined}
+              className={`rounded-md px-2.5 py-1 text-[12px] transition ${tab === p.id ? 'bg-ink-600 text-ink-100' : 'text-ink-300 hover:bg-ink-800 hover:text-ink-100'}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </nav>
   );
 }

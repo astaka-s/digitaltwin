@@ -425,7 +425,7 @@ function PropertyPanel({ type, propId }: { type: ObjectTypeDef; propId: string }
             value={p.onConflict ?? 'keep-owner'}
             options={[
               { value: 'keep-owner', label: "Keep the owner's value" },
-              { value: 'review', label: 'Hold for review (Integrations › ERP)' },
+              { value: 'review', label: 'Hold for review (Outputs › API, ERP & sharing)' },
               { value: 'last-write', label: 'Latest write wins' },
             ]}
             onChange={(v) => editProp((x) => (x.onConflict = v === 'keep-owner' ? undefined : v))}

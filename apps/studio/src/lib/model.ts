@@ -357,7 +357,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     if (s.connector === 'erp') {
       const id = s.settings.systemId;
       if (!id) out.push({ level: 'error', where: `Source ${s.label}`, message: 'Choose the ERP system it reads.' });
-      else if (!erpIds.has(String(id))) out.push({ level: 'error', where: `Source ${s.label}`, message: `ERP system "${String(id)}" does not exist (Integrations › ERP & maintenance).` });
+      else if (!erpIds.has(String(id))) out.push({ level: 'error', where: `Source ${s.label}`, message: `ERP system "${String(id)}" does not exist (Outputs › API, ERP & sharing).` });
     }
   for (const a of def.actionTypes) {
     const where = `Action ${a.label}`;
@@ -493,7 +493,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     if (!a.keyFingerprint && a.pairing && a.pairing.expiresAt < Date.now()) out.push({ level: 'warning', where, message: 'Its pairing code has expired: make a new one to install it.' });
     if (a.bufferMb !== undefined && !(a.bufferMb >= 10)) out.push({ level: 'error', where, message: 'The buffer needs at least 10 MB.' });
   }
-  if ((def.agents ?? []).length && !def.relay?.url?.trim()) out.push({ level: 'warning', where: 'Relay', message: 'Agents need a relay address to connect (Agents tab).' });
+  if ((def.agents ?? []).length && !def.relay?.url?.trim()) out.push({ level: 'warning', where: 'Relay', message: 'Agents need a relay address to connect (Data in › Site agents).' });
   if (def.relay?.url?.trim()) {
     const u = def.relay.url.trim();
     if (!/^wss?:\/\/[^/\s]+/i.test(u)) out.push({ level: 'error', where: 'Relay', message: 'The relay address starts with wss:// (or ws:// on this computer).' });

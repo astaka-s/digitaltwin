@@ -35,7 +35,7 @@ export function RulesEditor() {
           </Button>
         </span>
       </div>
-      {!def.rules.length && <p className="text-[12.5px] text-ink-400">No rules yet. Kits add theirs (Sources › Add a system), or add one here.</p>}
+      {!def.rules.length && <p className="text-[12.5px] text-ink-400">No rules yet. Kits add theirs (Data in › Sources › Add a system), or add one here.</p>}
       <ul className="space-y-2">
         {def.rules.map((r) => {
           const st = live ? report?.rules?.[r.id] : undefined;

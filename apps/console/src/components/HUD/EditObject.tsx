@@ -394,7 +394,7 @@ function EditObjectForm({ id, onClose }: { id: string; onClose: () => void }) {
           {locP.map(row)}
           <p className="mb-1 ml-[132px] text-[11px] leading-snug text-ink-400">
             Position is in site metres: east, up, south. The 3D model moves with it and sits on the ground there. While the edit is kept, a live GPS feed doesn’t move it back. Place your own
-            models in Studio › Site &amp; 3D.
+            models in Studio › Site.
           </p>
         </Section>
       )}
@@ -433,7 +433,7 @@ function FixedPlace({ id }: { id: string }) {
   const ll = crs ? fromSite(crs, v.x, v.z).latlon : null;
   return (
     <Section title="Place">
-      <Field label="Site position" hint="This asset’s place comes from the site layout, not from its data. Move or replace its 3D model in Studio › Site & 3D.">
+      <Field label="Site position" hint="This asset’s place comes from the site layout, not from its data. Move or replace its 3D model in Studio › Site.">
         <div className="font-mono text-[11.5px] text-ink-200">
           E {v.x.toFixed(1)} · Up {v.y.toFixed(1)} · S {v.z.toFixed(1)} m
           {ll && (

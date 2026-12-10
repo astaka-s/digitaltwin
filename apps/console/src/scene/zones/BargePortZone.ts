@@ -64,6 +64,7 @@ export class BargePortZone implements Zone {
   readonly name = 'port';
   readonly root = new THREE.Group();
   readonly stockpiles: Stockpile[] = [];
+  private northLabel?: THREE.Sprite;
   private conveyors: Conveyor[] = [];
   private sea: THREE.Mesh;
   private seaSite: THREE.Mesh;
@@ -135,6 +136,7 @@ export class BargePortZone implements Zone {
     north.position.set(nsp.x, heightAt(nsp.x, nsp.z) + 32, nsp.z);
     north.userData.flyTo = { entity: 'SP-NTH', kind: 'stockpile' };
     this.root.add(north);
+    this.northLabel = north;
 
     // ── CV-04: reclaim → shore transfer tower → jetty trestle → shiploader ──
     const rc = LAYOUT.reclaim;
@@ -374,6 +376,9 @@ export class BargePortZone implements Zone {
     for (const c of cv) c.speed = (p.cv['CV-04'] / 2000) * 4.6;
     for (const c of cv) c.update(dt);
     for (const s of this.stockpiles) s.update(ctx.wall);
+    // The North Stockpile label stays clear of the cone when people make it taller.
+    const nth = this.stockpiles[0];
+    if (this.northLabel && nth) this.northLabel.position.y = nth.mesh.position.y + Math.max(32, nth.top + 20);
 
     // Shiploader trimming: slew sweeps the chute along the hold, luff tracks pile height.
     const loading = ctx.stream.barges.some((b) => b.status === 'loading');

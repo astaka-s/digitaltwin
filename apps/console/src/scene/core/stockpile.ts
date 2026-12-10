@@ -69,8 +69,39 @@ const thermalFrag = /* glsl */ `
   }
 `;
 
+/** Sizes people can set, in metres; values outside keep the last good shape. */
+const RADIUS = [3, 400] as const;
+const HEIGHT = [1, 120] as const;
+const fits = (v: number, [lo, hi]: readonly [number, number]) => Number.isFinite(v) && v >= lo && v <= hi;
+
+/** Cone with an organic surface whose toe drapes onto the terrain. */
+function buildCone(radius: number, height: number, center: THREE.Vector3) {
+  const geo = new THREE.ConeGeometry(radius, height, 64, 14, true);
+  geo.translate(0, height / 2, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const a = Math.atan2(z, x);
+    const rf = Math.hypot(x, z) / radius;
+    const bump = (Math.sin(a * 5 + y * 0.4) * 0.5 + Math.sin(a * 11 - y * 0.8) * 0.25) * rf * (1 - rf * 0.3);
+    const k = 1 + bump * 0.05;
+    const wx = center.x + x * k;
+    const wz = center.z + z * k;
+    // Toe sits 0.6 m into the ground following local terrain.
+    const ground = heightAt(wx, wz) - center.y;
+    const yy = y < 0.01 ? ground - 0.6 : y + ground * (1 - y / height);
+    pos.setXYZ(i, x * k, yy, z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class Stockpile {
   mesh: THREE.Mesh;
+  /** The size the cone was last built at. */
+  private built: { radius: number; height: number };
   private pbr: THREE.Material;
   private thermal: THREE.ShaderMaterial;
   private thermalOn = false;
@@ -79,27 +110,9 @@ export class Stockpile {
     public state: StockpileView,
     private stream: SceneData,
   ) {
-    const { radius, height, center } = state;
-    const geo = new THREE.ConeGeometry(radius, height, 64, 14, true);
-    geo.translate(0, height / 2, 0);
-    // Organic surface + drape the toe onto the terrain.
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const z = pos.getZ(i);
-      const a = Math.atan2(z, x);
-      const rf = Math.hypot(x, z) / radius;
-      const bump = (Math.sin(a * 5 + y * 0.4) * 0.5 + Math.sin(a * 11 - y * 0.8) * 0.25) * rf * (1 - rf * 0.3);
-      const k = 1 + bump * 0.05;
-      const wx = center.x + x * k;
-      const wz = center.z + z * k;
-      // Toe sits 0.6 m into the ground following local terrain.
-      const ground = heightAt(wx, wz) - center.y;
-      const yy = y < 0.01 ? ground - 0.6 : y + ground * (1 - y / height);
-      pos.setXYZ(i, x * k, yy, z * k);
-    }
-    geo.computeVertexNormals();
+    const { radius, center } = state;
+    const geo = buildCone(state.radius, state.height, center);
+    this.built = { radius: state.radius, height: state.height };
     this.pbr = materials().coal;
     this.thermal = new THREE.ShaderMaterial({
       vertexShader: thermalVert,
@@ -135,7 +148,25 @@ export class Stockpile {
     return this.thermalOn;
   }
 
+  /** Rebuild the cone when its radius or height changes (an edit, or a source sending new sizes). */
+  private resize() {
+    const { radius, height } = this.state;
+    if (radius === this.built.radius && height === this.built.height) return;
+    if (!fits(radius, RADIUS) || !fits(height, HEIGHT)) return;
+    const old = this.mesh.geometry;
+    this.mesh.geometry = buildCone(radius, height, this.mesh.position);
+    old.dispose();
+    this.built = { radius, height };
+    this.thermal.uniforms.uRadius.value = radius;
+  }
+
+  /** Height of the cone's top above its centre, as drawn. */
+  get top() {
+    return this.built.height;
+  }
+
   update(t: number) {
+    this.resize();
     if (!this.thermalOn) return;
     const u = this.thermal.uniforms;
     u.uTime.value = t;

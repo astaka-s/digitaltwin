@@ -91,8 +91,8 @@ export function makeLabel(text: string, opts: { color?: string; bg?: string; px?
 }
 
 /** Applied to every label's text: renamed areas and labels (people's edits). */
-let labelTransform = (t: string) => t;
-export function setLabelTransform(fn: (t: string) => string) {
+let labelTransform = (t: string, _sprite?: THREE.Sprite) => t;
+export function setLabelTransform(fn: (t: string, sprite?: THREE.Sprite) => string) {
   labelTransform = fn;
 }
 
@@ -108,7 +108,7 @@ export function updateLabel(sprite: THREE.Sprite, rawText: string, rawSub?: stri
     tex: THREE.CanvasTexture;
     opts: { color?: string; bg?: string; px?: number };
   };
-  const text = labelTransform(rawText);
+  const text = labelTransform(rawText, sprite);
   const sub = rawSub === undefined ? undefined : labelTransform(rawSub);
   Object.assign(sprite.userData.label as object, { text, raw: rawText, rawSub });
   const S = 3; // supersampling

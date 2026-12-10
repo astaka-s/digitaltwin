@@ -197,7 +197,24 @@ export class SceneManager {
     });
     this.unsubs.push(onCctvChange(() => this.rebuildCameras()));
     // Renamed areas show in every label that mentions them.
-    setLabelTransform((t) => twin.edits.rename(t));
+    // A label that points at an object also follows that object's edited name and shown ID.
+    setLabelTransform((t, sprite) => {
+      const id = (sprite?.userData.flyTo as { entity?: string } | undefined)?.entity;
+      if (id) {
+        const e = twin.edits.of(id);
+        const shown = e.displayId?.value;
+        const name = e.name?.value;
+        const hasId = t.includes(id);
+        if (typeof name === 'string' && name) {
+          const src = twin.edits.sourceValues.get(`${id}.name`);
+          if (typeof src === 'string' && src && t.includes(src)) t = t.split(src).join(name);
+          else if (!hasId) t = name;
+          else if (t.startsWith(`${id} · `)) t = `${id} · ${name}`;
+        }
+        if (typeof shown === 'string' && shown && hasId) t = t.split(id).join(shown);
+      }
+      return twin.edits.rename(t);
+    });
     const relabel = () => {
       for (const l of this.labels) refreshLabel(l);
     };

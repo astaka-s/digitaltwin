@@ -13,6 +13,7 @@ import { ErpRequestsButton, ErpRequestsPanel } from './Erp';
 import { CctvPip } from './CctvPip';
 import { DriversPanel } from './DriversPanel';
 import { ContextMenu, EditObjectDialog, RenameAreaDialog } from './EditObject';
+import { DataBrowser } from './DataBrowser';
 import { CameraWall } from './CameraWall';
 import { SafetyKpiPanel } from './SafetyKpiPanel';
 import { AnalyticsDashboard } from '../Analytics/AnalyticsDashboard';
@@ -25,7 +26,7 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
       const s = useTwinStore.getState();
-      if (s.view !== 'twin' || s.editing || s.renaming !== null || s.context) return;
+      if (s.view !== 'twin' || s.editing || s.renaming !== null || s.browsing !== null || s.context) return;
       const k = e.key.toLowerCase();
       if (KEY_PRESETS[k]) twinApi.get()?.flyToPreset(KEY_PRESETS[k]);
       else if (k === 'x') s.toggleView('xray');
@@ -36,6 +37,7 @@ function useShortcuts() {
       else if (k === 'v') s.toggleView('environment');
       else if (k === 'l') s.toggleView('tags');
       else if (k === 's') s.setStandard();
+      else if (k === 'b') s.setBrowsing(s.selection ? twin.tree.pathOf(s.selection.id) ?? '' : '');
       else if (k === ' ') {
         e.preventDefault();
         s.setPaused(!s.paused);
@@ -109,6 +111,7 @@ export function HUD() {
       <ContextMenu />
       <EditObjectDialog />
       <RenameAreaDialog />
+      <DataBrowser />
       {view !== 'analytics' && (
         <div className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-ink-950/55 px-2 py-0.5 text-[10px] text-ink-200">
           {site().attribution}

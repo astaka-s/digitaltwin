@@ -29,3 +29,4 @@ export { Outbox, MemoryOutboxStorage, BrowserOutboxStorage, OUTBOX_STATE_LABELS,
 export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEMPLATE_HELP, type ErpFlavour, type ErpOperationSpec, type TemplateContext } from './erpOps';
 export { startBrowserOpsService, sendBrowserOp, type BrowserOp } from './ops';
 export { ObjectEdits, BrowserEditsStorage, MemoryEditsStorage, type EditsState, type EditsStorage, type ObjectEdit, type AreaRename } from './edits';
+export { ObjectTree, slugOf, type TreeNode, type TreeKind, type NodeInfo } from './tree';

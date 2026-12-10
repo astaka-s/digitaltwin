@@ -62,5 +62,36 @@ console.log('  rule alerts:', [...kinds].join(', '));
 ok(kinds.has('rule:trk-overheat') && kinds.has('rule:trk-fault'), 'the overheat episode raises Engine overheating and a fault code', [...kinds]);
 ok(!p.list('coal-tipper').some((o) => o.id === '' || o.id === '352094081234567'), 'no stray object for the IMEI');
 
+// ── The data browser: folders, devices, values ──
+{
+  const tree = p.tree;
+  const top = tree.children('').map((n) => n.label);
+  ok(top.includes('Vehicles') && top.includes('Devices'), 'top folders are categories', top);
+  const path = tree.pathOf('DT-21')!;
+  ok(path === 'vehicles/coal-tipper/DT-21', 'a truck has a path like a file', path);
+  const folders = tree.children(path);
+  console.log('  DT-21:', folders.map((f) => `${f.label} (${f.kind}, ${f.count})`).join(' · '));
+  const gps = folders.find((f) => f.label === 'GPS Tracker');
+  ok(gps?.kind === 'device' && gps.objectId === 'GPS-352094081234567', 'the GPS Tracker folder is the tracker’s own object', gps);
+  ok(folders.some((f) => f.label === 'OBD') && folders[0].label === 'Details', 'OBD folder; Details first', folders.map((f) => f.label));
+  ok(!folders.some((f) => f.label === 'GPS'), 'the tracker’s folder takes the values of the built-in GPS', folders.map((f) => f.label));
+  const inGps = tree.children(gps!.path);
+  ok(inGps.some((n) => n.kind === 'folder' && n.label === 'Location') && inGps.some((n) => n.kind === 'point' && n.property === 'speedKmh'), 'GPS Tracker holds a Location folder and values', inGps.map((n) => n.label));
+  const loc = tree.children(`${gps!.path}/location`);
+  ok(loc.some((n) => n.property === 'position' && /\d/.test(n.value ?? '')), 'Location › Position has a value', loc);
+  const rpmPath = `${path}/obd/engineRpm`;
+  ok(JSON.stringify(tree.resolve(rpmPath)) === JSON.stringify({ objectId: 'DT-21', property: 'engineRpm' }), 'a value’s path resolves to the object and property', tree.resolve(rpmPath));
+  const info = tree.info(rpmPath);
+  ok(info?.fields.some((f) => f.label === 'Source' && /Truck GPS trackers/.test(f.value)), 'a value’s details say where it comes from', info?.fields);
+  const dev = tree.info(gps!.path);
+  ok(dev?.fields.some((f) => f.label === 'IMEI' && f.value === '352094081234567'), 'the tracker folder shows the device’s own properties', dev?.fields);
+  const sim = tree.children(tree.pathOf('DT-05')!).map((f) => f.label);
+  ok(sim.includes('GPS') && !sim.includes('GPS Tracker'), 'a truck without a tracker keeps the built-in GPS folder', sim);
+  const found = tree.search('dt-21 rpm');
+  ok(found.length === 1 && found[0].property === 'engineRpm', 'search finds a value by path words', found.map((f) => f.path));
+  const devs = tree.children('devices/gps-tracker');
+  ok(devs.length === 1 && devs[0].objectId === 'GPS-352094081234567', 'trackers are listed under Devices too', devs);
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

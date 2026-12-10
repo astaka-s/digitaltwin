@@ -1,4 +1,4 @@
-import type { CameraDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SiteDef, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
+import type { CameraDef, DataPackageDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SiteDef, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
 
 /**
  * Coal Mining package: the operation modelled as objects (ISA-95 terms where
@@ -814,6 +814,45 @@ const kpis: KpiDef[] = [
   kpi('heat', 'Stockpile max', 'maxStockpileC', '°C', { decimals: 1, thresholds: { warn: 55, alarm: 65 } }),
 ];
 
+/** Top folders of the data browser. */
+const CATEGORY: Record<string, string> = {
+  site: 'Site',
+  'haul-truck': 'Vehicles',
+  'coal-tipper': 'Vehicles',
+  excavator: 'Vehicles',
+  'wheel-loader': 'Vehicles',
+  crusher: 'Plant',
+  hopper: 'Plant',
+  screen: 'Plant',
+  cyclone: 'Plant',
+  thickener: 'Plant',
+  conveyor: 'Plant',
+  'transfer-tower': 'Plant',
+  stockpile: 'Storage',
+  barge: 'Port',
+  shiploader: 'Port',
+  jetty: 'Port',
+  tug: 'Port',
+  'slope-radar': 'Site services',
+  sump: 'Site services',
+  weighbridge: 'Site services',
+  'fuel-station': 'Site services',
+  checkpoint: 'Site services',
+  camera: 'Cameras',
+};
+
+/**
+ * Folders inside the simulated trucks: what their on-board fleet system
+ * measures, by device. Kits (a GPS tracker, driver monitoring) add theirs
+ * after these, and a truck that has a kit's device files those values there.
+ */
+const DATA_PACKAGES: DataPackageDef[] = [
+  { id: 'gps', label: 'GPS', description: 'On-board fleet management GNSS', appliesTo: ['vehicle'], folders: [{ folder: 'Location', properties: ['position', 'lat', 'lon', 'elevationRL'] }, { folder: '', properties: ['speedKmh', 'speed', 'heading', 'direction', 'overspeed'] }] },
+  { id: 'engine', label: 'Engine', description: 'Engine control unit', appliesTo: ['haul-truck', 'coal-tipper', 'wheel-loader'], folders: [{ folder: '', properties: ['engineTemp', 'fuel'] }] },
+  { id: 'payload', label: 'Payload system', description: 'Strut-pressure payload monitor and body sensor', appliesTo: ['haul-truck', 'coal-tipper'], folders: [{ folder: '', properties: ['payload', 'loaded', 'bedTilt'] }] },
+  { id: 'fatigue', label: 'Fatigue monitor', appliesTo: ['haul-truck', 'coal-tipper'], folders: [{ folder: '', properties: ['fatigue'] }] },
+];
+
 export const coalMining: PackageDef = {
   id: 'coal-mining',
   name: 'Coal Mining',
@@ -823,7 +862,8 @@ export const coalMining: PackageDef = {
     { id: 'equipment', label: 'Equipment', description: 'Any monitored asset with a health score.', properties: ['health'] },
     { id: 'vehicle', label: 'Vehicle', description: 'A moving asset with a position from GNSS.', properties: ['position', 'direction', 'speedKmh', 'lat', 'lon', 'heading'] },
   ],
-  objectTypes,
+  objectTypes: objectTypes.map((t) => ({ ...t, category: CATEGORY[t.id] ?? t.category })),
+  dataPackages: DATA_PACKAGES,
   linkTypes: [
     { id: 'truck-loaded-by', label: 'Loaded by', from: 'haul-truck', to: 'excavator', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },
     { id: 'tipper-loaded-by', label: 'Loaded by', from: 'coal-tipper', to: 'wheel-loader', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },

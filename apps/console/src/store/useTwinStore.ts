@@ -94,6 +94,9 @@ interface TwinState {
   /** The area whose rename dialog is open ('' = choose one). */
   renaming: string | null;
   setRenaming: (area: string | null) => void;
+  /** The data browser's path while it is open ('' = the top; null = closed). */
+  browsing: string | null;
+  setBrowsing: (path: string | null) => void;
 }
 
 function nearestCamera(pos: [number, number, number]) {
@@ -156,6 +159,8 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   setEditing: (editing) => set({ editing, context: null }),
   renaming: null,
   setRenaming: (renaming) => set({ renaming, context: null }),
+  browsing: null,
+  setBrowsing: (browsing) => set({ browsing, context: null }),
   trigger: (k) => {
     triggerDemoFault(k);
     useWorkspace.getState().reveal('alerts');

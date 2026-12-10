@@ -8,6 +8,9 @@ import { fetchHistory, historyConfigured } from '../../data/alertHistoryDb';
 import { FAULTS, MODES, PRESET_ORDER, QUALITIES } from './ControlRail';
 import { Icon } from './ui';
 import { useRenamed } from './EditObject';
+import { twin as twinPlatform } from '../../twin/platform';
+
+const twinTree = twinPlatform.tree;
 
 /**
  * Desktop-style menu bar (File, Edit, View, Settings, Help). Hidden by default:
@@ -220,6 +223,8 @@ export function MenuBar() {
       items: [
         item('Digital twin', () => s.setView('twin'), { radio: true, checked: twin }),
         item('Analytics dashboard', () => s.setView('analytics'), { radio: true, checked: !twin }),
+        sep,
+        item('Browse data…', () => s.setBrowsing(s.selection ? twinTree.pathOf(s.selection.id) ?? '' : ''), { kbd: 'B' }),
         sep,
         head('Fly to'),
         ...PRESET_ORDER.map((p) => item(renamed(PRESETS[p.id].label), () => fly(p.id), { kbd: p.key, radio: true, checked: twin && s.activePreset === p.id })),

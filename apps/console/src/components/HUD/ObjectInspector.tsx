@@ -62,6 +62,11 @@ export function ObjectInspector() {
           <div className="truncate text-[14px] font-semibold text-ink-100">{data.title}</div>
           <div className="truncate text-[11px] text-ink-300">{data.kind}</div>
         </div>
+        {twin.tree.pathOf(sel.id) && (
+          <button onClick={() => useTwinStore.getState().setBrowsing(twin.tree.pathOf(sel.id))} aria-label="Browse data" title="Browse this object's data as folders" className="text-ink-400 hover:text-ink-100">
+            <Icon name="folder" className="w-4 h-4" />
+          </button>
+        )}
         <button onClick={() => setEditing(sel.id)} aria-label="Edit properties" title="Edit name, ID, area, place and other properties" className="text-ink-400 hover:text-ink-100">
           <Icon name="edit" className="w-4 h-4" />
         </button>

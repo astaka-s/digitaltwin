@@ -74,6 +74,7 @@ export function ContextMenu() {
   if (t) {
     items.push({ icon: 'eye', label: 'Inspect', run: () => select(t) });
     items.push({ icon: 'edit', label: 'Edit properties…', run: () => setEditing(t.id) });
+    if (twin.tree.pathOf(t.id)) items.push({ icon: 'folder', label: 'Browse data…', run: () => useTwinStore.getState().setBrowsing(twin.tree.pathOf(t.id)) });
     items.push({ icon: 'target', label: t.kind === 'truck' ? 'Follow' : 'Fly to', run: () => (select(t), twinApi.get()?.flyToEntity(t.id)) });
     items.push({
       icon: 'copy',

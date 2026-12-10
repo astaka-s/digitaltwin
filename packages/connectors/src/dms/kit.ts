@@ -1,4 +1,4 @@
-import type { InterfaceDef, LinkTypeDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, RuleDef, SourceDef } from '@platform/contracts';
+import type { DataPackageDef, InterfaceDef, LinkTypeDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, RuleDef, SourceDef } from '@platform/contracts';
 import { DMS_STREAMS, DRIVER_STATES } from './feed';
 
 /**
@@ -80,6 +80,7 @@ export const OPERATOR_TYPE_DEF: ObjectTypeDef = {
   plural: 'Operators',
   description: 'A driver or machine operator: shift, the vehicle they drive, unsafe events and fatigue.',
   icon: 'user',
+  category: 'People',
   titleTemplate: '{name}',
   kindProperty: 'crewLabel',
   statusProperty: 'fatigueLevel',
@@ -112,6 +113,13 @@ export const DMS_LINK: LinkTypeDef = { id: 'driven-by', label: 'Driven by', from
 
 const moving = 'coalesce(speedKmh, obdSpeed, 0) > 5';
 /** The rules, as they come; each can be switched off or given another severity. */
+/** Folders in the data browser: the in-cab camera, the driver, and the engine (OBD-II / J1939). */
+export const DMS_PACKAGES: DataPackageDef[] = [
+  { id: 'driver-camera', label: 'Driver Camera', description: 'Driver-facing camera with in-cab analytics', appliesTo: [DMS_INTERFACE], presentWhen: 'driverState', folders: [{ folder: '', properties: ['driverState', 'seatbelt', 'perclos', 'dmsCameraOk'] }, { folder: 'Last event', properties: ['lastDmsEvent', 'lastDmsEventAt', 'lastDmsConfidence'] }] },
+  { id: 'operator', label: 'Operator', appliesTo: [DMS_INTERFACE], presentWhen: 'driverId', folders: [{ folder: '', properties: ['driverName', 'driverId'] }] },
+  { id: 'obd', label: 'OBD', description: 'Engine data from the diagnostics port (OBD-II / J1939)', appliesTo: [DMS_INTERFACE], presentWhen: 'obdProtocol', folders: [{ folder: '', properties: ['engineRpm', 'engineLoad', 'coolantTemp', 'oilTemp', 'oilPressure', 'fuelRate', 'batteryV'] }, { folder: 'Faults', properties: ['mil', 'dtcCount', 'dtcCodes'] }, { folder: 'Link', properties: ['obdProtocol', 'obdSpeed'] }] },
+];
+
 export const DMS_RULES: RuleDef[] = [
   { id: 'dms-sleeping', label: 'Driver eyes closed', objectType: DMS_INTERFACE, when: 'driverState == "sleeping"', severity: 'critical', autoClear: true, enabled: true, message: '{driverName} has their eyes closed in {id} at {speedKmh} km/h (PERCLOS {perclos}%). Call the driver on the radio now.' },
   { id: 'dms-drowsy', label: 'Driver drowsy', objectType: DMS_INTERFACE, when: 'driverState == "drowsy" || perclos >= 30', forSeconds: 2, severity: 'warning', autoClear: true, enabled: true, message: '{driverName} in {id} shows drowsiness (eyes closed {perclos}% of the time).' },
@@ -259,6 +267,7 @@ export function applyDmsKit(input: PackageDef, opts: DmsKitOptions): { def: Pack
     def.objectTypes.push(OPERATOR_TYPE_DEF);
     changes.push('Added the object type “Operator” (drivers and machine operators)');
   }
+  def.dataPackages = [...(def.dataPackages ?? []).filter((x) => !DMS_PACKAGES.some((y) => y.id === x.id && x.appliesTo.join() === y.appliesTo.join())), ...DMS_PACKAGES];
   if (!def.linkTypes.some((l) => l.id === DMS_LINK.id)) {
     def.linkTypes.push(DMS_LINK);
     changes.push('Linked vehicles to their operator (“Driven by”)');

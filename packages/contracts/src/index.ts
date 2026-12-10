@@ -93,6 +93,36 @@ export interface ObjectTypeDef {
   healthProperty?: string;
   properties: PropertyDef[];
   render3d?: Render3d;
+  /** Top folder in the data browser, e.g. "Vehicles", "Plant", "Devices". */
+  category?: string;
+}
+
+/**
+ * A folder inside an object in the data browser, usually named after the device
+ * that measures the values (GPS Tracker, OBD, Driver Camera). Values stay on the
+ * object they describe (a truck's coolant is the truck's); the package only says
+ * where they are filed. When `device` is set, the folder is that device's object
+ * (its IMEI, firmware, last seen) for the object it is installed in.
+ */
+export interface DataPackageDef {
+  id: string;
+  /** Folder name, e.g. "GPS Tracker". */
+  label: string;
+  description?: string;
+  /** Object types or interfaces it applies to. */
+  appliesTo: string[];
+  /** The device object behind the folder: its type and the property holding the object it is installed in. */
+  device?: { type: string; installedIn: string };
+  /**
+   * When the folder shows for an object: this property has a value (e.g. trackerId).
+   * Without it: when any of its values has one. A shown package takes its values
+   * from packages listed before it (kits are listed after the built-in ones).
+   */
+  presentWhen?: string;
+  /** Built-in packages this one takes over when it shows (their other values move into it), e.g. a GPS tracker replaces "gps". */
+  replaces?: string[];
+  /** Plain folders inside it ('' = directly in the package), each with its values in order. */
+  folders: { folder: string; properties: string[] }[];
 }
 
 export interface LinkTypeDef {
@@ -704,6 +734,8 @@ export interface PackageDef {
   interfaces: InterfaceDef[];
   objectTypes: ObjectTypeDef[];
   linkTypes: LinkTypeDef[];
+  /** Folders inside objects in the data browser (built-in ones first, kits after). */
+  dataPackages?: DataPackageDef[];
   actionTypes: ActionTypeDef[];
   rules: RuleDef[];
   kpis: KpiDef[];

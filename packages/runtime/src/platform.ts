@@ -1,6 +1,7 @@
 import type { ActionTypeDef, AuditEntry, Envelope, ObjectRecord, OutboxItem, PackageDef, SourceStatus, ValueExpr } from '@platform/contracts';
 import { ObjectStore } from './objectStore';
 import { MappingEngine, siteFn } from './mapping';
+import { ObjectTree } from './tree';
 import { ConnectorHost, noEnv, type Connector, type ConnectorEnv } from './connectors';
 import { Registry, type RegistryStorage } from './registry';
 import { lineageOf, type Lineage } from './lineage';
@@ -209,6 +210,9 @@ export class Platform {
     if (!o) return null;
     return lineageOf(this.definition, o.type, prop, { sources: this.sourceStatus(), pipelines: Object.fromEntries(this.mapping.stats) });
   }
+
+  /** The twin as folders and values (data browser). */
+  readonly tree = new ObjectTree(this);
 
   fn(id: string) {
     return this.fns[id];

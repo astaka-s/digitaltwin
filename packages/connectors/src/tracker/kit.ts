@@ -1,4 +1,4 @@
-import type { InterfaceDef, MappingDef, PackageDef, PropertyDef, RuleDef, SourceDef } from '@platform/contracts';
+import type { DataPackageDef, InterfaceDef, LinkTypeDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, RuleDef, SourceDef } from '@platform/contracts';
 import { slug } from '../common';
 import { TRACKER_STREAM } from './feed';
 
@@ -60,6 +60,35 @@ export const TRACKER_INTERFACE_DEF: InterfaceDef = {
   description: 'Trucks with a GPS tracker on their diagnostics port (OBD-II / J1939).',
   properties: TRACKER_PROPERTIES.map((x) => x.id),
 };
+
+/** The tracker itself: an object of its own, installed in a truck. */
+export const TRACKER_DEVICE = 'gps-tracker';
+export const TRACKER_DEVICE_DEF: ObjectTypeDef = {
+  id: TRACKER_DEVICE,
+  label: 'GPS tracker',
+  plural: 'GPS trackers',
+  description: 'A GPS tracker on a vehicle’s diagnostics port. Its values belong to the vehicle; the tracker itself has an IMEI, a model and a last-seen time.',
+  icon: 'gps',
+  category: 'Devices',
+  titleTemplate: 'GPS tracker {imei}',
+  kindProperty: 'model',
+  properties: [
+    { id: 'imei', label: 'IMEI', type: 'string', systemOfRecord: 'static' },
+    { id: 'model', label: 'Model', type: 'string', systemOfRecord: 'static' },
+    { id: 'installedIn', label: 'Installed in', type: 'string', systemOfRecord: 'platform' },
+    { id: 'lastSeen', label: 'Last seen', type: 'timestamp', systemOfRecord: 'sensor' },
+    { id: 'satellites', label: 'Satellites', type: 'integer', systemOfRecord: 'sensor' },
+    { id: 'gpsFix', label: 'GPS fix', type: 'boolean', systemOfRecord: 'sensor' },
+    { id: 'supplyV', label: 'Supply voltage', type: 'number', unit: 'V', decimals: 1, systemOfRecord: 'sensor' },
+  ],
+};
+export const TRACKER_LINK: LinkTypeDef = { id: 'tracker-installed-in', label: 'Installed in', from: TRACKER_DEVICE, to: 'vehicle', cardinality: 'one-to-one', resolve: { by: 'property', property: 'installedIn' } };
+
+/** Folders in the data browser: the tracker (a device folder) and the engine (OBD). */
+export const TRACKER_PACKAGES: DataPackageDef[] = [
+  { id: 'gps-tracker', label: 'GPS Tracker', description: 'GPS tracker on the diagnostics port', appliesTo: [TRACKER_INTERFACE], device: { type: TRACKER_DEVICE, installedIn: 'installedIn' }, presentWhen: 'trackerId', replaces: ['gps'], folders: [{ folder: 'Location', properties: ['position', 'lat', 'lon', 'gpsSatellites', 'gpsFixAt'] }, { folder: '', properties: ['speedKmh', 'speed', 'heading', 'direction', 'trackerId'] }] },
+  { id: 'obd', label: 'OBD', description: 'Engine data from the diagnostics port, read by the tracker', appliesTo: [TRACKER_INTERFACE], presentWhen: 'trackerId', replaces: ['engine'], folders: [{ folder: '', properties: ['engineRpm', 'engineLoad', 'engineTemp', 'fuel', 'batteryV', 'odometerKm', 'ignition'] }, { folder: 'Faults', properties: ['dtcCount', 'dtcCodes'] }] },
+];
 
 /** Tracker field → truck property, as the wizard shows them. `path` is in the message; `via` explains a conversion. */
 export const TRACKER_FIELDS: { path: string; property: string; label: string; via?: string; group: 'Location' | 'Engine' | 'Tracker' }[] = [
@@ -157,6 +186,30 @@ export function trackerMapping(opts: TrackerKitOptions): MappingDef {
   };
 }
 
+/** Each tracker as a device object, installed in its truck. */
+export function trackerDeviceMapping(opts: TrackerKitOptions): MappingDef {
+  const truck = trackerMapping(opts).computed!.find((c) => c.path === 'truck')!;
+  return {
+    id: `${TRACKER_SOURCE}-devices`,
+    label: 'Tracker messages → trackers',
+    source: TRACKER_SOURCE,
+    stream: trackerStream(opts),
+    objectType: TRACKER_DEVICE,
+    key: { from: 'field', path: 'device' },
+    mode: 'upsert',
+    computed: [truck, { path: 'device', expr: 'concat("GPS-", ident)', description: 'The tracker’s object id' }],
+    checks: [{ id: 'known-tracker', label: 'Tracker is in a known truck', path: 'truck', kind: 'expr', expr: 'value != ""', onFail: 'drop' }],
+    fields: [
+      { property: 'imei', path: 'ident' },
+      { property: 'installedIn', path: 'truck' },
+      { property: 'lastSeen', path: 'timestamp' },
+      { property: 'satellites', path: 'position.satellites' },
+      { property: 'gpsFix', path: 'position.valid' },
+      { property: 'supplyV', path: 'batteryV' },
+    ],
+  };
+}
+
 /** Why the kit cannot be applied, if it cannot. */
 export function trackerKitBlocked(def: PackageDef, opts: TrackerKitOptions): string | null {
   if (!def.objectTypes.some((t) => t.id === opts.objectType)) return 'Choose the kind of truck.';
@@ -190,9 +243,14 @@ export function applyTrackerKit(input: PackageDef, opts: TrackerKitOptions): { d
   });
   changes.push(`${type.plural} can carry a GPS tracker: ${TRACKER_PROPERTIES.length} engine and tracker values added`);
 
+  if (!def.objectTypes.some((t) => t.id === TRACKER_DEVICE)) def.objectTypes.push(TRACKER_DEVICE_DEF);
+  if (!def.linkTypes.some((l) => l.id === TRACKER_LINK.id)) def.linkTypes.push(TRACKER_LINK);
+  def.dataPackages = [...(def.dataPackages ?? []).filter((x) => !TRACKER_PACKAGES.some((y) => y.id === x.id && x.appliesTo.join() === y.appliesTo.join())), ...TRACKER_PACKAGES];
   const m = trackerMapping(opts);
-  def.mappings = [...def.mappings.filter((x) => x.id !== m.id), m];
+  const dm = trackerDeviceMapping(opts);
+  def.mappings = [...def.mappings.filter((x) => x.id !== m.id && x.id !== dm.id), m, dm];
   changes.push(`Messages update ${opts.devices.map((d) => d.truckId).join(', ')} (matched by tracker IMEI; GPS converted to site positions)`);
+  changes.push(`Each tracker becomes a device object installed in its truck (IMEI, last seen, GPS fix); in the data browser: ${opts.devices[0]?.truckId ?? 'the truck'} › GPS Tracker and OBD`);
 
   const rules = trackerRules(opts.speedLimitKmh).map(({ blurb: _b, ...r }) => ({ ...r, enabled: opts.rules[r.id] ?? true }));
   def.rules = [...(def.rules ?? []).filter((r) => !rules.some((x) => x.id === r.id)), ...rules];

@@ -217,5 +217,9 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
     };
   }
   if (out.site === undefined && seed.site) out = { ...out, site: seed.site };
+  // Data browser: built-in folders and categories, for definitions published before they existed.
+  if (out.dataPackages === undefined && seed.dataPackages) out = { ...out, dataPackages: seed.dataPackages };
+  if (out.objectTypes.some((t) => t.category === undefined && seed.objectTypes.some((x) => x.id === t.id && x.category)))
+    out = { ...out, objectTypes: out.objectTypes.map((t) => (t.category === undefined ? { ...t, category: seed.objectTypes.find((x) => x.id === t.id)?.category } : t)) };
   return out;
 }

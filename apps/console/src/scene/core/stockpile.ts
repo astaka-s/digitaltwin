@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { materials } from './materials';
 import { heightAt } from '../terrain/heightfield';
-import type { SceneData, StockpileView } from '../../twin/sceneData';
+import { pileScale, type SceneData, type StockpileView } from '../../twin/sceneData';
 import { tagPickable } from './builders';
 
 /**
@@ -101,7 +101,7 @@ function buildCone(radius: number, height: number, center: THREE.Vector3) {
 export class Stockpile {
   mesh: THREE.Mesh;
   /** The size the cone was last built at. */
-  private built: { radius: number; height: number };
+  private built: { radius: number; height: number; scale: number };
   private pbr: THREE.Material;
   private thermal: THREE.ShaderMaterial;
   private thermalOn = false;
@@ -110,9 +110,10 @@ export class Stockpile {
     public state: StockpileView,
     private stream: SceneData,
   ) {
-    const { radius, center } = state;
-    const geo = buildCone(state.radius, state.height, center);
-    this.built = { radius: state.radius, height: state.height };
+    const { center } = state;
+    const k = pileScale(state);
+    const geo = buildCone(state.radius * k, state.height * k, center);
+    this.built = { radius: state.radius, height: state.height, scale: k };
     this.pbr = materials().coal;
     this.thermal = new THREE.ShaderMaterial({
       vertexShader: thermalVert,
@@ -124,7 +125,7 @@ export class Stockpile {
           uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
           uBase: { value: 33 },
           uTime: { value: 0 },
-          uRadius: { value: radius },
+          uRadius: { value: state.radius * k },
         },
       ]),
     });
@@ -148,21 +149,26 @@ export class Stockpile {
     return this.thermalOn;
   }
 
-  /** Rebuild the cone when its radius or height changes (an edit, or a source sending new sizes). */
+  /**
+   * Rebuild the cone when its full size (radius, height) changes, or when the
+   * inventory moves its drawn size by more than 1 %.
+   */
   private resize() {
     const { radius, height } = this.state;
-    if (radius === this.built.radius && height === this.built.height) return;
     if (!fits(radius, RADIUS) || !fits(height, HEIGHT)) return;
+    const k = pileScale(this.state);
+    const b = this.built;
+    if (radius === b.radius && height === b.height && Math.abs(k - b.scale) < 0.01) return;
     const old = this.mesh.geometry;
-    this.mesh.geometry = buildCone(radius, height, this.mesh.position);
+    this.mesh.geometry = buildCone(radius * k, height * k, this.mesh.position);
     old.dispose();
-    this.built = { radius, height };
-    this.thermal.uniforms.uRadius.value = radius;
+    this.built = { radius, height, scale: k };
+    this.thermal.uniforms.uRadius.value = radius * k;
   }
 
   /** Height of the cone's top above its centre, as drawn. */
   get top() {
-    return this.built.height;
+    return this.built.height * this.built.scale;
   }
 
   update(t: number) {

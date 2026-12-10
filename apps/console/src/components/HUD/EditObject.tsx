@@ -399,7 +399,16 @@ function EditObjectForm({ id, onClose }: { id: string; onClose: () => void }) {
         </Section>
       )}
       {locP.length === 0 && <FixedPlace id={id} />}
-      {editable.length > 0 && <Section title="Properties">{editable.map(row)}</Section>}
+      {editable.length > 0 && (
+        <Section title="Properties">
+          {editable.map(row)}
+          {['radius', 'height', 'tonnes', 'capacity'].every((k) => editable.some((p) => p.id === k)) && (
+            <p className="mb-1 ml-[132px] text-[11px] leading-snug text-ink-400">
+              Radius and height are the pile when full. The 3D pile is drawn at the size its inventory fills, out of its capacity.
+            </p>
+          )}
+        </Section>
+      )}
       {locked.length > 0 && (
         <Section
           title={`Not editable here (${locked.length})`}

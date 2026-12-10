@@ -50,6 +50,17 @@ export interface StockpileView {
   hotspots: HotspotView[];
 }
 
+/**
+ * How large a pile is drawn, as a share of its full size (radius and height
+ * are the pile at capacity). A cone's volume grows with the cube of its size,
+ * so the size follows the cube root of how full it is; an almost-empty pile
+ * keeps a small heap so it stays visible and clickable.
+ */
+export function pileScale(sp: Pick<StockpileView, 'tonnes' | 'capacity'>) {
+  const fill = sp.capacity > 0 && Number.isFinite(sp.tonnes) ? sp.tonnes / sp.capacity : 1;
+  return Math.max(0.2, Math.cbrt(Math.min(1, Math.max(0, fill))));
+}
+
 export interface BargeView {
   id: string;
   name: string;
@@ -203,8 +214,9 @@ export class SceneData {
 
   /** World position of a thermal hotspot on a stockpile cone. */
   hotspotWorld(sp: StockpileView, h: HotspotView) {
-    const r = sp.radius * h.rf;
-    return new THREE.Vector3(sp.center.x + Math.cos(h.ang) * r, sp.center.y + sp.height * (1 - h.rf), sp.center.z + Math.sin(h.ang) * r);
+    const k = pileScale(sp);
+    const r = sp.radius * k * h.rf;
+    return new THREE.Vector3(sp.center.x + Math.cos(h.ang) * r, sp.center.y + sp.height * k * (1 - h.rf), sp.center.z + Math.sin(h.ang) * r);
   }
 }
 

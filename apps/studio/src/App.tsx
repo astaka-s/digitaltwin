@@ -10,6 +10,7 @@ import { diff } from './lib/model';
 import { isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
 import { OntologyTab } from './tabs/Ontology';
 import { OverviewTab } from './tabs/Overview';
+import { FlowTab } from './flow/FlowCanvas';
 import { CamerasTab } from './tabs/Cameras';
 import { IntegrationsTab } from './tabs/Integrations';
 import { PipelinesTab } from './tabs/Pipelines';
@@ -32,7 +33,16 @@ const SiteTab = lazy(() => import('./tabs/Site').then((m) => ({ default: m.SiteT
  */
 type Step = { id: string; label: string; n?: number; icon: string; about: string; pages: { id: TabId; label: string; advanced?: boolean }[] };
 const STEPS: Step[] = [
-  { id: 'home', label: 'Home', icon: 'flow', about: 'Where the twin stands and what to do next.', pages: [{ id: 'overview', label: 'Home' }] },
+  {
+    id: 'home',
+    label: 'Flow',
+    icon: 'flow',
+    about: 'The whole twin on one canvas, from the systems it reads to what it shows and shares; and a checklist of what to do next.',
+    pages: [
+      { id: 'flow', label: 'Canvas' },
+      { id: 'overview', label: 'Checklist' },
+    ],
+  },
   {
     id: 'data',
     label: 'Source',
@@ -154,6 +164,7 @@ export function App() {
       <StepNav tab={tab} setTab={setTab} />
       <FlowStrip />
       <main className="min-h-0 flex-1">
+        {tab === 'flow' && <FlowTab />}
         {tab === 'overview' && <OverviewTab />}
         {tab === 'sources' && <SourcesTab />}
         {tab === 'pipelines' && <PipelinesTab />}

@@ -15,7 +15,7 @@ export const registry = new Registry(new BrowserRegistryStorage(WORKSPACE), coal
 /** Function ids the installed packages provide (for derived properties and status levels). */
 export const FUNCTION_IDS = Object.keys(functions).sort();
 
-export type TabId = 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'site3d' | 'rules' | 'integrations';
+export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'site3d' | 'rules' | 'integrations';
 
 export type Selection =
   | { kind: 'source'; id: string }
@@ -58,14 +58,14 @@ interface StudioState {
   notify: (msg: string) => void;
 }
 
-const TABS: TabId[] = ['overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'site3d', 'rules', 'integrations'];
+const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'site3d', 'rules', 'integrations'];
 
 /** Deep links: #ontology/<type>/<property>, #sources/<source>/<stream>, #pipelines/<mapping id>. */
 const fromHash = (): { tab: TabId; sel: Selection } => {
   const [t, a, b] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
   // Alert rules used to sit inside Pipelines; old links still land on them.
   if (t === 'pipelines' && a === 'rules') return { tab: 'rules', sel: null };
-  const tab = TABS.includes(t as TabId) ? (t as TabId) : 'overview';
+  const tab = TABS.includes(t as TabId) ? (t as TabId) : 'flow';
   let sel: Selection = null;
   if (tab === 'ontology' && a) sel = b ? { kind: 'property', type: a, id: b } : { kind: 'type', id: a };
   if (tab === 'sources' && a) sel = b ? { kind: 'stream', source: a, id: b } : { kind: 'source', id: a };

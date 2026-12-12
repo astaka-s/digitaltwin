@@ -74,7 +74,7 @@ export function FlowStrip() {
         empty: !types.length,
         onClick: types[0] ? () => select({ kind: 'type', id: types[0] }, 'ontology') : undefined,
       },
-      { layer: 'Used in', label: 'Vision', tab: 'overview' },
+      { layer: 'Used in', label: 'Vision', tab: 'flow' },
     ];
   } else if (sel.kind === 'pipeline') {
     const m = def.mappings.find((x) => x.id === sel.id);

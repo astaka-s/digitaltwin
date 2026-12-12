@@ -39,7 +39,7 @@ interface StudioState {
   /** Recent live records per "source/stream", gathered from runtime reports (for previews). */
   liveSamples: Record<string, Envelope[]>;
   /** The stream whose mapping is being edited, if any. */
-  mapping: { source: string; stream: string } | null;
+  mapping: { source: string; stream: string; objectType?: string } | null;
   /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
   dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | null;
   openDialog: (d: StudioState['dialog']) => void;
@@ -47,7 +47,7 @@ interface StudioState {
   simple: boolean;
   setSimple: (v: boolean) => void;
   setDiscovery: (source: string, d: Discovery) => void;
-  openMapper: (m: { source: string; stream: string } | null) => void;
+  openMapper: (m: { source: string; stream: string; objectType?: string } | null) => void;
   setTab: (t: TabId) => void;
   select: (s: Selection, tab?: TabId) => void;
   /** Edit the draft (created from the published version on first edit). */

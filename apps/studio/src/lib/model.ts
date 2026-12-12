@@ -84,7 +84,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system';
+  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -179,6 +179,7 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Geofence', ps?.geofences ?? [], ds?.geofences ?? []);
   if (ds && (!ps || !same(ps.crs, ds.crs))) out.push({ area: 'Site coordinates', kind: 'changed', label: `UTM ${ds.crs.zone}${ds.crs.hemisphere}`, detail: ps ? fieldChanges(ps.crs, ds.crs).join('; ') : undefined });
   if (ds && !same(ps?.layers ?? {}, ds.layers)) out.push({ area: 'Layers shown', kind: 'changed', label: 'Imagery and elevation in the twin', detail: fieldChanges(ps?.layers ?? {}, ds.layers).join('; ') });
+  if (!same(pub.canvas ?? null, draft.canvas ?? null)) out.push({ area: 'Canvas layout', kind: 'changed', label: 'Node positions on the flow canvas' });
   return out;
 }
 

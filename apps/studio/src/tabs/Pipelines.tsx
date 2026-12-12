@@ -294,7 +294,7 @@ function Builder({ m }: { m: MappingDef }) {
 
 const SKIP_LABEL = { filtered: 'left out', dropped: 'dropped', 'no-id': 'no id', conflict: 'other type', error: 'error' } as const;
 
-function PreviewTable({ results, error, hasRecords, typeLabel }: { results: ReturnType<typeof previewPipeline>['results']; error?: string; hasRecords: boolean; typeLabel: string }) {
+export function PreviewTable({ results, error, hasRecords, typeLabel }: { results: ReturnType<typeof previewPipeline>['results']; error?: string; hasRecords: boolean; typeLabel: string }) {
   if (error) return <p className="px-3.5 py-3 text-[12px] text-alarm">This pipeline cannot run: {error}</p>;
   if (!hasRecords) return <p className="px-3.5 py-3 text-[12px] text-ink-400">No records to preview yet. Use “Find streams” on the source, or open Vision so recent records arrive.</p>;
   const ok = results.filter((r) => !r.skip).length;

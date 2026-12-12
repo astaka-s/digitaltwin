@@ -80,6 +80,8 @@ export interface GEdge {
   live?: boolean;
   dashed?: boolean;
   kind: 'data' | 'relation' | 'alert' | 'use';
+  /** What the line stands for: pipeline ids, or a relation's id. */
+  refs?: string[];
 }
 
 export interface FlowInput {
@@ -218,8 +220,8 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
         ],
         open: { tab: 'pipelines', sel: { kind: 'pipeline', id: m.id }, label: 'Open the pipeline' },
       });
-      addEdge({ source: `src:${s.id}`, sourceHandle: fromHandle, target: `pipe:${m.id}`, targetHandle: 'in', kind: 'data', live: r > 0, label: undefined });
-      addEdge({ source: `pipe:${m.id}`, sourceHandle: 'out', target: `type:${t.id}`, targetHandle: 'in', kind: 'data', live: r > 0 });
+      addEdge({ source: `src:${s.id}`, sourceHandle: fromHandle, target: `pipe:${m.id}`, targetHandle: 'in', kind: 'data', live: r > 0, refs: [m.id] });
+      addEdge({ source: `pipe:${m.id}`, sourceHandle: 'out', target: `type:${t.id}`, targetHandle: 'in', kind: 'data', live: r > 0, refs: [m.id] });
       continue;
     }
     for (const t of targets) {
@@ -231,7 +233,7 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
     }
   }
   for (const a of agg.values())
-    addEdge({ source: a.source, sourceHandle: a.sourceHandle, target: a.target, targetHandle: 'in', kind: 'data', live: a.rate > 0, label: a.sourceHandle === 'out' || a.ids.length > 1 ? `${a.ids.length} pipeline${a.ids.length === 1 ? '' : 's'}${a.rate > 0 ? ` · ${fmt(a.rate)}/s` : ''}` : undefined });
+    addEdge({ source: a.source, sourceHandle: a.sourceHandle, target: a.target, targetHandle: 'in', kind: 'data', live: a.rate > 0, refs: a.ids, label: a.sourceHandle === 'out' || a.ids.length > 1 ? `${a.ids.length} pipeline${a.ids.length === 1 ? '' : 's'}${a.rate > 0 ? ` · ${fmt(a.rate)}/s` : ''}` : undefined });
 
   // ── Atlas: one node per domain, or a group of twin types when open.
   for (const dom of domains) {
@@ -303,7 +305,7 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
         if (a.id === 'alert' || b.id === 'alert') continue;
         const s = typeEnd(a);
         const t = typeEnd(b);
-        if (s !== t && s.startsWith('type:') && t.startsWith('type:')) addEdge({ source: s, sourceHandle: 'out', target: t, targetHandle: 'in', kind: 'relation', dashed: true, label: l.label });
+        if (s !== t && s.startsWith('type:') && t.startsWith('type:')) addEdge({ source: s, sourceHandle: 'out', target: t, targetHandle: 'in', kind: 'relation', dashed: true, label: l.label, refs: [l.id] });
       }
   }
 

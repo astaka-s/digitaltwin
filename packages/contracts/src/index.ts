@@ -736,6 +736,8 @@ export interface PackageDef {
   linkTypes: LinkTypeDef[];
   /** Folders inside objects in the data browser (built-in ones first, kits after). */
   dataPackages?: DataPackageDef[];
+  /** Where people placed nodes on the Studio's flow canvas (node id → position). */
+  canvas?: { positions: Record<string, { x: number; y: number }> };
   actionTypes: ActionTypeDef[];
   rules: RuleDef[];
   kpis: KpiDef[];

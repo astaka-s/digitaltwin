@@ -27,7 +27,9 @@ export function MapperDialog() {
 
   const src = def.sources.find((s) => s.id === mapping.source)!;
   const stream = src.streams.find((s) => s.id === mapping.stream)!;
-  const existing = def.mappings.find((m) => m.source === src.id && m.stream === stream.id);
+  const existing = mapping.objectType
+    ? def.mappings.find((m) => m.source === src.id && m.stream === stream.id && m.objectType === mapping.objectType)
+    : def.mappings.find((m) => m.source === src.id && m.stream === stream.id);
 
   // Sample records: from the last discover, else from Vision.
   const samples: Envelope[] = useMemo(() => {
@@ -37,7 +39,7 @@ export function MapperDialog() {
     return live ? [live] : [];
   }, [discoveries, report, src.id, stream.id]);
 
-  const [typeId, setTypeId] = useState<string>(existing?.objectType ?? NEW_TYPE);
+  const [typeId, setTypeId] = useState<string>(existing?.objectType ?? (mapping.objectType && def.objectTypes.some((t) => t.id === mapping.objectType) ? mapping.objectType : NEW_TYPE));
   const [newType, setNewType] = useState(toLabel(stream.label === 'Records' || stream.label === 'Rows' ? src.label : stream.label));
   const [key, setKey] = useState<string>(existing ? (existing.key.from === 'subject' ? '__subject' : existing.key.path) : samples[0]?.subject ? '__subject' : (stream.fields[0]?.path ?? '__subject'));
   const [mode, setMode] = useState<MappingDef['mode']>(existing?.mode ?? 'upsert');

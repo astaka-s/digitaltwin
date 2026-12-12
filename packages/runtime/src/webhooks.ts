@@ -4,7 +4,7 @@ import { compileExpr, isTruthy } from './expr';
 import type { EventHub } from './events';
 
 /**
- * Sends platform events to webhooks: filter by event type, object type and a
+ * Sends platform events to webhooks: filter by event type, twin type and a
  * condition, throttle chatty events, sign the body, retry failures with
  * back-off, keep a delivery log. On a server runtime it runs the same way;
  * in the browser demo the receiver must accept cross-origin requests, or the

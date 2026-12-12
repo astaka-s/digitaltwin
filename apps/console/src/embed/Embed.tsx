@@ -44,7 +44,7 @@ export default function Embed() {
     <div ref={box} className="p-2 text-ink-100">
       {kind === 'card' ? <CardView id={q.get('id') ?? ''} /> : kind === 'kpis' ? <KpiView /> : kind === 'table' ? <TableView type={q.get('type') ?? ''} fields={q.get('fields')?.split(',').filter(Boolean)} /> : <Note text="Unknown embed. Use embed=card, kpis or table." />}
       <a href="./" target="_blank" rel="noreferrer" className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-ink-400 hover:text-ink-200">
-        OculusMining Twin <Icon name="external" className="h-3 w-3" />
+        OculusMining Vision <Icon name="external" className="h-3 w-3" />
       </a>
     </div>
   );
@@ -104,7 +104,7 @@ function KpiView() {
 
 function TableView({ type, fields }: { type: string; fields?: string[] }) {
   const t = twin.registry.objectType(type);
-  if (!t) return <Note text={`No object type "${type}".`} />;
+  if (!t) return <Note text={`No twin type "${type}".`} />;
   const cols = (fields?.length ? fields.map((f) => t.properties.find((p) => p.id === f)).filter((p) => !!p) : t.properties.filter((p) => p.cardOrder !== undefined).sort((a, b) => a.cardOrder! - b.cardOrder!).slice(0, 6));
   const rows = twin.list(type);
   return (

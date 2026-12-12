@@ -12,7 +12,7 @@ import { DiscoveryView } from './DiscoveryView';
 /**
  * Add a source in three steps: pick a connector, fill in its form (generated
  * from the connector's schema) and test it, then look at what it found. The
- * source goes into the draft; nothing reaches the Console before Publish.
+ * source goes into the draft; nothing reaches Vision before Publish.
  */
 export function AddSourceDialog({ onClose }: { onClose: () => void }) {
   const def = useWorking();
@@ -139,7 +139,7 @@ export function AddSourceDialog({ onClose }: { onClose: () => void }) {
                   <DiscoveryView d={found} />
                 ) : (
                   <div className="py-10 text-center text-[12px] leading-relaxed text-ink-400">
-                    {browser ? `Fill in the form, then find streams to see the fields and a few real records before saving.${agentId ? ' The agent runs the test on the site network (the Console must be open: it holds the link).' : ''}` : 'You can save this source now. It starts when its runtime is connected (Data in › Site agents).'}
+                    {browser ? `Fill in the form, then find streams to see the fields and a few real records before saving.${agentId ? ' The agent runs the test on the site network (Vision must be open: it holds the link).' : ''}` : 'You can save this source now. It starts when its runtime is connected (Source › Site agents).'}
                     <div className="mt-3 text-[11px]">Passwords, tokens and keys are kept apart from the definitions: publishing or exporting never includes them.</div>
                   </div>
                 )}
@@ -193,7 +193,7 @@ function Catalog({ onPick }: { onPick: (m: ConnectorManifest) => void }) {
         </section>
       ))}
       <p className="text-[11px] text-ink-400">
-        “Ready” connectors run here and can be tested now. “Agent” connectors run on an on-site agent inside the mine network and are tested through it (Data in › Site agents). “Server” connectors start once the server runtime is connected.
+        “Ready” connectors run here and can be tested now. “Agent” connectors run on an on-site agent inside the mine network and are tested through it (Source › Site agents). “Server” connectors start once the server runtime is connected.
       </p>
     </div>
   );

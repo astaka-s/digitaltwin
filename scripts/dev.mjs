@@ -39,7 +39,7 @@ const kids = apps.map(([name, ws, color, args]) => {
   });
   return p;
 });
-console.log(`\n  Console: http://localhost:${consolePort}/\n  Studio:  http://localhost:${consolePort}/studio/\n  Relay:   ${relayFree ? `ws://localhost:${relayPort}` : `port ${relayPort} is taken (a relay already running?)`}\n`);
+console.log(`\n  Vision:  http://localhost:${consolePort}/\n  Studio:  http://localhost:${consolePort}/studio/\n  Relay:   ${relayFree ? `ws://localhost:${relayPort}` : `port ${relayPort} is taken (a relay already running?)`}\n`);
 
 function stop(code) {
   if (stopping) return;

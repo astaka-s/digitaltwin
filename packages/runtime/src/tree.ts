@@ -9,7 +9,7 @@ import type { Platform } from './platform';
  *   Vehicles / Haul trucks / HT-15 / GPS Tracker / Location / Position
  *   category   type          asset   device        folder     value
  *
- * Categories and types come from the ontology; assets and devices are objects;
+ * Categories and types come from the Atlas; assets and devices are objects;
  * folders inside an asset come from its data packages (plain folders, named
  * after the device that measures the values); a value ("point") is one
  * property of the asset, with its own properties (unit, limits, source).
@@ -286,8 +286,8 @@ export class ObjectTree {
         node,
         description: t?.description,
         fields: [
-          { label: node.kind === 'type' ? 'Objects' : 'Types', value: String(kids.length) },
-          ...(node.kind === 'category' ? [{ label: 'Objects', value: String(node.count ?? 0) }] : []),
+          { label: node.kind === 'type' ? 'Twins' : 'Twin types', value: String(kids.length) },
+          ...(node.kind === 'category' ? [{ label: 'Twins', value: String(node.count ?? 0) }] : []),
           { label: 'In alarm', value: String(alarm), level: alarm ? ('alarm' as const) : undefined },
           { label: 'Needs attention', value: String(warn), level: warn ? ('warn' as const) : undefined },
         ],

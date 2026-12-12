@@ -11,12 +11,12 @@ import { isLive, useStudio, useWorking } from '../state/studio';
 
 /**
  * Driver behaviour monitoring, set up in one pass: where the data comes from,
- * what it adds to the ontology, how records become object values, which rules
+ * what it adds to the Atlas, how records become object values, which rules
  * raise alerts, then publish and watch it arrive. Each step says what it will
  * add; nothing changes until "Add to draft".
  */
 
-const STEPS = ['Source', 'Ontology', 'Pipeline', 'Rules', 'Review', 'Live'] as const;
+const STEPS = ['Source', 'Atlas', 'Pipeline', 'Rules', 'Review', 'Live'] as const;
 type Step = (typeof STEPS)[number];
 
 const FEEDS: { id: DmsFeedKind; label: string; sub: string; note?: string }[] = [
@@ -105,12 +105,12 @@ export function DmsKitDialog({ onClose }: { onClose: () => void }) {
           </nav>
           <div className="min-h-0 overflow-y-auto p-4 scroll-thin">
             {step === 'Source' && <SourceStep opts={opts} set={set} />}
-            {step === 'Ontology' && <OntologyStep opts={opts} set={set} types={vehicleTypes} />}
+            {step === 'Atlas' && <OntologyStep opts={opts} set={set} types={vehicleTypes} />}
             {step === 'Pipeline' && <PipelineStep opts={opts} set={set} />}
             {step === 'Rules' && <RulesStep opts={opts} set={set} />}
             {step === 'Review' && (
               <section>
-                <H title="What will be added" sub="As one set of changes to the draft. Publish to start it in the Console." />
+                <H title="What will be added" sub="As one set of changes to the draft. Publish to start it in Vision." />
                 <ul className="mb-4 space-y-1.5">
                   {preview.changes.map((c) => (
                     <li key={c} className="flex items-start gap-2 text-[12.5px]">
@@ -272,7 +272,7 @@ function SourceStep({ opts, set }: StepProps) {
 function OntologyStep({ opts, set, types }: StepProps & { types: { id: string; label: string; plural: string }[] }) {
   return (
     <section>
-      <H title="What it adds to the ontology" sub="The in-cab properties go on the vehicle types you choose, through the “In-cab monitoring” interface. Drivers become Operator objects linked to their vehicle." />
+      <H title="What it adds to the Atlas" sub="The in-cab properties go on the vehicle types you choose, through the “In-cab monitoring” interface. Drivers become Operator objects linked to their vehicle." />
       <div className="mb-4">
         <div className="mb-1.5 text-[11px] text-ink-400">Vehicles and machines with an in-cab unit</div>
         <div className="flex flex-wrap gap-1.5">
@@ -305,7 +305,7 @@ function OntologyStep({ opts, set, types }: StepProps & { types: { id: string; l
         ))}
         <div className="col-span-2 rounded-lg border border-ink-700 p-3">
           <div className="mb-1 flex items-center gap-2 text-[12px] font-medium">
-            <Icon name="user" className="h-3.5 w-3.5 text-amber" /> New object type: {OPERATOR_TYPE_DEF.label}
+            <Icon name="user" className="h-3.5 w-3.5 text-amber" /> New twin type: {OPERATOR_TYPE_DEF.label}
             <Chip>vehicle → Driven by → operator</Chip>
           </div>
           <p className="mb-2 text-[11.5px] text-ink-400">{OPERATOR_TYPE_DEF.description}</p>
@@ -376,7 +376,7 @@ function RulesStep({ opts, set }: StepProps) {
   const put = (id: string, p: Partial<{ enabled: boolean; severity: RuleDef['severity'] }>) => set({ rules: { ...rules, [id]: { ...rules[id], ...p } as { enabled: boolean; severity: RuleDef['severity'] } } });
   return (
     <section>
-      <H title="When to raise an alert" sub="Each rule watches every in-cab vehicle (or operator). It opens an alert in the Console’s feed when its condition holds, and clears it when the condition ends." />
+      <H title="When to raise an alert" sub="Each rule watches every in-cab vehicle (or operator). It opens an alert in Vision’s feed when its condition holds, and clears it when the condition ends." />
       <table className="w-full text-[12px]">
         <thead>
           <tr className="border-b border-ink-700 text-left text-[10.5px] uppercase tracking-[0.1em] text-ink-400">
@@ -412,7 +412,7 @@ function RulesStep({ opts, set }: StepProps) {
           })}
         </tbody>
       </table>
-      <p className="mt-2 text-[11.5px] text-ink-400">Rules stay editable under Outputs › Alert rules. A condition that lasts opens one alert, even if someone closes it, until it ends.</p>
+      <p className="mt-2 text-[11.5px] text-ink-400">Rules stay editable under Intelligence › Alert rules. A condition that lasts opens one alert, even if someone closes it, until it ends.</p>
     </section>
   );
 }
@@ -441,7 +441,7 @@ function LiveStep({ version, openSource }: { version: number | null; onDone: () 
   const opened = ruleStats.reduce((n, [, s]) => n + s.opened, 0);
   const vehicle = (['haul-truck', 'coal-tipper', 'excavator'] as const).map((t) => report?.samples[t]).find((s) => s && s.props.driverState !== undefined);
   const checks: { ok: boolean; label: string; note: string }[] = [
-    { ok: running, label: 'The Console runs this version', note: running ? `v${pub.version}` : live ? `loading v${pub.version}…` : 'Open the Console: the feed starts there' },
+    { ok: running, label: 'Vision runs this version', note: running ? `v${pub.version}` : live ? `loading v${pub.version}…` : 'Open Vision: the feed starts there' },
     ...maps.map((m) => {
       const s = stat(m.id);
       return {
@@ -455,7 +455,7 @@ function LiveStep({ version, openSource }: { version: number | null; onDone: () 
   ];
   return (
     <section>
-      <H title={version ? `Version ${version} is published` : 'Driver monitoring'} sub="Checked against what the running Console reports, every second." />
+      <H title={version ? `Version ${version} is published` : 'Driver monitoring'} sub="Checked against what Vision reports, every second." />
       <div className="mb-4">
         <StagePills src={src} />
       </div>
@@ -476,7 +476,7 @@ function LiveStep({ version, openSource }: { version: number | null; onDone: () 
       )}
       <div className="flex flex-wrap gap-2">
         <a href={consoleUrl(vehicle?.id)} target="twin-console" className="inline-flex items-center gap-1.5 rounded-md bg-amber px-3 py-1.5 text-[12px] font-medium text-ink-950 hover:bg-amber/90">
-          {vehicle ? `See ${vehicle.id} in the Console` : 'Open the Console'} <Icon name="external" className="h-3.5 w-3.5" />
+          {vehicle ? `See ${vehicle.id} in Vision` : 'Open Vision'} <Icon name="external" className="h-3.5 w-3.5" />
         </a>
         <a href="../?panel=drivers" target="twin-console" className="inline-flex items-center gap-1.5 rounded-md border border-ink-600 px-3 py-1.5 text-[12px] text-ink-100 hover:bg-ink-800">
           Open the Drivers panel <Icon name="external" className="h-3.5 w-3.5" />

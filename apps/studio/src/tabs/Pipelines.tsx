@@ -101,11 +101,11 @@ export function PipelinesTab() {
         </div>
         <button
           onClick={() => setTab('rules')}
-          title="Alert rules are under Outputs"
+          title="Alert rules are under Intelligence"
           className="mx-1.5 mb-1.5 flex items-center gap-2 rounded-md border border-ink-800 px-2.5 py-1.5 text-left text-[12px] hover:bg-ink-800"
         >
           <Icon name="bell" className="h-3.5 w-3.5 text-amber" />
-          <span className="flex-1">Alert rules (in Outputs) →</span>
+          <span className="flex-1">Alert rules (in Intelligence) →</span>
           <span className="text-[10.5px] text-ink-400">{def.rules.filter((r) => r.enabled).length} on</span>
         </button>
         {unmapped.length > 0 && <div className="border-t border-ink-800 px-3 py-2 text-[11px] text-warn">Arriving but not mapped: {unmapped.map(([k]) => k.split('/')[1]).join(', ')}</div>}
@@ -283,7 +283,7 @@ function Builder({ m }: { m: MappingDef }) {
                 </div>
               </dl>
             ) : (
-              <p className="px-3.5 py-3 text-[12px] text-ink-400">{!live ? 'Open the Console to see this pipeline run.' : changed ? 'Publish to run this version.' : 'No records yet.'}</p>
+              <p className="px-3.5 py-3 text-[12px] text-ink-400">{!live ? 'Open Vision to see this pipeline run.' : changed ? 'Publish to run this version.' : 'No records yet.'}</p>
             )}
           </Card>
         </div>
@@ -296,7 +296,7 @@ const SKIP_LABEL = { filtered: 'left out', dropped: 'dropped', 'no-id': 'no id',
 
 function PreviewTable({ results, error, hasRecords, typeLabel }: { results: ReturnType<typeof previewPipeline>['results']; error?: string; hasRecords: boolean; typeLabel: string }) {
   if (error) return <p className="px-3.5 py-3 text-[12px] text-alarm">This pipeline cannot run: {error}</p>;
-  if (!hasRecords) return <p className="px-3.5 py-3 text-[12px] text-ink-400">No records to preview yet. Use “Find streams” on the source, or open the Console so recent records arrive.</p>;
+  if (!hasRecords) return <p className="px-3.5 py-3 text-[12px] text-ink-400">No records to preview yet. Use “Find streams” on the source, or open Vision so recent records arrive.</p>;
   const ok = results.filter((r) => !r.skip).length;
   return (
     <div>

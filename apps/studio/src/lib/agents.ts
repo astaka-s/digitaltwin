@@ -4,7 +4,7 @@ import { WORKSPACE } from '../state/studio';
 
 export const agentsOf = (d: PackageDef): AgentDef[] => (d.agents ??= []);
 
-/** The secret holding the workspace's relay key, in this browser's store (the Console reads the same store). */
+/** The secret holding the workspace's relay key, in this browser's store (Vision reads the same store). */
 export const RELAY_KEY_SECRET = 'relay.key';
 export const DEV_RELAY = 'ws://localhost:8787';
 export const AGENT_IMAGE = 'twin-agent:0.6.0';

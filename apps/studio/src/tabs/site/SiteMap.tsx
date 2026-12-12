@@ -16,7 +16,7 @@ export interface MapCtx {
 }
 
 /**
- * A top-down site map: the picture is rendered by the running Console from
+ * A top-down site map: the picture is rendered by Vision from
  * the 3D site (so uploaded imagery, placed models and terrain show as they
  * will), with SVG drawn on top in site coordinates (x east, z south). Drag to
  * pan, scroll to zoom; children draw and handle their own shapes.
@@ -147,7 +147,7 @@ export function SiteMap({
       </svg>
       {!shown && (
         <div className="pointer-events-none absolute left-3 top-3 rounded bg-black/60 px-2 py-1 text-[11px] text-white/80">
-          {pic.loading ? 'Asking the Console for the site picture…' : 'Open the Console to see the site under the map.'}
+          {pic.loading ? 'Asking Vision for the site picture…' : 'Open Vision to see the site under the map.'}
         </div>
       )}
       <ScaleBar m={view.m} />

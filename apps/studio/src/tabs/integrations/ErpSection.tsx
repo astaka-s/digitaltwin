@@ -388,7 +388,7 @@ function WriteBackEditor({ a }: { a: ActionTypeDef }) {
   const types = def.objectTypes.filter((t) => t.id === a.objectType || t.interfaces?.includes(a.objectType));
   const props = [...new Set(types.flatMap((t) => t.properties.filter((p) => p.type === 'string').map((p) => p.id)))];
 
-  // The body filled in with a live object of the type (and what it links to), as it would be sent now.
+  // The body filled in with a live twin of the type (and what it links to), as it would be sent now.
   const preview = useMemo(() => {
     const sample = types.map((t) => report?.samples[t.id]).find(Boolean);
     const target = sample ? { id: sample.id, ...sample.props } : { id: `${types[0]?.id ?? 'object'}-1` };
@@ -467,7 +467,7 @@ function WriteBackEditor({ a }: { a: ActionTypeDef }) {
           <textarea aria-label="Request body" spellCheck={false} className="field h-40 font-mono text-[11px]" value={wb.body} onChange={(e) => set((w) => (w.body = e.target.value))} />
           <div className="mt-1 text-[10.5px] leading-relaxed text-ink-500">Placeholders: {TEMPLATE_HELP.join('  ')}. "link" is the object this one links to (an alert's equipment).</div>
           <div className="mt-2 text-[11.5px] text-ink-200">
-            Would send now{preview.from ? <span className="text-ink-400"> (with live object {preview.from})</span> : <span className="text-ink-400"> (no live object: open the Console)</span>}
+            Would send now{preview.from ? <span className="text-ink-400"> (with live twin {preview.from})</span> : <span className="text-ink-400"> (no live twin: open Vision)</span>}
           </div>
           <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-ink-950 p-2.5 font-mono text-[10.5px] text-ink-300 scroll-thin">
             {preview.error ?? `${wb.method ?? op.method} ${wb.path || op.path}\n${JSON.stringify(preview.body, null, 2)}`}
@@ -486,7 +486,7 @@ function Requests() {
   const items = [...(report?.outbox ?? [])].reverse();
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <Card title="Requests to the ERP" icon="inbox" right={<span className="text-[11px] text-ink-400">{report ? `from the Console · ${ago(report.at)}` : 'open the Console to see them'} · approve and resend there</span>}>
+    <Card title="Requests to the ERP" icon="inbox" right={<span className="text-[11px] text-ink-400">{report ? `from Vision · ${ago(report.at)}` : 'open Vision to see them'} · approve and resend there</span>}>
       {items.length === 0 ? (
         <p className="px-3.5 py-3 text-[12px] text-ink-400">No requests yet.</p>
       ) : (

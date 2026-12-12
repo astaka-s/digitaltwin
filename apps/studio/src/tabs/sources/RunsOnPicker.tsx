@@ -13,7 +13,7 @@ export function defaultPlace(m: ConnectorManifest, agents: AgentDef[]): Place {
 /** Choose where a source runs: this browser, an on-site agent, or the server runtime. */
 export function RunsOnPicker({ manifest, value, agents, onChange }: { manifest: ConnectorManifest; value: Place; agents: AgentDef[]; onChange: (p: Place) => void }) {
   const opts: { value: string; label: string }[] = [];
-  if (manifest.runsOn.includes('browser')) opts.push({ value: 'browser', label: 'Browser (the Console)' });
+  if (manifest.runsOn.includes('browser')) opts.push({ value: 'browser', label: 'Browser (Vision)' });
   if (manifest.runsOn.includes('agent')) {
     for (const a of agents) opts.push({ value: `agent:${a.id}`, label: `On-site agent: ${a.label}` });
     if (!agents.length) opts.push({ value: 'agent:', label: 'On-site agent (none yet)' });
@@ -30,7 +30,7 @@ export function RunsOnPicker({ manifest, value, agents, onChange }: { manifest: 
         options={opts}
         onChange={(v) => onChange(v.startsWith('agent:') ? { runsOn: 'agent', agentId: v.slice(6) || undefined } : { runsOn: v as Place['runsOn'] })}
       />
-      {value.runsOn === 'agent' && !agents.length && <span className="mt-1 block text-[11px] text-warn">Add an agent under Data in › Site agents first; the source waits for it.</span>}
+      {value.runsOn === 'agent' && !agents.length && <span className="mt-1 block text-[11px] text-warn">Add an agent under Source › Site agents first; the source waits for it.</span>}
       {value.runsOn === 'agent' && agents.length > 0 && <span className="mt-1 block text-[11px] text-ink-400">Reads the system from inside the site network. Passwords are set on the agent.</span>}
     </label>
   );

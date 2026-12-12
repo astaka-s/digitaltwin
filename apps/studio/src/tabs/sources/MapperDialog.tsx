@@ -29,7 +29,7 @@ export function MapperDialog() {
   const stream = src.streams.find((s) => s.id === mapping.stream)!;
   const existing = def.mappings.find((m) => m.source === src.id && m.stream === stream.id);
 
-  // Sample records: from the last discover, else from the running Console.
+  // Sample records: from the last discover, else from Vision.
   const samples: Envelope[] = useMemo(() => {
     const d = discoveries[src.id]?.samples.filter((e) => e.type === stream.id) ?? [];
     if (d.length) return d.slice(0, 3);
@@ -96,7 +96,7 @@ export function MapperDialog() {
       };
       d.mappings = [...d.mappings.filter((x) => !(x.source === m.source && x.stream === m.stream && x.objectType === m.objectType)), m];
     });
-    notify(`Mapped ${mapped} field(s) into ${type?.label ?? newType}. Publish to start it in the Console.`);
+    notify(`Mapped ${mapped} field(s) into ${type?.label ?? newType}. Publish to start it in Vision.`);
     select({ kind: 'type', id: newTypeId === NEW_TYPE ? typeId : newTypeId });
     close();
   };
@@ -119,7 +119,7 @@ export function MapperDialog() {
         <div className="grid grid-cols-3 gap-4 border-b border-ink-800 px-4 py-3">
           <label className="block">
             <span className="mb-1 block text-[11.5px] text-ink-200">Records are about</span>
-            <select className="field" value={typeId} onChange={(e) => changeType(e.target.value)} aria-label="Object type">
+            <select className="field" value={typeId} onChange={(e) => changeType(e.target.value)} aria-label="Twin type">
               <option value={NEW_TYPE}>A new kind of object…</option>
               {def.objectTypes.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -127,7 +127,7 @@ export function MapperDialog() {
                 </option>
               ))}
             </select>
-            {typeId === NEW_TYPE && <input className="field mt-1.5" value={newType} onChange={(e) => setNewType(e.target.value)} placeholder="Name, e.g. Light vehicle" aria-label="New object type name" />}
+            {typeId === NEW_TYPE && <input className="field mt-1.5" value={newType} onChange={(e) => setNewType(e.target.value)} placeholder="Name, e.g. Light vehicle" aria-label="New twin type name" />}
           </label>
           <label className="block">
             <span className="mb-1 block text-[11.5px] text-ink-200">Which one: object id from</span>

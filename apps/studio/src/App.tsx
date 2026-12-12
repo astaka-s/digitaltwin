@@ -35,7 +35,7 @@ const STEPS: Step[] = [
   { id: 'home', label: 'Home', icon: 'flow', about: 'Where the twin stands and what to do next.', pages: [{ id: 'overview', label: 'Home' }] },
   {
     id: 'data',
-    label: 'Data in',
+    label: 'Source',
     n: 1,
     icon: 'database',
     about: 'The systems the twin reads, and the site agents and cameras that reach them.',
@@ -47,26 +47,31 @@ const STEPS: Step[] = [
   },
   {
     id: 'meaning',
-    label: 'Meaning',
+    label: 'Atlas',
     n: 2,
     icon: 'graph',
-    about: 'Which records are about which trucks, crushers and barges, and what each value means.',
+    about: 'What exists on the site and how it connects (the twin types), and which records feed which twins.',
     pages: [
       { id: 'pipelines', label: 'Mappings' },
-      { id: 'ontology', label: 'Object types', advanced: true },
+      { id: 'ontology', label: 'Twin types' },
     ],
   },
   { id: 'site', label: 'Site', n: 3, icon: 'cube', about: 'Where things are: 3D models, placed assets, imagery, geofences and coordinates.', pages: [{ id: 'site3d', label: '3D site' }] },
   {
+    id: 'intelligence',
+    label: 'Intelligence',
+    n: 4,
+    icon: 'bell',
+    about: 'What the twin watches for: rules that raise alerts and clear them when the condition ends.',
+    pages: [{ id: 'rules', label: 'Alert rules' }],
+  },
+  {
     id: 'outputs',
     label: 'Outputs',
-    n: 4,
+    n: 5,
     icon: 'link',
-    about: 'What the twin does with the data: raise alerts, and share it with other systems.',
-    pages: [
-      { id: 'rules', label: 'Alert rules' },
-      { id: 'integrations', label: 'API, ERP & sharing', advanced: true },
-    ],
+    about: 'Share the twin with other systems: the API, the ERP, webhooks and embeds.',
+    pages: [{ id: 'integrations', label: 'API, ERP & sharing' }],
   },
 ];
 const stepOf = (tab: TabId) => STEPS.find((s) => s.pages.some((p) => p.id === tab)) ?? STEPS[0];
@@ -129,11 +134,11 @@ export function App() {
         <div className="ml-auto flex items-center gap-2">
           <span className="flex items-center gap-1.5 text-[11.5px] text-ink-300" title={report ? `Last report ${new Date(report.at).toLocaleTimeString()}` : 'No runtime has reported'}>
             <Dot tone={live ? 'ok' : 'off'} />
-            {live ? `Console live · v${report!.definitionVersion}` : 'Console not open'}
+            {live ? `Vision live · v${report!.definitionVersion}` : 'Vision not open'}
           </span>
           <a href="../" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] text-ink-200 hover:bg-ink-700/70">
             <Icon name="external" className="h-3.5 w-3.5" />
-            Open Console
+            Open Vision
           </a>
           {!simple && (
             <Button icon="history" onClick={() => setDialog('history')}>
@@ -170,7 +175,7 @@ export function App() {
       {draft && (
         <div className="flex h-8 shrink-0 items-center gap-2 border-t border-warn/30 bg-warn/[0.07] px-4 text-[11.5px] text-ink-200">
           <Icon name="edit" className="h-3.5 w-3.5 text-warn" />
-          Draft: {changes} unpublished change{changes === 1 ? '' : 's'} across all tabs. The Console keeps running v{published.version} until you publish.
+          Draft: {changes} unpublished change{changes === 1 ? '' : 's'} across all tabs. Vision keeps running v{published.version} until you publish.
         </div>
       )}
       {dialog === 'publish' && <PublishDialog onClose={() => setDialog(null)} />}

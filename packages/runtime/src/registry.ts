@@ -2,7 +2,7 @@ import type { ObjectTypeDef, PackageDef, PublishedVersion } from '@platform/cont
 
 /**
  * Storage port for definitions. The demo uses the browser (localStorage plus a
- * BroadcastChannel so the Studio and Console tabs see each other's changes);
+ * BroadcastChannel so the Studio and Vision tabs see each other's changes);
  * a server adapter (Supabase, Postgres, Git) implements the same interface.
  */
 export interface RegistryStorage {
@@ -202,7 +202,7 @@ export class Registry {
 /**
  * Definitions saved before a section existed (cameras and video analytics came
  * in a later release) get that section from the package, with what it needs:
- * its object types and sources. Anything the client already has is kept.
+ * its twin types and sources. Anything the client already has is kept.
  */
 export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
   let out = d;

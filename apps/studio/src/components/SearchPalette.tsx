@@ -11,7 +11,7 @@ interface Hit {
   tab: TabId;
 }
 
-/** ⌘K: find any object type, property, source, stream or KPI and jump to it. */
+/** ⌘K: find any twin type, property, source, stream or KPI and jump to it. */
 export function SearchPalette({ onClose }: { onClose: () => void }) {
   const def = useWorking();
   const select = useStudio((s) => s.select);
@@ -23,7 +23,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   const all = useMemo<Hit[]>(() => {
     const out: Hit[] = [];
     for (const t of def.objectTypes) {
-      out.push({ kind: 'Object type', label: t.label, sub: t.id, icon: 'cube', sel: { kind: 'type', id: t.id }, tab: 'ontology' });
+      out.push({ kind: 'Twin type', label: t.label, sub: t.id, icon: 'cube', sel: { kind: 'type', id: t.id }, tab: 'ontology' });
       for (const p of t.properties) out.push({ kind: 'Property', label: p.label, sub: `${t.label} · ${p.id}`, icon: 'layers', sel: { kind: 'property', type: t.id, id: p.id }, tab: 'ontology' });
     }
     for (const s of def.sources) {
@@ -36,7 +36,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
 
   const hits = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return all.filter((h) => h.kind === 'Object type' || h.kind === 'Source').slice(0, 12);
+    if (!words.length) return all.filter((h) => h.kind === 'Twin type' || h.kind === 'Source').slice(0, 12);
     return all.filter((h) => words.every((w) => `${h.label} ${h.sub} ${h.kind}`.toLowerCase().includes(w))).slice(0, 40);
   }, [q, all]);
 

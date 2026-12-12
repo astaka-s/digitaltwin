@@ -3,7 +3,7 @@ import { ERP_OPERATIONS, flavourOf, type ErpFlavour } from './operations';
 
 /**
  * Recipes: the usual ERP and maintenance connections, ready made. Applying one
- * adds what it needs to the draft (properties, an object type, a source, a
+ * adds what it needs to the draft (properties, a twin type, a source, a
  * mapping or an action with write-back) for one ERP system; everything stays
  * editable and nothing runs until the draft is published.
  */
@@ -39,7 +39,7 @@ function addProps(def: PackageDef, typeIds: string[], props: PropertyDef[], chan
     add.forEach((x) => added.add(x.label));
     return { ...t, properties: [...t.properties, ...add] };
   });
-  if (touched.length) changes.push(`Added ${[...added].join(', ')} to ${touched.length === 1 ? touched[0] : `${touched.length} object types (${touched.slice(0, 3).join(', ')}${touched.length > 3 ? '…' : ''})`}`);
+  if (touched.length) changes.push(`Added ${[...added].join(', ')} to ${touched.length === 1 ? touched[0] : `${touched.length} twin types (${touched.slice(0, 3).join(', ')}${touched.length > 3 ? '…' : ''})`}`);
   return { ...def, objectTypes };
 }
 
@@ -107,7 +107,7 @@ export const ERP_RECIPES: ErpRecipe[] = [
     direction: 'in',
     flavours: ['sap', 'maximo'],
     description: 'Equipment number, manufacturer, serial number and cost centre from the ERP onto every equipment object. Matched by the twin id (SAP technical id, Maximo asset number).',
-    blocked: (def) => (equipmentInterface(def) ? null : 'The ontology has no equipment interface to attach the fields to.'),
+    blocked: (def) => (equipmentInterface(def) ? null : 'the Atlas has no equipment interface to attach the fields to.'),
     apply(def, sys) {
       const changes: string[] = [];
       const sap = flavourOf(sys) === 'sap';
@@ -149,7 +149,7 @@ export const ERP_RECIPES: ErpRecipe[] = [
       const changes: string[] = [];
       const sap = flavourOf(sys) === 'sap';
       const iface = equipmentInterface(def);
-      let d: PackageDef = { ...def, objectTypes: upsertById(def.objectTypes, def.objectTypes.find((t) => t.id === 'work-order') ?? WORK_ORDER_TYPE, changes, 'object type Work order') };
+      let d: PackageDef = { ...def, objectTypes: upsertById(def.objectTypes, def.objectTypes.find((t) => t.id === 'work-order') ?? WORK_ORDER_TYPE, changes, 'twin type Work order') };
       if (iface) d = { ...d, linkTypes: upsertById(d.linkTypes, { id: 'work-order-for', label: 'For', from: 'work-order', to: iface, cardinality: 'many-to-one', resolve: { by: 'property', property: 'equipmentId' } }, changes, 'link Work order → equipment') };
       if (sap && iface) d = addProps(d, equipmentTypes(d).map((t) => t.id), [p('erpEquipment', 'ERP equipment no.')], changes);
       const src = source(sys, `erp-work-orders-${suffix(sys)}`, `${sys.label}: work orders`, sap ? 'sap-orders' : 'maximo-workorders', 'work-orders', 30);
@@ -211,7 +211,7 @@ export const ERP_RECIPES: ErpRecipe[] = [
     direction: 'out',
     flavours: ['sap', 'maximo'],
     description: 'An action on alerts that raises a notification (SAP) or service request (Maximo) for the equipment the alert is about. A supervisor (HSE or manager) approves it before it is sent.',
-    blocked: (def) => (def.objectTypes.some((t) => t.id === 'alert') ? null : 'The ontology has no alert object type.'),
+    blocked: (def) => (def.objectTypes.some((t) => t.id === 'alert') ? null : 'the Atlas has no alert twin type.'),
     apply(def, sys) {
       const changes: string[] = [];
       const sap = flavourOf(sys) === 'sap';
@@ -242,7 +242,7 @@ export const ERP_RECIPES: ErpRecipe[] = [
     direction: 'out',
     flavours: ['sap', 'maximo'],
     description: 'An action on any equipment that raises a notification (SAP) or service request (Maximo) at once, without approval. For supervisors and managers.',
-    blocked: (def) => (equipmentInterface(def) ? null : 'The ontology has no equipment interface.'),
+    blocked: (def) => (equipmentInterface(def) ? null : 'the Atlas has no equipment interface.'),
     apply(def, sys) {
       const changes: string[] = [];
       const sap = flavourOf(sys) === 'sap';
@@ -274,7 +274,7 @@ export const ERP_RECIPES: ErpRecipe[] = [
     direction: 'out',
     flavours: ['sap'],
     description: 'An action on the site that posts mined tonnes against a production order. Needs two people: a manager other than the one who asked approves it.',
-    blocked: (def) => (def.objectTypes.some((t) => t.id === 'site') ? null : 'The ontology has no site object type.'),
+    blocked: (def) => (def.objectTypes.some((t) => t.id === 'site') ? null : 'the Atlas has no site twin type.'),
     apply(def, sys) {
       const changes: string[] = [];
       let d = addProps(def, ['site'], [p('lastConfirmation', 'Last ERP confirmation', { systemOfRecord: 'platform' }), p('lastConfirmationStatus', 'ERP confirmation', { systemOfRecord: 'platform' })], changes);

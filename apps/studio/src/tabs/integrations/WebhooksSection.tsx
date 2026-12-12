@@ -10,7 +10,7 @@ import { useStudio, useWorking, WORKSPACE } from '../../state/studio';
 import { ExprInput } from '../pipelines/editors';
 import { integrationsOf } from './ApiSection';
 
-/** A realistic event of a type, from the latest live objects, for tests and the catalogue. */
+/** A realistic event of a type, from the latest live twins, for tests and the catalogue. */
 export function sampleEvent(type: EventType, def: PackageDef, report: RuntimeReport | null, objectType?: string): PlatformEvent {
   const pick = (t: string) => report?.samples[t];
   const alert = pick('alert');
@@ -155,7 +155,7 @@ function HookEditor({ w }: { w: WebhookDef }) {
           </div>
         </div>
         <div>
-          <span className="mb-1 block text-[11.5px] text-ink-200">For object types (none selected: all)</span>
+          <span className="mb-1 block text-[11.5px] text-ink-200">For twin types (none selected: all)</span>
           <div className="flex flex-wrap gap-1">
             {def.objectTypes.map((t) => {
               const on = w.objectTypes?.includes(t.id);
@@ -235,7 +235,7 @@ function HookEditor({ w }: { w: WebhookDef }) {
               ))}
             </ul>
           ) : (
-            <p className="text-[12px] text-ink-400">No deliveries yet. Publish, keep the Console open, and they appear here.</p>
+            <p className="text-[12px] text-ink-400">No deliveries yet. Publish, keep Vision open, and they appear here.</p>
           )}
         </div>
       </div>

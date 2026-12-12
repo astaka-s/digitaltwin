@@ -42,8 +42,8 @@ export function ReviewSection({ openCamera }: { openCamera: (id: string) => void
             ))}
           </div>
         ) : (
-          <Empty icon="check" title={isLive(report) ? 'Nothing waiting' : 'The Console is not running'}>
-            {isLive(report) ? 'New detections with a picture appear here as the engines send them.' : 'Open the Console in another tab: its cameras and engines produce the detections.'}
+          <Empty icon="check" title={isLive(report) ? 'Nothing waiting' : 'Vision is not running'}>
+            {isLive(report) ? 'New detections with a picture appear here as the engines send them.' : 'Open Vision in another tab: its cameras and engines produce the detections.'}
           </Empty>
         )}
       </Card>

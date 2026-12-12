@@ -59,7 +59,7 @@ export function OntologyTab() {
   }, [issues]);
 
   const VIEWS: [View, string, number][] = [
-    ['types', 'Object types', def.objectTypes.length],
+    ['types', 'Twin types', def.objectTypes.length],
     ['links', 'Links', def.linkTypes.length],
     ['actions', 'Actions', def.actionTypes.length],
     ['kpis', 'KPIs', def.kpis.length],
@@ -83,7 +83,7 @@ export function OntologyTab() {
         <div className="grid min-h-0 flex-1 grid-cols-[250px_1fr]">
           <aside className="flex min-h-0 flex-col border-r border-ink-800">
             <div className="p-2.5">
-              <input className="field" placeholder="Filter object types" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter object types" />
+              <input className="field" placeholder="Filter twin types" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter twin types" />
             </div>
             <ul className="flex-1 overflow-y-auto px-1.5 pb-2 scroll-thin">
               {def.objectTypes
@@ -108,9 +108,9 @@ export function OntologyTab() {
                   );
                 })}
             </ul>
-            <p className="border-t border-ink-800 px-3 py-2 text-[11px] text-ink-400">Numbers are live objects from the running Console.</p>
+            <p className="border-t border-ink-800 px-3 py-2 text-[11px] text-ink-400">Numbers are live twins from Vision.</p>
           </aside>
-          {type ? <TypeEditor key={type.id} type={type} /> : <Empty title="No object types" />}
+          {type ? <TypeEditor key={type.id} type={type} /> : <Empty title="No twin types" />}
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scroll-thin">
@@ -124,7 +124,7 @@ export function OntologyTab() {
   );
 }
 
-// ───────────────────────── one object type ─────────────────────────
+// ───────────────────────── one twin type ─────────────────────────
 
 function TypeEditor({ type }: { type: ObjectTypeDef }) {
   const def = useWorking();
@@ -161,7 +161,7 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <input
-                aria-label="Object type name"
+                aria-label="Twin type name"
                 className="min-w-0 flex-1 rounded bg-transparent text-[18px] font-semibold outline-none hover:bg-ink-800/60 focus:bg-ink-800"
                 value={type.label}
                 onChange={(e) => editType((t) => (t.label = e.target.value))}
@@ -347,7 +347,7 @@ function TypeLineage({ type }: { type: ObjectTypeDef }) {
             ))}
           </ul>
         ) : (
-          <p className="text-[12px] leading-relaxed text-ink-400">No source feeds this type yet. The Console still runs; objects of this type appear once a source is mapped in Pipelines.</p>
+          <p className="text-[12px] leading-relaxed text-ink-400">No source feeds this type yet. Vision still runs; twins of this type appear once a source is mapped in Pipelines.</p>
         )}
       </Section>
       <Section title="Where it shows">
@@ -540,7 +540,7 @@ function PropertyPanel({ type, propId }: { type: ObjectTypeDef; propId: string }
               {u.where} <span className="text-ink-400">· {u.detail}</span>
             </li>
           ))}
-          {!uses.length && <li className="text-[12px] text-ink-400">Readable through the API and in analyses; not shown in the Console.</li>}
+          {!uses.length && <li className="text-[12px] text-ink-400">Readable through the API and in analyses; not shown in Vision.</li>}
         </ul>
       </Section>
       <div className="px-4 py-3">
@@ -598,7 +598,7 @@ function LinksView() {
   const def = useWorking();
   return (
     <>
-      <Note>How objects relate: which crusher a truck dumps at, which barge a tug tows. The Console and analyses follow these links. Editing arrives with the Pipelines phase.</Note>
+      <Note>How twins relate: which crusher a truck dumps at, which barge a tug tows. Vision and analyses follow these links. Editing arrives with the Pipelines phase.</Note>
       <Table
         head={['Link', 'From', 'To', 'Cardinality', 'Found by']}
         rows={def.linkTypes.map((l) => [l.label, typeLabel(def, l.from), typeLabel(def, l.to), l.cardinality, l.resolve.by === 'property' ? <span className="font-mono text-[11px]">{l.resolve.property}</span> : <span className="font-mono text-[11px]">fn {l.resolve.fn}</span>])}
@@ -638,7 +638,7 @@ function ActionsView() {
           ])}
         />
       ) : (
-        <p className="text-[12px] text-ink-400">No actions yet. Acknowledge an alert in the Console and it appears here.</p>
+        <p className="text-[12px] text-ink-400">No actions yet. Acknowledge an alert in Vision and it appears here.</p>
       )}
     </>
   );
@@ -652,7 +652,7 @@ function KpisView() {
   const site = report?.samples.site?.props;
   return (
     <>
-      <Note>The numbers in the Console's top bar. Each reads one property of the site object, with an optional plan to compare against.</Note>
+      <Note>The numbers in Vision's top bar. Each reads one property of the site object, with an optional plan to compare against.</Note>
       <Table
         head={['KPI', 'Reads', 'Unit', 'Decimals', 'Plan', 'Live']}
         rows={def.kpis.map((k, i) => [

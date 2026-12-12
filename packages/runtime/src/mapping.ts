@@ -72,7 +72,7 @@ export interface CompiledPipeline {
   computed: { path: string; fn: CompiledExpr; uses: (path: string) => boolean }[];
   checks: CompiledCheck[];
   fields: CompiledField[];
-  /** Object types this pipeline may write (one, or every type with the interface). */
+  /** Twin types this pipeline may write (one, or every type with the interface). */
   accepts: (type: string) => boolean;
   /** Set when a step could not be compiled: the pipeline does not run. */
   error?: string;

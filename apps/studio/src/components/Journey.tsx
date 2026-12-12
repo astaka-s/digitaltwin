@@ -3,7 +3,7 @@ import type { SourceDef } from '@platform/contracts';
 import { JOURNEY_STAGES, nextStep, sourceStages, type JourneyAction, type SourceStage } from '../lib/journey';
 import { isLive, useStudio, useWorking } from '../state/studio';
 
-/** The Console, opened at an object when one is given. */
+/** Vision, opened at an object when one is given. */
 export const consoleUrl = (object?: string) => (object ? `../?object=${encodeURIComponent(object)}` : '../');
 
 /** Runs a journey step's action: the tab, dialog or page that does it. */

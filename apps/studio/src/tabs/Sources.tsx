@@ -34,7 +34,7 @@ export function SourcesTab() {
             <Button kind="outline" icon="plus" onClick={() => openDialog('add-source')}>
               Add a source
             </Button>
-            <Button kind="ghost" icon="layers" onClick={() => openDialog('kit')} title="A source with its ontology, pipelines and rules, ready made">
+            <Button kind="ghost" icon="layers" onClick={() => openDialog('kit')} title="A source with its twin types, pipelines and rules, ready made">
               Add a system
             </Button>
           </div>
@@ -71,7 +71,7 @@ export function SourcesTab() {
             );
           })}
         </ul>
-        <p className="border-t border-ink-800 px-3 py-2 text-[11px] leading-relaxed text-ink-400">One source is enough to start. The Console shows whatever is connected and leaves the rest empty.</p>
+        <p className="border-t border-ink-800 px-3 py-2 text-[11px] leading-relaxed text-ink-400">One source is enough to start. Vision shows whatever is connected and leaves the rest empty.</p>
       </aside>
       {src ? (
         <SourceDetail key={src.id} src={src} />

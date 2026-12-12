@@ -58,9 +58,9 @@ export function EmbedsSection() {
             </div>
             {kind !== 'kpis' && (
               <label className="block">
-                <span className="mb-1 block text-ink-200">Object type</span>
+                <span className="mb-1 block text-ink-200">Twin type</span>
                 <Select
-                  label="Embed object type"
+                  label="Embed twin type"
                   value={type}
                   onChange={(v) => {
                     setType(v);

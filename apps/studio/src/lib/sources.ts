@@ -18,7 +18,7 @@ export const manifestOf = (id: string): ConnectorManifest | undefined => catalog
 export const testable = (id: string) => plugins.get(id);
 export const runsInBrowser = (id: string) => !!manifestOf(id)?.runsOn.includes('browser');
 
-/** Agent-run sources are tested by their agent (through the Console that holds the relay link). */
+/** Agent-run sources are tested by their agent (through Vision that holds the relay link). */
 const viaAgent = (connector: string, settings: Record<string, unknown>): SourceDef => ({ id: 'preview', label: 'Preview', connector, settings: withSystem(connector, settings), streams: [], runsOn: 'agent', enabled: true });
 
 /** ERP sources name a system defined under Integrations; its address and sign-in go with the settings. */

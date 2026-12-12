@@ -10,7 +10,7 @@ function Loading({ progress, error }: { progress: number; error?: string }) {
     <div className="grid h-screen place-items-center bg-[#070b10] text-ink-300">
       <div className="w-64 text-center">
         <div className="text-[13px] font-semibold tracking-wide text-ink-100">
-          OculusMining <span className="text-amber">Twin</span>
+          OculusMining <span className="text-amber">Vision</span>
         </div>
         <div className="mt-1 text-[11px]">{error ?? 'Loading site terrain and imagery…'}</div>
         {!error && (

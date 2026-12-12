@@ -81,7 +81,7 @@ export class AgentHub {
   start() {
     this.stopped = false;
     this.reconnect(true);
-    // A worker-driven timer: the Console holding the link is often a background tab.
+    // A worker-driven timer: Vision holding the link is often a background tab.
     this.stopPing ??= steadyInterval(() => this.ping(), 10_000);
   }
 
@@ -393,7 +393,7 @@ export class AgentHub {
   }
 }
 
-/** Studio → the primary Console's AgentHub, over a browser channel (the demo's stand-in for the server API). */
+/** Studio → the primary Vision's AgentHub, over a browser channel (the demo's stand-in for the server API). */
 export type AgentRpc = { agentId: string; call: AgentCall };
 
 const rpcChannel = (ws: string) => `platform.agents.${ws}`;
@@ -417,7 +417,7 @@ export function callBrowserAgent<T = unknown>(workspace: string, req: AgentRpc, 
   return new Promise((resolve, reject) => {
     const ch = new BroadcastChannel(rpcChannel(workspace));
     const id = Math.random().toString(36).slice(2);
-    const t = setTimeout(() => (ch.close(), reject(new Error('The Console did not answer. Open it in another tab: it holds the link to the agents.'))), timeoutMs);
+    const t = setTimeout(() => (ch.close(), reject(new Error('Vision did not answer. Open it in another tab: it holds the link to the agents.'))), timeoutMs);
     ch.onmessage = (e: MessageEvent<{ kind: string; id: string; ok: boolean; result?: T; error?: string }>) => {
       if (e.data?.kind !== 'res' || e.data.id !== id) return;
       clearTimeout(t);

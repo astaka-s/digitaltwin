@@ -10,8 +10,8 @@ import { steadyInterval } from './timer';
  * sending, and the system has no idempotency key): a person checks the ERP and
  * either marks it sent or sends it again. Every step is audited.
  *
- * In the browser demo the items are kept in localStorage, so every Console tab
- * and the Studio see the same outbox; only the primary Console sends.
+ * In the browser demo the items are kept in localStorage, so every Vision tab
+ * and the Studio see the same outbox; only the primary Vision sends.
  */
 
 export type ErpSender = (sys: ErpSystemDef, req: ErpRequest) => Promise<ErpResponse>;

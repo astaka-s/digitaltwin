@@ -11,7 +11,7 @@ import { RelaySection } from './agents/RelaySection';
 export const agentTone = (l: AgentLive | undefined, live: boolean): 'ok' | 'warn' | 'alarm' | 'off' =>
   !live || !l ? 'off' : l.state === 'online' ? 'ok' : l.state === 'pending' ? 'warn' : l.state === 'rejected' ? 'alarm' : 'off';
 export const agentStateText = (l: AgentLive | undefined, live: boolean, paired: boolean) =>
-  !live ? 'Console not open' : !l ? 'publish to start' : l.state === 'online' ? 'online' : l.state === 'pending' ? 'waiting for approval' : l.state === 'rejected' ? 'refused' : paired ? 'offline' : 'not installed yet';
+  !live ? 'Vision not open' : !l ? 'publish to start' : l.state === 'online' ? 'online' : l.state === 'pending' ? 'waiting for approval' : l.state === 'rejected' ? 'refused' : paired ? 'offline' : 'not installed yet';
 
 /**
  * On-site agents: small programs inside the mine network that read the plant

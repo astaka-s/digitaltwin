@@ -56,7 +56,7 @@ export function GuideLauncher() {
           <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-ink-800">
             <span className="flex-1">
               <span className="block text-[12.5px] text-ink-100">Show all options</span>
-              <span className="block text-[11.5px] text-ink-400">{simple ? 'Now: the main page of each step only.' : 'Now: every page, including site agents, cameras, object types and the API.'}</span>
+              <span className="block text-[11.5px] text-ink-400">{simple ? 'Now: the main page of each step only.' : 'Now: every page, including site agents, cameras, twin types and the API.'}</span>
             </span>
             <input type="checkbox" role="switch" checked={!simple} onChange={(e) => setSimple(!e.target.checked)} className="h-4 w-4 accent-amber" aria-label="Show all options" />
           </label>

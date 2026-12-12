@@ -412,7 +412,7 @@ const browserStore = () =>
         set: (v: string) => localStorage.setItem('platform.erp-sandbox', v),
       };
 
-/** The sandbox for this process (in a browser it is kept in localStorage, shared by the Studio and the Console). */
+/** The sandbox for this process (in a browser it is kept in localStorage, shared by the Studio and Vision). */
 export function sandboxFor(_url?: string) {
   return (shared ??= new SandboxErp(browserStore()));
 }

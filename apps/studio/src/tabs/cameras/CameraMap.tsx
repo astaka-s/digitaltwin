@@ -16,7 +16,7 @@ const deg = (r: number) => ((((r * 180) / Math.PI) % 360) + 360) % 360;
 
 /**
  * Top-down site map for placing cameras: the picture is rendered by the
- * running Console from the 3D site, so it shows what is really there. Drag a
+ * running Vision from the 3D site, so it shows what is really there. Drag a
  * camera to move it, drag the handle at the end of its view to aim it and set
  * its range, drag the map to pan, scroll to zoom.
  */
@@ -235,7 +235,7 @@ export function CameraMap({
       </div>
       {!shown && !pic.loading && (
         <div className="pointer-events-none absolute right-2 top-2 max-w-[260px] rounded bg-black/60 px-2 py-1 text-[11px] text-white/80">
-          {pic.error ? 'Open the Console in another tab to see the site under the map.' : 'No picture yet.'}
+          {pic.error ? 'Open Vision in another tab to see the site under the map.' : 'No picture yet.'}
         </div>
       )}
       {drag && drag.kind !== 'pan' && live[drag.id] && (

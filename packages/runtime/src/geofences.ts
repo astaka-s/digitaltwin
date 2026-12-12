@@ -15,7 +15,7 @@ export interface GeofenceStats {
  * Checks every object with a position against the site's geofences as it
  * moves. Entering an exclusion zone opens an alert; going faster than a speed
  * zone's limit opens one (once per pass through the zone). Who is inside each
- * fence is kept for the Studio and the Console.
+ * fence is kept for the Studio and Vision.
  */
 export class GeofenceMonitor {
   private fences: GeofenceDef[] = [];

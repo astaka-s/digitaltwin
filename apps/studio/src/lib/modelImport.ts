@@ -203,7 +203,7 @@ export async function optimise(model: THREE.Object3D, onStep?: (s: string) => vo
   return { glb, triangles, lod, steps };
 }
 
-/** Load an optimised GLB back (what the Console will draw). */
+/** Load an optimised GLB back (what Vision will draw). */
 export async function parseGlb(data: ArrayBuffer): Promise<THREE.Group> {
   const l = new GLTFLoader().setMeshoptDecoder(ThreeMeshoptDecoder);
   return (await l.parseAsync(data, '')).scene;

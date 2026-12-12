@@ -198,7 +198,7 @@ export function MenuBar() {
         item(`Export open alerts (CSV)`, exportOpenAlerts, { disabled: !openCount }),
         item('Export alert history (CSV)', () => void exportHistory(), { disabled: !historyConfigured }),
         sep,
-        item('Open Studio (sources, ontology)', () => window.open('./studio/', '_blank')),
+        item('Open Studio (Source, Atlas, Intelligence)', () => window.open('./studio/', '_blank')),
         item('Reload twin', () => location.reload()),
       ],
     },
@@ -289,7 +289,7 @@ export function MenuBar() {
       >
         <span className="mr-2 flex items-center gap-1.5 pl-1 text-[11.5px] font-semibold text-ink-200">
           <span className="h-2 w-2 rounded-full bg-amber" />
-          OculusMining
+          OculusMining Vision
         </span>
         {menus.map((m) => (
           <div key={m.id} className="relative">
@@ -356,7 +356,7 @@ export function MenuBar() {
         </Dialog>
       )}
       {dialog === 'about' && (
-        <Dialog title="OculusMining · Pit-to-Port Digital Twin" onClose={() => setDialog(null)}>
+        <Dialog title="OculusMining Vision · Pit-to-Port Digital Twin" onClose={() => setDialog(null)}>
           <div className="space-y-2 text-[12px] leading-relaxed text-ink-300">
             <p>A demo digital twin of a coal operation, from the open pit and haul road through the processing plant to the barge port.</p>
             <p>Fleet, production, CCTV detections and alerts are simulated. Alert history is stored in a shared database, so it persists between visits.</p>

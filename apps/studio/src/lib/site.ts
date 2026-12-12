@@ -3,7 +3,7 @@ import type { AssetDef, PackageDef, SiteDef } from '@platform/contracts';
 import { BrowserAssetStore } from '@platform/runtime';
 import { WORKSPACE } from '../state/studio';
 
-/** Files of the Site & 3D library, in this browser (the Console reads the same store). */
+/** Files of the Site & 3D library, in this browser (Vision reads the same store). */
 export const assetStore = new BrowserAssetStore(WORKSPACE);
 
 const EMPTY_SITE = (): SiteDef => ({

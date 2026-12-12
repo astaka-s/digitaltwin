@@ -5,9 +5,9 @@ import { ago, Button, Chip } from '../../components/common';
 import { isLive, useStudio, useWorking } from '../../state/studio';
 
 /**
- * Rules: conditions on objects that open alerts in the Console. Each names an
- * object type or interface and an expression over its properties; live
- * counters come from the running Console.
+ * Rules: conditions on objects that open alerts in Vision. Each names an
+ * twin type or interface and an expression over its properties; live
+ * counters come from Vision.
  */
 export function RulesEditor() {
   const def = useWorking();
@@ -35,7 +35,7 @@ export function RulesEditor() {
           </Button>
         </span>
       </div>
-      {!def.rules.length && <p className="text-[12.5px] text-ink-400">No rules yet. Kits add theirs (Data in › Sources › Add a system), or add one here.</p>}
+      {!def.rules.length && <p className="text-[12.5px] text-ink-400">No rules yet. Kits add theirs (Source › Sources › Add a system), or add one here.</p>}
       <ul className="space-y-2">
         {def.rules.map((r) => {
           const st = live ? report?.rules?.[r.id] : undefined;

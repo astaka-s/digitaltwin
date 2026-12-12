@@ -275,7 +275,7 @@ function PlacementEditor({ p, models, sys, setSys, onDeleted }: { p: PlacementDe
         <Row label="Scale">
           <NumIn label="Scale" className="!w-[80px]" value={p.scale} onChange={(v) => v !== undefined && v > 0 && set((x) => (x.scale = v))} />
         </Row>
-        <Row label="Stands for" hint="The id of an ontology object (e.g. FB-01). Clicking the model in the twin opens it.">
+        <Row label="Stands for" hint="The id of a twin (e.g. FB-01). Clicking the model in the twin opens it.">
           <TextIn label="Object id" mono value={p.objectId} placeholder="no object" onChange={(v) => set((x) => (v.trim() ? (x.objectId = v.trim()) : delete x.objectId))} />
         </Row>
       </div>

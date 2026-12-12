@@ -42,12 +42,12 @@ export interface Use {
 
 const VEHICLE_TAGS = ['haul-truck', 'coal-tipper', 'excavator', 'wheel-loader'];
 
-/** Where the Console (and other consumers) use a type or a property. */
+/** Where Vision (and other consumers) use a type or a property. */
 export function usesOf(def: PackageDef, t: ObjectTypeDef, prop?: string): Use[] {
   const out: Use[] = [];
   const p = prop ? t.properties.find((x) => x.id === prop) : undefined;
   const onCard = prop ? p?.cardOrder !== undefined : t.properties.some((x) => x.cardOrder !== undefined);
-  if (onCard) out.push({ where: 'Object card', detail: 'Console inspector when the object is selected' });
+  if (onCard) out.push({ where: 'Object card', detail: 'Vision inspector when the object is selected' });
   if (VEHICLE_TAGS.includes(t.id) && (!prop || p?.cardOrder !== undefined || ['speedKmh', 'phase', 'status'].includes(prop))) {
     out.push({ where: 'Vehicle tags', detail: 'Floating tags above machines in 3D' });
   }
@@ -66,7 +66,7 @@ export function usesOf(def: PackageDef, t: ObjectTypeDef, prop?: string): Use[] 
 
 const dedupe = (u: Use[]) => u.filter((x, i) => u.findIndex((y) => y.where === x.where && y.detail === x.detail) === i);
 
-/** Object types a stream feeds. */
+/** Twin types a stream feeds. */
 export const typesOfStream = (def: PackageDef, source: string, stream: string) =>
   [...new Set(def.mappings.filter((m) => m.source === source && m.stream === stream).map((m) => m.objectType))];
 
@@ -84,7 +84,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Object type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system';
+  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -121,11 +121,11 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   for (const [id, t] of dt) {
     const o = pt.get(id);
     if (!o) {
-      out.push({ area: 'Object type', kind: 'added', label: t.label });
+      out.push({ area: 'Twin type', kind: 'added', label: t.label });
       continue;
     }
     const top = fieldChanges(o, t, ['properties']);
-    if (top.length) out.push({ area: 'Object type', kind: 'changed', label: t.label, detail: top.join('; ') });
+    if (top.length) out.push({ area: 'Twin type', kind: 'changed', label: t.label, detail: top.join('; ') });
     const op = byId(o.properties);
     const np = byId(t.properties);
     for (const [pid, p] of np) {
@@ -135,7 +135,7 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
     }
     for (const [pid, p] of op) if (!np.has(pid)) out.push({ area: 'Property', kind: 'removed', label: `${t.label} · ${p.label}` });
   }
-  for (const [id, t] of pt) if (!dt.has(id)) out.push({ area: 'Object type', kind: 'removed', label: t.label });
+  for (const [id, t] of pt) if (!dt.has(id)) out.push({ area: 'Twin type', kind: 'removed', label: t.label });
   const coll = <T extends { id: string; label?: string }>(area: Change['area'], a: T[], b: T[]) => {
     const ma = byId(a);
     const mb = byId(b);
@@ -285,7 +285,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
       // A mapping to an interface updates objects of every type that has it.
       const impl = def.objectTypes.filter((x) => x.interfaces?.includes(iface.id));
       if (m.mode !== 'patch') out.push({ level: 'error', where, message: `A mapping to the ${iface.label} interface can only update existing objects: set it to "Update only".` });
-      if (!impl.length) out.push({ level: 'warning', where, message: `No object type has the ${iface.label} interface.` });
+      if (!impl.length) out.push({ level: 'warning', where, message: `No twin type has the ${iface.label} interface.` });
       for (const f of m.fields) {
         const lacking = impl.filter((x) => !x.properties.some((p) => p.id === f.property));
         if (lacking.length) out.push({ level: 'error', where, message: `Writes "${f.property}", which ${lacking.map((x) => x.label).join(', ')} ${lacking.length === 1 ? 'does' : 'do'} not have.` });
@@ -298,7 +298,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     }
     const t = types.get(m.objectType);
     if (!t) {
-      out.push({ level: 'error', where, message: `Writes to object type "${m.objectType}", which does not exist.` });
+      out.push({ level: 'error', where, message: `Writes to twin type "${m.objectType}", which does not exist.` });
       continue;
     }
     const step = (what: string, src: string | undefined) => {
@@ -361,7 +361,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     }
   for (const a of def.actionTypes) {
     const where = `Action ${a.label}`;
-    if (!types.has(a.objectType) && !def.interfaces.some((i) => i.id === a.objectType)) out.push({ level: 'error', where, message: `Acts on "${a.objectType}", which is neither an object type nor an interface.` });
+    if (!types.has(a.objectType) && !def.interfaces.some((i) => i.id === a.objectType)) out.push({ level: 'error', where, message: `Acts on "${a.objectType}", which is neither a twin type nor an interface.` });
     const wb = a.writeBack;
     if (!wb) continue;
     const sys = def.integrations?.erpSystems?.find((x) => x.id === wb.system);
@@ -477,7 +477,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
       if (!f.label.trim()) out.push({ level: 'error', where, message: 'Needs a name.' });
       if (f.points.length < 3) out.push({ level: 'error', where, message: 'Needs at least 3 corners.' });
       if (f.kind === 'speed' && !(f.speedLimit !== undefined && f.speedLimit > 0)) out.push({ level: 'error', where, message: 'A speed zone needs a speed limit.' });
-      for (const t of f.objectTypes ?? []) if (!types.has(t)) out.push({ level: 'error', where, message: `Applies to "${t}", which is not an object type.` });
+      for (const t of f.objectTypes ?? []) if (!types.has(t)) out.push({ level: 'error', where, message: `Applies to "${t}", which is not a twin type.` });
     }
     if (!(sd.crs.zone >= 1 && sd.crs.zone <= 60)) out.push({ level: 'error', where: 'Site coordinates', message: 'The UTM zone must be between 1 and 60.' });
     if (sd.crs.localGrid && !(sd.crs.localGrid.scale > 0)) out.push({ level: 'error', where: 'Site coordinates', message: 'The mine grid scale must be more than 0.' });
@@ -493,7 +493,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     if (!a.keyFingerprint && a.pairing && a.pairing.expiresAt < Date.now()) out.push({ level: 'warning', where, message: 'Its pairing code has expired: make a new one to install it.' });
     if (a.bufferMb !== undefined && !(a.bufferMb >= 10)) out.push({ level: 'error', where, message: 'The buffer needs at least 10 MB.' });
   }
-  if ((def.agents ?? []).length && !def.relay?.url?.trim()) out.push({ level: 'warning', where: 'Relay', message: 'Agents need a relay address to connect (Data in › Site agents).' });
+  if ((def.agents ?? []).length && !def.relay?.url?.trim()) out.push({ level: 'warning', where: 'Relay', message: 'Agents need a relay address to connect (Source › Site agents).' });
   if (def.relay?.url?.trim()) {
     const u = def.relay.url.trim();
     if (!/^wss?:\/\/[^/\s]+/i.test(u)) out.push({ level: 'error', where: 'Relay', message: 'The relay address starts with wss:// (or ws:// on this computer).' });

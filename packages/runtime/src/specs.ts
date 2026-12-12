@@ -2,7 +2,7 @@ import type { ObjectTypeDef, PackageDef, PropertyDef } from '@platform/contracts
 import { EVENT_TYPES } from './events';
 
 /**
- * API descriptions generated from the ontology, so they always match it:
+ * API descriptions generated from the Atlas, so they always match it:
  * OpenAPI 3.1 (REST), GraphQL SDL, OData v4 $metadata, and a typed
  * TypeScript client. Adding a property in the Studio adds it everywhere.
  */
@@ -40,7 +40,7 @@ export function openApi(def: PackageDef, serverUrl = 'https://api.example.com'):
     Error: { type: 'object', properties: { error: { type: 'object', properties: { code: { type: 'string' }, message: { type: 'string' } } } } },
   };
   const paths: Record<string, unknown> = {
-    '/v1/types': { get: { summary: 'Object types you can read', tags: ['Ontology'], responses: { 200: { description: 'Types with their properties' } } } },
+    '/v1/types': { get: { summary: 'Twin types you can read', tags: ['Atlas'], responses: { 200: { description: 'Types with their properties' } } } },
     '/v1/kpis': { get: { summary: 'Site KPIs with plan', tags: ['KPIs'], responses: { 200: { description: 'KPIs' } } } },
     '/v1/events/types': { get: { summary: 'Event types for webhooks', tags: ['Events'], responses: { 200: { description: 'Event types' } } } },
   };

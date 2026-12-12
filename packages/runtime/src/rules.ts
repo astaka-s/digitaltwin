@@ -3,7 +3,7 @@ import { compileExpr, isTruthy, type Compiled } from './expr';
 import type { ObjectStore } from './objectStore';
 
 /**
- * Rules: conditions on objects that open alerts. A rule names an object type
+ * Rules: conditions on objects that open alerts. A rule names a twin type
  * (or an interface, for every type that has it) and an expression over the
  * object's properties, e.g. `driverState == "sleeping"` or
  * `coolantTemp >= 105`. When it has been true for `forSeconds` an Alert
@@ -46,7 +46,7 @@ export class RulesEngine {
   readonly stats = new Map<string, RuleStats>();
   private seq = 0;
   private off: () => void;
-  /** The id people see (a shown id edited in the Console), for titles. */
+  /** The id people see (a shown id edited in Vision), for titles. */
   shownId: (o: ObjectRecord) => string = (o) => (typeof o.props.displayId === 'string' && o.props.displayId ? o.props.displayId : o.id);
 
   constructor(private objects: ObjectStore) {

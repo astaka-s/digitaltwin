@@ -14,7 +14,7 @@ const areaOf = (pts: [number, number][]) => Math.abs(pts.reduce((s, [x, z], i) =
 /**
  * Areas drawn on the site. Exclusion zones alert when a vehicle enters;
  * speed zones alert when one goes over the limit inside; named areas are
- * for reference. The running Console checks every position as it changes.
+ * for reference. The running Vision checks every position as it changes.
  */
 export function GeofencesSection({ selected, select }: { selected: string | null; select: (id: string | null) => void }) {
   const def = useWorking();
@@ -52,7 +52,7 @@ export function GeofencesSection({ selected, select }: { selected: string | null
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto max-w-2xl text-[12.5px] leading-relaxed text-ink-300">
-          Draw exclusion zones (a vehicle inside raises an alert), speed zones (going over the limit inside raises one) and named areas. Alerts appear in the Console with the vehicle and the fence, once per pass through the area.
+          Draw exclusion zones (a vehicle inside raises an alert), speed zones (going over the limit inside raises one) and named areas. Alerts appear in Vision with the vehicle and the fence, once per pass through the area.
         </p>
         {drawing ? (
           <>
@@ -335,10 +335,10 @@ function FenceEditor({ f, inside, live, onDeleted }: { f: GeofenceDef; inside?: 
         </Row>
         <div className="mt-2 rounded-md bg-ink-900/70 px-2.5 py-2 text-[11.5px]">
           {!live ? (
-            <span className="text-ink-400">Open the Console to see who is inside.</span>
+            <span className="text-ink-400">Open Vision to see who is inside.</span>
           ) : inside ? (
             <span className="text-ink-200">
-              Now inside: {inside.ids.length ? inside.ids.join(', ') : 'nobody'} · {inside.entries} entries, {inside.alerts} alerts since the Console started
+              Now inside: {inside.ids.length ? inside.ids.join(', ') : 'nobody'} · {inside.entries} entries, {inside.alerts} alerts since Vision started
             </span>
           ) : (
             <span className="text-ink-400">Publish to start checking this area.</span>

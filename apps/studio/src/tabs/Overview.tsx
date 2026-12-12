@@ -8,8 +8,8 @@ import { sampleObject, sourceStages, type JourneyAction } from '../lib/journey';
 import { useJourneyAction } from '../components/Journey';
 
 /**
- * Overview: the whole chain on one screen. Sources feed object types through
- * mappings; object types feed the apps. Lines are live when data flows.
+ * Overview: the whole chain on one screen. Sources feed twin types through
+ * mappings; twin types feed the apps. Lines are live when data flows.
  */
 export function OverviewTab() {
   const def = useWorking();
@@ -39,12 +39,12 @@ export function OverviewTab() {
   const allMapped = stages.length > 0 && stages.every((st) => st[1].state === 'done');
   const anyLive = live && report?.definitionVersion === published.version && stages.some((st) => st[3].state === 'done');
   const steps: { done: boolean; label: string; sub: string; tab?: TabId; run?: JourneyAction; later?: string }[] = [
-    { done: anyConnected, label: 'Connect a data source', sub: anyConnected ? 'Records are arriving.' : def.sources.length ? (live ? 'No source is sending records yet.' : 'Open the Console to check that records arrive.') : 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources', run: def.sources.length ? undefined : { kind: 'add-source' } },
+    { done: anyConnected, label: 'Connect a data source', sub: anyConnected ? 'Records are arriving.' : def.sources.length ? (live ? 'No source is sending records yet.' : 'Open Vision to check that records arrive.') : 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources', run: def.sources.length ? undefined : { kind: 'add-source' } },
     { done: (def.agents ?? []).some((a) => !!a.keyFingerprint), label: 'Install an on-site agent (optional)', sub: 'For PLCs (OPC UA, Modbus), site databases and RTSP cameras inside the mine network.', tab: 'agents' },
     { done: allMapped, label: 'Map it to objects', sub: allMapped ? 'Every source feeds objects.' : 'Say which records are about which trucks, crushers, barges.', tab: 'pipelines' },
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
     { done: !draft && errors === 0, label: 'Publish', sub: draft ? `${changes} change${changes === 1 ? '' : 's'} waiting${errors ? `, ${errors} problem${errors === 1 ? '' : 's'} to fix first` : ''}.` : `v${published.version} is live.`, run: { kind: 'publish' } },
-    { done: !!anyLive, label: 'See it live', sub: anyLive ? 'Objects change in the Console as records arrive.' : live ? 'Waiting for records to change objects.' : 'Open the Console: sources start there.', run: { kind: 'console', object: sampleObject(report, [...new Set(def.mappings.map((m) => m.objectType))]) } },
+    { done: !!anyLive, label: 'See it live', sub: anyLive ? 'Twins change in Vision as records arrive.' : live ? 'Waiting for records to change twins.' : 'Open Vision: sources start there.', run: { kind: 'console', object: sampleObject(report, [...new Set(def.mappings.map((m) => m.objectType))]) } },
     { done: !!def.site?.placements.length || def.objectTypes.some((t) => t.render3d?.kind === 'model'), label: 'Place 3D assets', sub: 'Models, imagery, geofences and the site coordinate system.', tab: 'site3d' },
     { done: !!def.cameras?.length, label: 'Place cameras and tune AI', sub: 'Position, view, streams and masks; detection rules and review.', tab: 'cameras' },
     { done: def.sources.some((x) => x.id.startsWith('driver-monitoring')), label: 'Add driver monitoring (optional)', sub: 'In-cab cameras (drowsiness, phone, seatbelt) and engine data, with operators and alert rules.', run: { kind: 'kit' } },
@@ -58,15 +58,15 @@ export function OverviewTab() {
         <Stat label="Live version" value={`v${published.version}`} sub={`${ago(published.publishedAt)} · ${published.publishedBy}`} />
         <Stat label="Draft" value={changes} sub={changes ? (errors ? `${errors} problem(s) to fix` : 'ready to publish') : 'no unpublished changes'} tone={changes ? (errors ? 'alarm' : 'warn') : undefined} />
         <Stat label="Sources" value={def.sources.length} sub={live ? `${Math.round(stats.rate).toLocaleString()} records/s` : 'no runtime open'} tone={live ? 'ok' : undefined} />
-        <Stat label="Live objects" value={live ? stats.objects.toLocaleString() : '—'} sub={report ? `reported ${ago(report.at)}` : 'open the Console to see'} />
-        <Stat label="Object types fed" value={`${stats.fedTypes}/${def.objectTypes.length}`} sub="the rest wait for a source" />
+        <Stat label="Live twins" value={live ? stats.objects.toLocaleString() : '—'} sub={report ? `reported ${ago(report.at)}` : 'open Vision to see'} />
+        <Stat label="Twin types fed" value={`${stats.fedTypes}/${def.objectTypes.length}`} sub="the rest wait for a source" />
         <Stat label="Properties fed" value={`${Math.round(((stats.props - stats.notFed) / Math.max(1, stats.props)) * 100)}%`} sub={`${stats.notFed} of ${stats.props} not fed yet`} />
       </div>
 
       <FlowMap />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <Card title="Setup" icon="check" right={<span className="text-[11px] text-ink-400">Skip any step: the Console shows what it has</span>}>
+        <Card title="Setup" icon="check" right={<span className="text-[11px] text-ink-400">Skip any step: Vision shows what it has</span>}>
           <ol className="divide-y divide-ink-800">
             {steps.map((s) => (
               <li key={s.label}>
@@ -104,11 +104,11 @@ export function OverviewTab() {
           </ol>
           {report && (
             <div className="border-t border-ink-800 px-3.5 py-2 text-[11px] text-ink-400">
-              Console is running v{report.definitionVersion}
+              Vision is running v{report.definitionVersion}
               {report.definitionVersion !== published.version && live ? ' (updating…)' : ''}
               {' · '}
               <button className="text-cctv hover:underline" onClick={() => select(null, 'ontology')}>
-                Edit the ontology
+                Edit the Atlas
               </button>
             </div>
           )}
@@ -137,7 +137,7 @@ function FlowMap() {
   const fed = useMemo(() => new Set(def.mappings.map((m) => m.objectType)), [def]);
   const types = useMemo(() => [...def.objectTypes].sort((a, b) => Number(fed.has(b.id)) - Number(fed.has(a.id))), [def, fed]);
   const APPS = [
-    { id: 'console', label: 'Console', sub: 'Cards, 3D scene, KPIs, alerts', icon: 'globe', href: '../' },
+    { id: 'console', label: 'Vision', sub: 'Cards, 3D scene, KPIs, alerts', icon: 'globe', href: '../' },
     { id: 'api', label: 'API & integrations', sub: 'REST API, webhooks, embeds', icon: 'link', tab: 'integrations' as TabId },
     { id: 'intel', label: 'Intelligence', sub: 'Forecasts, what-ifs · Phase 9', icon: 'graph' },
   ];
@@ -158,7 +158,7 @@ function FlowMap() {
         return `M${a.x},${a.y} C${m},${a.y} ${m},${b.y} ${b.x},${b.y}`;
       };
       const out: Line[] = [];
-      // One line per source into the ontology block, one bundle out to the Console.
+      // One line per source into the Atlas block, one bundle out to Vision.
       const o1 = pos('ontology', 'l');
       for (const src of def.sources) {
         const a = pos(`src:${src.id}`, 'r');
@@ -176,7 +176,7 @@ function FlowMap() {
   }, [def, fed, live, types]);
 
   return (
-    <Card title="How data flows" icon="flow" right={<span className="text-[11px] text-ink-400">{live ? 'Moving lines: data arriving now' : 'Open the Console to see data move'}</span>}>
+    <Card title="How data flows" icon="flow" right={<span className="text-[11px] text-ink-400">{live ? 'Moving lines: data arriving now' : 'Open Vision to see data move'}</span>}>
       <div ref={box} className="relative grid grid-cols-[1fr_1.6fr_1fr] gap-10 px-4 py-4">
         <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
           {lines.map((l, i) => (
@@ -194,7 +194,7 @@ function FlowMap() {
             + Add a source (API, MQTT, file, database…)
           </button>
         </Column>
-        <Column title={`Ontology · ${def.objectTypes.length} object types · ${def.mappings.length} mappings in`}>
+        <Column title={`Atlas · ${def.objectTypes.length} twin types · ${def.mappings.length} mappings in`}>
           <div data-node="ontology" className="relative z-10 grid grid-cols-2 gap-1.5 rounded-xl border border-ink-700/70 bg-ink-900/80 p-2">
             {types.map((t) => (
               <button

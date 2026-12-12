@@ -158,7 +158,7 @@ export function TopKpiBar() {
           </div>
           <div className="leading-tight">
             <div className="text-[13px] font-semibold tracking-wide whitespace-nowrap">
-              OculusMining <span className="text-amber">Twin</span>
+              OculusMining <span className="text-amber">Vision</span>
             </div>
             <div className="text-[10px] text-ink-400 whitespace-nowrap">Block A · Pit-to-Port Command</div>
           </div>

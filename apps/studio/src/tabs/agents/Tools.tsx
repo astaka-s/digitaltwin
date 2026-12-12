@@ -43,7 +43,7 @@ export function AgentTools({ agentId, online }: { agentId: string; online: boole
     <Card
       title="Tools"
       icon="gauge"
-      right={!online && <span className="text-[11px] text-ink-400">Need the agent online (and the Console open)</span>}
+      right={!online && <span className="text-[11px] text-ink-400">Need the agent online (and Vision open)</span>}
     >
       <div className="p-3.5 text-[12px]">
         <div className="flex flex-wrap items-center gap-1.5">

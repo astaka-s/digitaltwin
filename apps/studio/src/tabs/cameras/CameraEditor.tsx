@@ -139,7 +139,7 @@ export function CameraEditor({ cam, onDeleted }: { cam: CameraDef; onDeleted: ()
                       <input type="checkbox" checked={!!stream.transcode} onChange={(e) => setStream((s) => (s.transcode = e.target.checked || undefined))} /> convert to H.264
                     </label>
                   </div>
-                  {!(def.agents ?? []).length && <p className="mt-1 text-[11px] text-ink-400">No agents yet: add one under Data in › Site agents.</p>}
+                  {!(def.agents ?? []).length && <p className="mt-1 text-[11px] text-ink-400">No agents yet: add one under Source › Site agents.</p>}
                 </Row>
               )}
               {stream.kind === 'rtsp' && (
@@ -181,7 +181,7 @@ export function CameraEditor({ cam, onDeleted }: { cam: CameraDef; onDeleted: ()
           <Row label="Recordings" hint="Link to this camera in the video management system (VMS).">
             <TextIn label="Recordings link" mono value={cam.vmsUrl} placeholder="https://vms.site/cameras/…" onChange={(v) => set((c) => (c.vmsUrl = v.trim() || undefined))} />
           </Row>
-          {moved && <p className="mt-2 text-[11px] text-warn">Changed in the draft. The Console shows the published camera until you publish.</p>}
+          {moved && <p className="mt-2 text-[11px] text-warn">Changed in the draft. Vision shows the published camera until you publish.</p>}
         </div>
       </Card>
       <Preview cam={cam} engineClasses={[...new Set((def.vaEngines ?? []).flatMap((e) => e.classes.map((c) => c.class)))]} />
@@ -249,7 +249,7 @@ function Preview({ cam, engineClasses }: { cam: CameraDef; engineClasses: string
           ) : still.image ? (
             <img src={still.image} alt={`${cam.id} view`} className="absolute inset-0 h-full w-full object-cover" />
           ) : (
-            <div className="absolute inset-0 grid place-items-center p-6 text-center text-[12px] text-white/70">{still.loading ? 'Getting the picture from the Console…' : (still.error ?? 'No picture.')}</div>
+            <div className="absolute inset-0 grid place-items-center p-6 text-center text-[12px] text-white/70">{still.loading ? 'Getting the picture from Vision…' : (still.error ?? 'No picture.')}</div>
           )}
           <svg
             ref={overlay}

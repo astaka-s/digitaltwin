@@ -16,7 +16,7 @@ export interface DmsKitOptions {
   feed: DmsFeedKind;
   /** Connection settings for MQTT (url, username, password) or the webhook (secret). */
   settings?: Record<string, unknown>;
-  /** Object types that carry an in-cab unit. */
+  /** Twin types that carry an in-cab unit. */
   objectTypes: string[];
   /** Rule id → on/off and severity (defaults from DMS_RULES). */
   rules?: Record<string, { enabled: boolean; severity?: RuleDef['severity'] }>;
@@ -134,7 +134,7 @@ export const DMS_RULES: RuleDef[] = [
   { id: 'operator-fatigue', label: 'Operator needs a rest', objectType: OPERATOR_TYPE, when: 'fatigueScore >= 75 && onShift == true', severity: 'warning', autoClear: true, enabled: true, message: '{name} ({vehicleId}) has a fatigue score of {fatigueScore} after {hoursOnShift} h. Arrange a rest break.' },
 ];
 
-/** What goes where: stream → object type, the key, and fields. */
+/** What goes where: stream → twin type, the key, and fields. */
 function mappings(src: string, minConfidence: number): MappingDef[] {
   const m = (stream: string, objectType: string, key: string, mode: MappingDef['mode'], fields: [string, string][], extra: Partial<MappingDef> = {}): MappingDef => ({
     id: `${src}-${stream}`,
@@ -228,7 +228,7 @@ export function dmsSource(id: string, opts: DmsKitOptions): SourceDef {
 export function dmsKitBlocked(def: PackageDef, opts: DmsKitOptions): string | null {
   if (!opts.objectTypes.length) return 'Choose at least one vehicle type with an in-cab unit.';
   const missing = opts.objectTypes.filter((t) => !def.objectTypes.some((x) => x.id === t));
-  if (missing.length) return `Unknown object types: ${missing.join(', ')}`;
+  if (missing.length) return `Unknown twin types: ${missing.join(', ')}`;
   const clash = def.objectTypes.find((t) => t.id === OPERATOR_TYPE && t.properties.some((x) => x.id === 'name') === false);
   if (clash) return 'There is already an "operator" type that is not a person.';
   return null;
@@ -265,7 +265,7 @@ export function applyDmsKit(input: PackageDef, opts: DmsKitOptions): { def: Pack
 
   if (!def.objectTypes.some((t) => t.id === OPERATOR_TYPE)) {
     def.objectTypes.push(OPERATOR_TYPE_DEF);
-    changes.push('Added the object type “Operator” (drivers and machine operators)');
+    changes.push('Added the twin type “Operator” (drivers and machine operators)');
   }
   def.dataPackages = [...(def.dataPackages ?? []).filter((x) => !DMS_PACKAGES.some((y) => y.id === x.id && x.appliesTo.join() === y.appliesTo.join())), ...DMS_PACKAGES];
   if (!def.linkTypes.some((l) => l.id === DMS_LINK.id)) {

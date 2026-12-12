@@ -28,7 +28,7 @@ export const STREAM_KINDS = [
   { value: 'rtsp', label: 'RTSP (needs on-site agent)' },
 ] as const;
 
-/** A picture from the running Console (camera view, detection still, site map). */
+/** A picture from Vision (camera view, detection still, site map). */
 export function useConsoleImage(req: MediaRequest | null, refreshMs = 0) {
   const key = req ? JSON.stringify(req) : '';
   const [state, setState] = useState<{ image: string | null; error?: string; loading: boolean; key: string }>({ image: null, loading: !!req, key });

@@ -1,7 +1,7 @@
 /**
  * Pictures from a running runtime for the Studio: a camera's current view, the
  * still kept for a detection, and a top-down map of the site. In the demo the
- * primary Console answers over a browser channel; with the server runtime the
+ * primary Vision answers over a browser channel; with the server runtime the
  * same requests go to its media service (camera snapshots via the agent).
  */
 export type MediaRequest =
@@ -33,7 +33,7 @@ export function callBrowserMedia(workspace: string, req: MediaRequest, timeoutMs
   return new Promise((resolve, reject) => {
     const ch = new BroadcastChannel(channel(workspace));
     const id = Math.random().toString(36).slice(2);
-    const t = setTimeout(() => (ch.close(), reject(new Error('The Console did not answer. Open it in another tab.'))), timeoutMs);
+    const t = setTimeout(() => (ch.close(), reject(new Error('Vision did not answer. Open it in another tab.'))), timeoutMs);
     ch.onmessage = (e: MessageEvent<{ kind: string; id: string; res: MediaResponse }>) => {
       if (e.data?.kind !== 'res' || e.data.id !== id) return;
       clearTimeout(t);

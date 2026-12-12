@@ -4,10 +4,10 @@ import { check } from './check';
 import { diff, vaEngineOf } from './model';
 
 /**
- * The journey from a source to the Console, worked out from live data rather
+ * The journey from a source to Vision, worked out from live data rather
  * than from what exists: a source is connected when records arrive, mapped when
  * a mapping reads it, published when the live version has it as drafted, and
- * live when its records change objects in a running Console.
+ * live when its records change objects in a running Vision.
  */
 
 export type StageId = 'connected' | 'mapped' | 'published' | 'live';
@@ -35,8 +35,8 @@ export function sourceStages(src: SourceDef, def: PackageDef, published: Publish
   let connected: SourceStage;
   if (!src.enabled) connected = { id: 'connected', label: 'Connected', state: 'todo', note: 'Paused' };
   else if (!inPublished) connected = { id: 'connected', label: 'Connected', state: 'unknown', note: 'Starts once published' };
-  else if (!live) connected = { id: 'connected', label: 'Connected', state: 'unknown', note: 'Open the Console to check' };
-  else if (!status) connected = { id: 'connected', label: 'Connected', state: 'unknown', note: 'The Console is starting it' };
+  else if (!live) connected = { id: 'connected', label: 'Connected', state: 'unknown', note: 'Open Vision to check' };
+  else if (!status) connected = { id: 'connected', label: 'Connected', state: 'unknown', note: 'Vision is starting it' };
   else if (status.state === 'down' || status.state === 'degraded') connected = { id: 'connected', label: 'Connected', state: 'problem', note: status.lastError ?? status.state };
   else if (status.lastSeen && Date.now() - status.lastSeen < RECENT_MS) connected = { id: 'connected', label: 'Connected', state: 'done', note: `${Math.max(1, Math.round(status.rate)).toLocaleString()} records/s` };
   else connected = { id: 'connected', label: 'Connected', state: 'todo', note: status.lastSeen ? 'No records in the last 30 s' : 'No records yet' };
@@ -52,8 +52,8 @@ export function sourceStages(src: SourceDef, def: PackageDef, published: Publish
 
   let liveStage: SourceStage;
   if (!inPublished || (!pubMaps.length && !va)) liveStage = { id: 'live', label: 'Live', state: 'todo', note: 'After publishing' };
-  else if (!live) liveStage = { id: 'live', label: 'Live', state: 'unknown', note: 'Open the Console' };
-  else if (report!.definitionVersion !== published.version) liveStage = { id: 'live', label: 'Live', state: 'unknown', note: `Console loading v${published.version}` };
+  else if (!live) liveStage = { id: 'live', label: 'Live', state: 'unknown', note: 'Open Vision' };
+  else if (report!.definitionVersion !== published.version) liveStage = { id: 'live', label: 'Live', state: 'unknown', note: `Vision loading v${published.version}` };
   else if (va) liveStage = { id: 'live', label: 'Live', state: connected.state === 'done' ? 'done' : 'todo', note: connected.state === 'done' ? 'Detections arriving' : 'No detections yet' };
   else if (written > 0) liveStage = { id: 'live', label: 'Live', state: 'done', note: `${written.toLocaleString()} updates` };
   else if (received > 0) liveStage = { id: 'live', label: 'Live', state: 'problem', note: 'Records arrive, none written: check the id field and checks' };
@@ -83,9 +83,9 @@ export interface NextStep {
   tone: 'todo' | 'problem' | 'wait' | 'ok';
 }
 
-export const JOURNEY_STAGES = ['Data in', 'Meaning', 'Check', 'Publish', 'Live'];
+export const JOURNEY_STAGES = ['Source', 'Atlas', 'Check', 'Publish', 'Live'];
 
-/** One object to open the Console at: the latest sample of a type fed by the source (or any). */
+/** One object to open Vision at: the latest sample of a type fed by the source (or any). */
 export function sampleObject(report: RuntimeReport | null, types: string[]): string | undefined {
   for (const t of types) if (report?.samples[t]) return report.samples[t].id;
   return undefined;
@@ -116,9 +116,9 @@ export function nextStep(def: PackageDef, draft: PackageDef | null, published: P
     };
   }
   if (errors) return { stage: 2, title: `Fix ${errors} problem${errors === 1 ? '' : 's'} before publishing`, detail: 'The review lists each one with a link to it.', action: { label: 'Review problems', do: { kind: 'publish' } }, done, tone: 'problem' };
-  if (draft) return { stage: 3, title: `Publish ${changes} change${changes === 1 ? '' : 's'}`, detail: `The Console keeps running v${published.version} until you do.`, action: { label: 'Review and publish', do: { kind: 'publish' } }, done, tone: 'todo' };
-  if (!live) return { stage: 4, title: `Open the Console to run v${published.version}`, detail: 'Sources start in the Console; this page then shows what arrives.', action: { label: 'Open Console', do: { kind: 'console' } }, done, tone: 'todo' };
-  if (report!.definitionVersion !== published.version) return { stage: 4, title: `The Console is loading v${published.version}…`, done, tone: 'wait' };
+  if (draft) return { stage: 3, title: `Publish ${changes} change${changes === 1 ? '' : 's'}`, detail: `Vision keeps running v${published.version} until you do.`, action: { label: 'Review and publish', do: { kind: 'publish' } }, done, tone: 'todo' };
+  if (!live) return { stage: 4, title: `Open Vision to run v${published.version}`, detail: 'Sources start in Vision; this page then shows what arrives.', action: { label: 'Open Vision', do: { kind: 'console' } }, done, tone: 'todo' };
+  if (report!.definitionVersion !== published.version) return { stage: 4, title: `Vision is loading v${published.version}…`, done, tone: 'wait' };
 
   const broken = enabled.find((x) => x.st[0].state === 'problem');
   if (broken) return { stage: 4, title: `${broken.s.label}: ${broken.st[0].note}`, detail: 'Its objects keep their last values until it sends again.', action: { label: 'Open the source', do: { kind: 'source', id: broken.s.id } }, done, tone: 'problem' };
@@ -137,7 +137,7 @@ export function nextStep(def: PackageDef, draft: PackageDef | null, published: P
     stage: 4,
     title: `Live: ${objects.toLocaleString()} objects, ${Math.round(rate).toLocaleString()} records/s`,
     detail: 'Next, extend it: another system, cameras, the ERP.',
-    action: { label: 'See it in the Console', do: { kind: 'console', object: sampleObject(report, types) } },
+    action: { label: 'See it in Vision', do: { kind: 'console', object: sampleObject(report, types) } },
     also: def.sources.some((s) => s.connector === 'dms-demo' || s.id.startsWith('driver-monitoring')) ? undefined : { label: 'Add driver monitoring', do: { kind: 'kit' } },
     done,
     tone: 'ok',

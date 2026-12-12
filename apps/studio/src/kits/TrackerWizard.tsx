@@ -143,7 +143,7 @@ export function TrackerWizard({ onClose }: { onClose: () => void }) {
                 {blocked && <Note tone="alarm">{blocked}</Note>}
                 {problems.length > 0 && <Note tone="alarm">Can’t publish yet: {problems.slice(0, 3).map((p) => p.message).join(' · ')}</Note>}
                 {existing && <Note tone="info">A tracker source is already set up; this replaces it with the trackers above.</Note>}
-                <p className="text-[12px] text-ink-400">Everything stays editable afterwards: the source under Data in, the mapping under Meaning, the alerts under Outputs.</p>
+                <p className="text-[12px] text-ink-400">Everything stays editable afterwards: the source under Source, the mapping under Atlas, the alerts under Intelligence.</p>
               </section>
             )}
             {step === 'live' && <LiveStep version={published} truckId={truck.truckId} />}
@@ -267,7 +267,7 @@ function ConnectStep({ opts, set, samples, setSamples }: StepProps & { samples: 
       {opts.feed === 'mqtt' && m && (
         <div className="mb-3 max-w-xl">
           <SchemaForm manifest={m} value={{ ...src.settings }} onChange={(v) => set({ settings: v })} secretPrefix={TRACKER_SOURCE} />
-          <p className="mt-1 text-[11.5px] text-ink-400">The broker must accept WebSocket connections (wss://). A broker inside the site network is reached through a site agent: set that up under Data in › Site agents (all options).</p>
+          <p className="mt-1 text-[11.5px] text-ink-400">The broker must accept WebSocket connections (wss://). A broker inside the site network is reached through a site agent: set that up under Source › Site agents (all options).</p>
         </div>
       )}
       <div className="mb-4 flex items-center gap-3">

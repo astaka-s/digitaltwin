@@ -117,7 +117,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
           >
             Discard draft
           </Button>
-          <span className="ml-auto text-[11.5px] text-ink-400">{errors.length ? `Fix ${errors.length} problem${errors.length > 1 ? 's' : ''} to publish` : 'Every open Console picks this up live'}</span>
+          <span className="ml-auto text-[11.5px] text-ink-400">{errors.length ? `Fix ${errors.length} problem${errors.length > 1 ? 's' : ''} to publish` : 'Every open Vision picks this up live'}</span>
           <Button kind="primary" icon="check" disabled={errors.length > 0 || changes.length === 0} onClick={go}>
             Publish
           </Button>
@@ -127,7 +127,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** After publishing: is it running, and a way straight to it in the Console. */
+/** After publishing: is it running, and a way straight to it in Vision. */
 function Published({ version, types, sources, onClose }: { version: number; types: string[]; sources: string[]; onClose: () => void }) {
   const report = useStudio((s) => s.report);
   const def = useStudio((s) => s.published.definition);
@@ -148,7 +148,7 @@ function Published({ version, types, sources, onClose }: { version: number; type
         </header>
         <div className="space-y-3 px-4 py-3 text-[12.5px]">
           <p className={running ? 'text-ok' : 'text-ink-300'}>
-            {running ? `The Console is running v${report!.definitionVersion}.` : live ? `The Console is loading v${version}…` : 'No Console is open. Sources start when one opens.'}
+            {running ? `Vision is running v${report!.definitionVersion}.` : live ? `Vision is loading v${version}…` : 'Vision is not open. Sources start when one opens.'}
           </p>
           {sources.map((id) => {
             const src = def.sources.find((x) => x.id === id);
@@ -164,7 +164,7 @@ function Published({ version, types, sources, onClose }: { version: number; type
         <footer className="flex items-center gap-2 border-t border-ink-700 px-4 py-3">
           <Button onClick={onClose}>Close</Button>
           <a href={consoleUrl(object)} target="twin-console" className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-amber px-3 py-1.5 text-[12px] font-medium text-ink-950 hover:bg-amber/90">
-            {object ? `See ${object} in the Console` : 'Open the Console'}
+            {object ? `See ${object} in Vision` : 'Open Vision'}
             <Icon name="external" className="h-3.5 w-3.5" />
           </a>
         </footer>

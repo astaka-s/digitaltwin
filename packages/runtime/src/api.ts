@@ -81,7 +81,7 @@ export class ApiHandler {
       }
       if (req.method === 'GET' && res1 === 'objects' && a) {
         const t = this.p.registry.objectType(a);
-        if (!t) return err(404, 'unknown_type', `No object type "${a}"`);
+        if (!t) return err(404, 'unknown_type', `No twin type "${a}"`);
         if (!can(c, `read:${a}`)) return err(403, 'forbidden', `Needs scope read:${a}`);
         if (b && c2 === 'lineage' && d) {
           if (!can(c, 'lineage') && !can(c, `read:${a}`)) return err(403, 'forbidden', 'Needs scope lineage');
@@ -150,7 +150,7 @@ export function callBrowserApi(workspace: string, req: ApiRequest, timeoutMs = 4
   return new Promise((resolve, reject) => {
     const ch = new BroadcastChannel(apiChannel(workspace));
     const id = Math.random().toString(36).slice(2);
-    const t = setTimeout(() => (ch.close(), reject(new Error('No runtime answered. Open the Console in another tab.'))), timeoutMs);
+    const t = setTimeout(() => (ch.close(), reject(new Error('No runtime answered. Open Vision in another tab.'))), timeoutMs);
     ch.onmessage = (e: MessageEvent<{ kind: string; id: string; res: ApiResponse }>) => {
       if (e.data?.kind !== 'res' || e.data.id !== id) return;
       clearTimeout(t);

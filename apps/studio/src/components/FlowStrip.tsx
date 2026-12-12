@@ -54,7 +54,7 @@ export function FlowStrip() {
         tab: 'pipelines',
         empty: !feeds.length,
       },
-      { layer: 'Object type', label: t?.label ?? typeId, tab: 'ontology', onClick: () => select({ kind: 'type', id: typeId }, 'ontology') },
+      { layer: 'Twin type', label: t?.label ?? typeId, tab: 'ontology', onClick: () => select({ kind: 'type', id: typeId }, 'ontology') },
       ...(p ? [{ layer: 'Property', label: p.label, tab: 'ontology' as TabId }] : []),
       { layer: 'Used in', label: uses.length ? uses.map((u) => u.where).join(' · ') : 'nothing yet', tab: 'overview', empty: !uses.length },
     ];
@@ -68,13 +68,13 @@ export function FlowStrip() {
       ...(sel.kind === 'stream' ? [{ layer: 'Stream', label: sel.id, tab: 'sources' as TabId }] : []),
       { layer: 'Mapping', label: ms.length ? `${ms.length} mapping${ms.length > 1 ? 's' : ''}` : 'not mapped', tab: 'pipelines', empty: !ms.length },
       {
-        layer: 'Object types',
+        layer: 'Twin types',
         label: types.length ? types.map((t) => def.objectTypes.find((x) => x.id === t)?.label ?? t).join(', ') : '—',
         tab: 'ontology',
         empty: !types.length,
         onClick: types[0] ? () => select({ kind: 'type', id: types[0] }, 'ontology') : undefined,
       },
-      { layer: 'Used in', label: 'Console', tab: 'overview' },
+      { layer: 'Used in', label: 'Vision', tab: 'overview' },
     ];
   } else if (sel.kind === 'pipeline') {
     const m = def.mappings.find((x) => x.id === sel.id);
@@ -84,7 +84,7 @@ export function FlowStrip() {
         { layer: 'Source', label: def.sources.find((s) => s.id === m.source)?.label ?? m.source, tab: 'sources', onClick: () => select({ kind: 'source', id: m.source }, 'sources') },
         { layer: 'Stream', label: m.stream, tab: 'sources', onClick: () => select({ kind: 'stream', source: m.source, id: m.stream }, 'sources') },
         { layer: 'Pipeline', label: [`${m.fields.length} fields`, ...steps2].join(' · '), tab: 'pipelines' },
-        { layer: 'Object type', label: def.objectTypes.find((t) => t.id === m.objectType)?.label ?? m.objectType, tab: 'ontology', onClick: () => select({ kind: 'type', id: m.objectType }, 'ontology') },
+        { layer: 'Twin type', label: def.objectTypes.find((t) => t.id === m.objectType)?.label ?? m.objectType, tab: 'ontology', onClick: () => select({ kind: 'type', id: m.objectType }, 'ontology') },
       ];
     }
   } else if (sel.kind === 'kpi') {
@@ -93,7 +93,7 @@ export function FlowStrip() {
       { layer: 'Object', label: k?.objectId ?? '—', tab: 'ontology', onClick: () => select({ kind: 'type', id: 'site' }, 'ontology') },
       { layer: 'Property', label: k?.property ?? '—', tab: 'ontology', onClick: k ? () => select({ kind: 'property', type: 'site', id: k.property }, 'ontology') : undefined },
       { layer: 'KPI', label: k?.label ?? sel.id, tab: 'ontology' },
-      { layer: 'Used in', label: 'Console top bar', tab: 'overview' },
+      { layer: 'Used in', label: 'Vision top bar', tab: 'overview' },
     ];
   }
 

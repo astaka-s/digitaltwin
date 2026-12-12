@@ -6,7 +6,7 @@ export interface ChangeSet {
 }
 
 /**
- * Live objects by id and type. Writes merge into the existing record (records
+ * Live twins by id and type. Writes merge into the existing record (records
  * keep their identity, `version` increases), and change notifications are
  * batched: listeners hear one ChangeSet per flush, not one per write, so a
  * source sending thousands of records a second stays cheap for the UI.

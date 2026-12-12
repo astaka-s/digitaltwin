@@ -1,7 +1,7 @@
 import type { Platform } from './platform';
 
 /**
- * Decisions made in the Studio that every Console tab applies to its own
+ * Decisions made in the Studio that every Vision tab applies to its own
  * runtime (in the browser demo each tab runs one): owner-conflict reviews.
  * Outbox approvals need no channel: the outbox is shared storage.
  */

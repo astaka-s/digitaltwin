@@ -7,7 +7,7 @@ import { ROLES, useWorkspace } from '../../store/useWorkspace';
 import { Icon, timeAgo } from './ui';
 
 /**
- * ERP and maintenance in the Console: work orders on the object card, actions
+ * ERP and maintenance in Vision: work orders on the object card, actions
  * that ask the ERP for maintenance (with a preview of what is sent), and the
  * requests panel where approvers approve or reject them.
  *
@@ -336,7 +336,7 @@ export function ErpRequestsPanel() {
           ))}
         </Section>
       </div>
-      {!twin.outbox.sending && <div className="border-t border-ink-700/60 px-3.5 py-1.5 text-[10.5px] text-ink-400">Another Console tab sends the requests; this one shows and approves them.</div>}
+      {!twin.outbox.sending && <div className="border-t border-ink-700/60 px-3.5 py-1.5 text-[10.5px] text-ink-400">Another Vision tab sends the requests; this one shows and approves them.</div>}
     </div>
   );
 }

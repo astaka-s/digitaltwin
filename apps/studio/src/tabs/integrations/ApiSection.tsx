@@ -30,7 +30,7 @@ export function ApiSection() {
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-[12.5px] leading-relaxed text-ink-300">
-        Other systems (BI tools, ERP middleware, mobile apps, the client's own software) read the twin and run actions through one API, described by the ontology. Each system gets its own key and only the permissions it needs.
+        Other systems (BI tools, ERP middleware, mobile apps, the client's own software) read the twin and run actions through one API, described by the Atlas. Each system gets its own key and only the permissions it needs.
       </p>
       {shown && (
         <div className="rounded-xl border border-ok/40 bg-ok/[0.06] p-3.5">
@@ -140,7 +140,7 @@ export function ApiSection() {
             </tbody>
           </table>
         ) : (
-          <p className="px-3.5 py-3 text-[12px] text-ink-400">{isLive(report) ? 'No calls yet.' : 'Open the Console to serve the API.'}</p>
+          <p className="px-3.5 py-3 text-[12px] text-ink-400">{isLive(report) ? 'No calls yet.' : 'Open Vision to serve the API.'}</p>
         )}
       </Card>
     </div>
@@ -177,7 +177,7 @@ function NewClient({ onDone }: { onDone: (c: ApiClientDef | null, key: string) =
       <div>
         <span className="mb-1 block text-[11.5px] text-ink-200">May read</span>
         <label className="mr-4 inline-flex items-center gap-1.5 text-[12px]">
-          <input type="radio" checked={all} onChange={() => setAll(true)} /> every object type
+          <input type="radio" checked={all} onChange={() => setAll(true)} /> every twin type
         </label>
         <label className="inline-flex items-center gap-1.5 text-[12px]">
           <input type="radio" checked={!all} onChange={() => setAll(false)} /> only these:
@@ -216,7 +216,7 @@ const PRESETS = [
   { label: 'Site KPIs', method: 'GET', path: '/v1/kpis' },
   { label: 'Where a value comes from', method: 'GET', path: '/v1/objects/haul-truck/HT-01/lineage/payload' },
   { label: 'Open alerts', method: 'GET', path: '/v1/objects/alert?filter=status == "open"&fields=title,severity,entityId' },
-  { label: 'Object types', method: 'GET', path: '/v1/types' },
+  { label: 'Twin types', method: 'GET', path: '/v1/types' },
 ] as const;
 
 function TryIt() {
@@ -239,7 +239,7 @@ function TryIt() {
   };
   const base = `https://api.example.com`;
   return (
-    <Card title="Try it" icon="play" right={<span className="text-[11px] text-ink-400">served by the open Console</span>}>
+    <Card title="Try it" icon="play" right={<span className="text-[11px] text-ink-400">served by Vision</span>}>
       <div className="space-y-2 p-3.5">
         <div className="flex flex-wrap gap-1">
           {PRESETS.map((p) => (
@@ -287,7 +287,7 @@ const SPECS: { id: SpecKind; label: string; file: string; mime: string; doc: str
   { id: 'openapi', label: 'OpenAPI (REST)', file: 'twin-openapi.json', mime: 'application/json', doc: 'Import into Postman, API gateways, or generate clients in any language.' },
   { id: 'graphql', label: 'GraphQL', file: 'twin-schema.graphql', mime: 'text/plain', doc: 'For web and mobile apps that pick exactly the fields they need.' },
   { id: 'odata', label: 'OData', file: 'twin-metadata.xml', mime: 'application/xml', doc: 'For Excel, Power BI and SAP: connect as an OData feed.' },
-  { id: 'ts', label: 'TypeScript SDK', file: 'twin-client.ts', mime: 'text/plain', doc: 'Typed client with every object type, for the client’s developers.' },
+  { id: 'ts', label: 'TypeScript SDK', file: 'twin-client.ts', mime: 'text/plain', doc: 'Typed client with every twin type, for the client’s developers.' },
 ];
 
 function Specs() {
@@ -323,7 +323,7 @@ function Specs() {
           </span>
         </div>
         <pre className="max-h-[300px] overflow-auto rounded-md bg-ink-950 p-2.5 font-mono text-[10.5px] leading-relaxed text-ink-300 scroll-thin">{text.slice(0, 6000)}{text.length > 6000 ? '\n…' : ''}</pre>
-        <p className="mt-2 text-[11px] text-ink-400">Generated from the ontology, so a property added in the Studio appears here after publishing. REST runs in this demo; GraphQL and OData are served by the server runtime.</p>
+        <p className="mt-2 text-[11px] text-ink-400">Generated from the Atlas, so a property added in the Studio appears here after publishing. REST runs in this demo; GraphQL and OData are served by the server runtime.</p>
       </div>
     </Card>
   );

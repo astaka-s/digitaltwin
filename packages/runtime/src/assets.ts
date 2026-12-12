@@ -1,7 +1,7 @@
 /**
  * Binary files of the site's asset library (models, imagery, elevation),
  * stored apart from the definitions, which only name them by key. In the demo
- * they live in this browser's IndexedDB, shared by the Studio and the Console
+ * they live in this browser's IndexedDB, shared by the Studio and Vision
  * on the same origin; a server runtime keeps them in object storage. Keys are
  * never reused: a new version of an asset gets a new key.
  */

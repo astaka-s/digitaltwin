@@ -83,7 +83,7 @@ export function RelaySection() {
           {live && relay && (
             <div className="rounded-lg border border-ink-700 bg-ink-900/60 px-3 py-2 text-[11.5px] text-ink-300">
               <div>
-                Console → relay: <b className="text-ink-100">{relay.state}</b>
+                Vision → relay: <b className="text-ink-100">{relay.state}</b>
                 {relay.since ? ` · ${ago(relay.since)}` : ''}
               </div>
               {relay.error && <div className="mt-0.5 text-alarm">{relay.error}</div>}
@@ -95,7 +95,7 @@ export function RelaySection() {
               )}
             </div>
           )}
-          {!live && <p className="text-[11.5px] text-ink-400">Open the Console: in this demo it holds the link to the relay. On a real site the server runtime does.</p>}
+          {!live && <p className="text-[11.5px] text-ink-400">Open Vision: in this demo it holds the link to the relay. On a real site the server runtime does.</p>}
         </div>
       </Card>
       <Card title="Running a relay" icon="server">

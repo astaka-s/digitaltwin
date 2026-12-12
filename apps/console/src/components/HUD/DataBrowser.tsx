@@ -25,10 +25,10 @@ const KIND_ICON: Record<TreeNode['kind'], string> = {
 };
 
 const KIND_LABEL: Record<TreeNode['kind'], string> = {
-  root: 'Twin',
-  category: 'Category',
-  type: 'Object type',
-  object: 'Object',
+  root: 'Twins',
+  category: 'Domain',
+  type: 'Twin type',
+  object: 'Twin',
   device: 'Device',
   package: 'Data package',
   folder: 'Folder',
@@ -152,7 +152,7 @@ export function DataBrowser() {
           <Icon name="folder" className="h-4 w-4 shrink-0 text-amber" />
           <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-[12px] whitespace-nowrap">
             <button onClick={() => setPath('')} className={`rounded px-1.5 py-0.5 hover:bg-ink-700 ${path ? 'text-ink-300' : 'font-semibold text-ink-100'}`}>
-              Twin
+              Twins
             </button>
             {crumbs.map((c, i) => (
               <span key={c.path} className="flex items-center gap-0.5">
@@ -195,7 +195,7 @@ export function DataBrowser() {
           ) : (
             <div ref={cols} className="flex min-w-0 flex-1 overflow-x-auto">
               {columns.map((c, ci) => (
-                <ul key={c.parent || 'top'} role="listbox" aria-label={c.parent ? crumbs[ci - 1]?.label : 'Twin'} className="w-[230px] shrink-0 overflow-y-auto border-r border-ink-700/60 p-1">
+                <ul key={c.parent || 'top'} role="listbox" aria-label={c.parent ? crumbs[ci - 1]?.label : 'Twins'} className="w-[230px] shrink-0 overflow-y-auto border-r border-ink-700/60 p-1">
                   {c.nodes.map((n) => {
                     const on = path === n.path || path.startsWith(n.path + '/');
                     return (
@@ -253,11 +253,11 @@ function TopInfo() {
   const n = cats.reduce((a, c) => a + (c.count ?? 0), 0);
   return (
     <div>
-      <h3 className="text-[14px] font-semibold text-ink-100">Twin</h3>
-      <p className="mt-1 text-[11px] text-ink-400">Every object in the twin, filed by kind. Folders are objects too: pick one to see its own properties.</p>
+      <h3 className="text-[14px] font-semibold text-ink-100">Twins</h3>
+      <p className="mt-1 text-[11px] text-ink-400">Every twin on the site, filed by domain. Folders are twins too: pick one to see its own properties.</p>
       <dl className="mt-3 space-y-1 text-[12px]">
-        <Row label="Categories" value={String(cats.length)} />
-        <Row label="Objects" value={String(n)} />
+        <Row label="Domains" value={String(cats.length)} />
+        <Row label="Twins" value={String(n)} />
       </dl>
     </div>
   );

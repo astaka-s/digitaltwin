@@ -395,7 +395,7 @@ export const dmsDemoConnector: Connector = {
     settingsSchema: {
       type: 'object',
       properties: {
-        objectTypes: { type: 'string', title: 'Vehicles with an in-cab unit', description: 'Object types, separated by commas', default: 'haul-truck, coal-tipper, excavator, wheel-loader' },
+        objectTypes: { type: 'string', title: 'Vehicles with an in-cab unit', description: 'Twin types, separated by commas', default: 'haul-truck, coal-tipper, excavator, wheel-loader' },
         eventsPerHour: { type: 'number', title: 'Unsafe events per vehicle per hour', description: 'Busy for a demo; real fleets see far fewer', default: 8, minimum: 0, maximum: 120 },
         faults: { type: 'number', title: 'Engine faults', description: '1: one truck overheats now and then, one has a fault lamp on. 0: none.', default: 1, minimum: 0, maximum: 1 },
         standInUnits: { type: 'number', title: 'Stand-in vehicles', description: 'Used when no twin objects of those types exist (previews)', default: 6, minimum: 1, maximum: 60, 'x-advanced': true },

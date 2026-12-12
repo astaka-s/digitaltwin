@@ -148,7 +148,7 @@ export function AgentDetail({ id }: { id: string }) {
       {l?.state === 'online' && h && (
         <p className="text-[11.5px] text-ink-400">
           {h.host.name} · {h.host.os} {h.host.arch}
-          {h.host.container ? ' · container' : ''} · up {span(Date.now() - h.startedAt)} · {l.records.toLocaleString()} records received since the Console started · address {l.ip || '—'}
+          {h.host.container ? ' · container' : ''} · up {span(Date.now() - h.startedAt)} · {l.records.toLocaleString()} records received since Vision started · address {l.ip || '—'}
         </p>
       )}
       {outdated && l?.state === 'online' && (

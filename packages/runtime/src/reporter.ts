@@ -90,7 +90,7 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
 }
 
 /** Publish reports every `everyMs` while the runtime runs. Returns a stop function. */
-export function startBrowserReporter(p: Platform, workspace: string, runtime = 'Console (browser)', everyMs = 2000, extra?: () => Partial<RuntimeReport>) {
+export function startBrowserReporter(p: Platform, workspace: string, runtime = 'Vision (browser)', everyMs = 2000, extra?: () => Partial<RuntimeReport>) {
   const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(key(workspace)) : null;
   const send = () => {
     const r = { ...buildReport(p, workspace, runtime), ...(extra ? JSON.parse(JSON.stringify(extra())) : {}) };

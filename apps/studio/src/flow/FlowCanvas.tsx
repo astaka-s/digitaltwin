@@ -1,5 +1,5 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Background, BackgroundVariant, Controls, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type IsValidConnection, type Node, type NodeProps, type OnConnectEnd, type OnNodesChange } from '@xyflow/react';
+import { Background, BackgroundVariant, Controls, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, useUpdateNodeInternals, type Edge, type IsValidConnection, type Node, type NodeProps, type OnConnectEnd, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Icon } from '@platform/ui';
 import type { RuntimeReport } from '@platform/runtime';
@@ -321,8 +321,30 @@ function Canvas() {
     [graph, selEdge],
   );
 
+  // React Flow keeps what it measured (sizes, handle positions) on its nodes. Keep its
+  // copy and merge each new layout into it: nodes rebuilt without those measurements
+  // count as not yet drawn, and they and their lines disappear until a reload.
+  const [rfNodes, setRfNodes] = useState<Node[]>(nodes);
+  const updateInternals = useUpdateNodeInternals();
+  const portsOf = (n: Node) => (n.type === 'lane' ? '' : `${n.width}x${n.height}|${(n.data as StepData).inputs.map((p) => p.id)}|${(n.data as StepData).outputs.map((p) => p.id)}`);
+  useEffect(() => {
+    const changed: string[] = [];
+    setRfNodes((prev) => {
+      const old = new Map(prev.map((n) => [n.id, n]));
+      return nodes.map((n) => {
+        const o = old.get(n.id);
+        if (!o) return n;
+        if (portsOf(o) !== portsOf(n)) changed.push(n.id);
+        return { ...n, measured: o.measured, ...(o.dragging ? { position: o.position, dragging: true } : {}) };
+      });
+    });
+    // A node that grew or got new connection points is measured again.
+    if (changed.length) requestAnimationFrame(() => updateInternals(changed));
+  }, [nodes, updateInternals]);
+
   const onNodesChange: OnNodesChange<Node> = useCallback((changes) => {
     const pos = changes.getByType('position').filter((c) => c.position);
+    setRfNodes((ns) => changes.applyTo(ns));
     if (pos.length) setMoved((m) => ({ ...m, ...Object.fromEntries(pos.map((c) => [c.id, c.position!])) }));
   }, []);
 
@@ -427,7 +449,7 @@ function Canvas() {
       <div className="flex h-full min-h-0">
         <div ref={box} className="relative min-w-0 flex-1" aria-label="Flow canvas">
           <ReactFlow
-            nodes={nodes}
+            nodes={rfNodes}
             edges={edges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}

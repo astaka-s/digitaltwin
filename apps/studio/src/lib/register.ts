@@ -75,7 +75,7 @@ export function putObject(d: PackageDef, o: RegisteredObject) {
 }
 
 /** Register a host with a kit: the host (added, or kept), its parts and their relations. */
-export function registerWithKit(d: PackageDef, kit: KitDef, host: { id: string; type: string; name?: string }, ids: Record<string, { id: string; name?: string }>) {
+export function registerWithKit(d: PackageDef, kit: KitDef, host: { id: string; type: string; name?: string; attributes?: Record<string, unknown> }, ids: Record<string, { id: string; name?: string; attributes?: Record<string, unknown> }>) {
   // A full time, not a date: a UTC date can still be in the future here.
   const since = new Date().toISOString();
   const { objects } = expandKit(kit, host, ids, since);

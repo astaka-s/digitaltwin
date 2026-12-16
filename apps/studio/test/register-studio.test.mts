@@ -110,5 +110,19 @@ const d2 = structuredClone(draft);
 unregister(d2, 'CP-01');
 ok(d2.objects!.length === 6 && d2.objects!.every((o) => !(o.links ?? []).some((l) => l.to === 'CP-01')), 'removing the pole keeps its parts, unfitted', d2.objects);
 
+// The wizard's kit: a truck with its tracker's IMEI; tracker data lands on the tracker by IMEI.
+const d3 = structuredClone(base);
+const mk = kitsFor(d3, 'haul-truck')[0];
+registerWithKit(d3, mk, { id: 'HT-77', type: 'haul-truck', name: 'Truck 77', attributes: { model: 'HD785', capacity: 91 } }, { tracker: { id: 'HT-77-TRACKER', attributes: { imei: '352094000000777' } }, router: { id: 'HT-77-ROUTER' } });
+ok(d3.objects?.find((o) => o.id === 'HT-77-TRACKER')?.attributes?.imei === '352094000000777', 'kit part keeps its identifier');
+ok(d3.objects?.find((o) => o.id === 'HT-77')?.attributes?.capacity === 91, 'host keeps its attributes');
+d3.mappings.push({ id: 'trk', label: 'Trackers', source: 'feeds', stream: 'tracker', objectType: 'gps-tracker', key: { from: 'identity', path: 'imei' }, mode: 'upsert', fields: [{ path: 'gsm', property: 'gsmSignal' }, { path: 'online', property: 'online' }] } as PackageDef['mappings'][number]);
+const p3 = new Platform({ seed: base, storage: new MemoryRegistryStorage(), connectors: [feed], functions: {} as never, actor: 'test' });
+p3.registry.publish(d3, 'truck', 'test');
+send('tracker', { imei: '352094000000777', gsm: 64, online: true });
+for (let i = 0; i < 3; i++) p3.tick(0.1);
+const r3 = buildReport(p3, 'ws', 'test', ['HT-77-TRACKER']);
+ok(r3.objects?.['HT-77-TRACKER']?.props.gsmSignal === 64, 'tracker data lands on the kit part by its IMEI', r3.objects?.['HT-77-TRACKER']);
+
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

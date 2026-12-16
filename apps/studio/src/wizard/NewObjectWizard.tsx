@@ -15,6 +15,8 @@ import { DisplayEditor } from './DisplayEditor';
 import { applyDisplay, displayNote, displayProblem, draftFrom, type DisplayDraft } from '../lib/display';
 import { RunsOnPicker, defaultPlace, type Place } from '../tabs/sources/RunsOnPicker';
 import { isLive, useStudio, useWorking } from '../state/studio';
+import { kitsFor, putObject, registerWithKit } from '../lib/register';
+import { emptyKit, kitParts, LiveTables, ObjectSheet, sheetProblems, type KitChoice } from './ObjectSheet';
 
 /**
  * Add a new object, the way people think about it: say what it is, pick its
@@ -44,6 +46,8 @@ interface Saved {
   mappings: number;
   objects: string[];
   mappingIds: string[];
+  /** The object put in the register, when one. */
+  registered?: string;
   /** The device picked out of a shared feed, when there was a choice. */
   device?: string;
   version?: number;
@@ -112,6 +116,9 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
   const [fixedId, setFixedId] = useState('');
   const [mode, setMode] = useState<MappingDef['mode']>('upsert');
   const [targets, setTargets] = useState<Targets>({});
+  // The object in the register: its attributes, and a kit of parts.
+  const [attrs, setAttrs] = useState<Record<string, string>>({});
+  const [kitChoice, setKitChoice] = useState<KitChoice>(emptyKit);
   const [saved, setSaved] = useState<Saved | null>(null);
   // 6 · how it shows in Vision
   const [display, setDisplay] = useState<DisplayDraft | null>(null);
@@ -231,6 +238,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     const k: KeyChoice = oneEach ? '__subject' : !many ? '__fixed' : devices ? (devices.by === 'subject' ? '__subject' : devices.by) : sample?.subject ? '__subject' : (st?.fields.find((f) => /(^|\.)(id|device|deviceid|unit|unitid|name|asset)$/i.test(f.path))?.path ?? '__subject');
     setKey(k);
     setFixedId(objectId.trim());
+    setAttrs((a) => ({ ...a, name: a.name ?? name.trim() }));
     setTargets(st ? suggestTargets(st.fields, match, undefined, k, idField, true) : {});
     setStep('atlas');
   };
@@ -248,6 +256,8 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
   };
 
   const mapped = Object.values(targets).filter((t) => t && t !== '__skip').length;
+  // One object: it goes into the register under this id.
+  const regId = !many ? (key === '__fixed' ? fixedId.trim() : objectId.trim()) : '';
   const healthStream = streams.find((x) => x.id === HEALTH_STREAM);
   const withHealth = !!healthStream && stream?.id !== HEALTH_STREAM && alsoHealth;
   const monitors = !!healthStream && (stream?.id === HEALTH_STREAM || withHealth);
@@ -299,8 +309,23 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
       d.mappings = d.mappings.filter((x) => x.id !== r.mappingId);
     }
     typeLabel = d.objectTypes.find((t) => t.id === tid)?.label ?? typeLabel;
+    const tt = d.objectTypes.find((t) => t.id === tid);
+    if (regId && tt) {
+      // A twin type made here gets a name, so its objects can be told apart.
+      if (typeId === NEW_TYPE && !tt.properties.some((p) => p.id === 'name')) tt.properties.unshift({ id: 'name', label: 'Name', type: 'string', kind: 'attribute', systemOfRecord: 'static' });
+      const attributes: Record<string, unknown> = {};
+      for (const p of tt.properties) {
+        const v = attrs[p.id]?.trim();
+        if (!v || p.id === 'name') continue;
+        attributes[p.id] = (p.type === 'number' || p.type === 'integer') && Number.isFinite(Number(v)) ? Number(v) : p.type === 'boolean' ? v === 'true' : v;
+      }
+      const host = { id: regId, type: tid, name: attrs.name?.trim() || name.trim() || undefined, ...(Object.keys(attributes).length ? { attributes } : {}) };
+      const kit = kitChoice.on ? kitsFor(d, tid)[0] : undefined;
+      if (kit) registerWithKit(d, kit, host, Object.fromEntries(kitParts(d, kit, regId, kitChoice).map((x) => [x.part.slot, { id: x.id, ...(x.ident && x.value ? { attributes: { [x.ident.id]: x.value } } : {}) }])));
+      else putObject(d, host);
+    }
     const objects = key === '__fixed' ? [fixedId.trim()] : rows.length ? rows.map((r) => r.id) : (devices?.ids ?? []);
-    return { sources: srcs.map((s) => s.id), typeId: tid, typeLabel, mappings, objects, mappingIds, device: choose ? device : undefined };
+    return { sources: srcs.map((s) => s.id), typeId: tid, typeLabel, mappings, objects, mappingIds, device: choose ? device : undefined, registered: regId && tt ? regId : undefined };
   };
 
   const preview = useMemo(() => {
@@ -314,7 +339,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     } catch {
       return null;
     }
-  }, [step, def, m, base, label, settings, streams, place, rows, typeId, newType, key, fixedId, mode, targets, stream, alsoHealth, offlineAlert, display, devices, device, choose]);
+  }, [step, def, m, base, label, settings, streams, place, rows, typeId, newType, key, fixedId, mode, targets, stream, alsoHealth, offlineAlert, display, devices, device, choose, attrs, kitChoice, regId]);
 
   const shownType = preview?.d.objectTypes.find((t) => t.id === preview.r.typeId);
   // Sample values per property, for the card preview: each sample record through the mappings into the type.
@@ -323,11 +348,12 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     if (!preview || !found) return out;
     for (const mp of preview.d.mappings) {
       if (mp.source !== preview.r.sources[0] || mp.objectType !== preview.r.typeId) continue;
-      const e = found.samples.find((x) => x.type === mp.stream);
+      // The chosen device's record, when the feed carries several.
+      const e = (choose && device ? found.samples.find((x) => x.type === mp.stream && (x.subject === device || (devices && devices.by !== 'subject' && String(getPath(x.data, devices.by)) === device))) : undefined) ?? found.samples.find((x) => x.type === mp.stream);
       if (e) for (const f of mp.fields) if (f.path) out[f.property] = getPath(e.data, f.path);
     }
     return out;
-  }, [preview, found]);
+  }, [preview, found, choose, device, devices]);
 
   const prepareShow = () => {
     if (!preview || !shownType) return;
@@ -379,17 +405,23 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     setDevice('');
     setSaved(null);
     setDisplay(null);
+    setAttrs({});
+    setKitChoice(emptyKit());
     ran.current = '';
   };
 
   // ── what blocks "Next"
+  const sheetType = preview?.d.objectTypes.find((t) => t.id === preview.r.typeId);
+  const sheetKit = preview && regId ? kitsFor(preview.d, preview.r.typeId)[0] : undefined;
+  const sheetIssue = step === 'atlas' && regId && sheetType ? (sheetProblems({ ...preview!.d, objects: def.objects }, sheetType, attrs, sheetKit, kitChoice, regId)[0] ?? null) : null;
+  const fedHere = useMemo(() => new Set((preview?.d.mappings ?? []).filter((x) => preview!.r.sources.includes(x.source) && x.objectType === preview!.r.typeId).flatMap((x) => x.fields.map((f) => f.property))), [preview]);
   const blocker: Partial<Record<StepId, string | null>> = {
     object: !name.trim() ? 'Say what you are adding.' : !many && !objectId.trim() ? 'Give it an id, e.g. PMP-01.' : null,
     kind: option ? null : 'Pick the kind.',
     access: missing.length ? `Fill in: ${missing.join(', ')}` : problems[0] ?? null,
     check: choose && !device ? `Pick which device is ${objectId.trim()}, or add them all.` : null,
     show: display && shownType ? displayProblem(shownType, display, preview?.r.objects ?? []) : null,
-    atlas: stream && !mapped && typeId !== NEW_TYPE ? `Keep at least one value in ${type?.label ?? 'the twin type'}.` : !stream || !mapped ? null : typeId === NEW_TYPE && !newType.trim() ? 'Name the twin type.' : key === '__fixed' && !fixedId.trim() ? 'Give the object id.' : null,
+    atlas: sheetIssue ? sheetIssue : stream && !mapped && typeId !== NEW_TYPE ? `Keep at least one value in ${type?.label ?? 'the twin type'}.` : !stream || !mapped ? null : typeId === NEW_TYPE && !newType.trim() ? 'Name the twin type.' : key === '__fixed' && !fixedId.trim() ? 'Give the object id.' : null,
   };
   const idx = STEPS.findIndex((s) => s.id === step);
   const draftNow = useStudio((s) => s.draft);
@@ -722,6 +754,20 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                       )}
                     </div>
                   )}
+                  {regId && sheetType && preview && (
+                    <ObjectSheet
+                      def={preview.d}
+                      type={sheetType}
+                      objectId={regId}
+                      attrs={attrs}
+                      setAttr={(id, v) => setAttrs((a) => ({ ...a, [id]: v }))}
+                      fed={fedHere}
+                      samples={cardValues}
+                      kits={sheetKit ? [sheetKit] : []}
+                      kit={kitChoice}
+                      setKit={setKitChoice}
+                    />
+                  )}
                 </div>
               )}
               {step === 'show' && display && shownType && preview && (
@@ -743,6 +789,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                     {saved.version ? '' : ' Vision keeps the published version until you publish.'}
                   </p>
                   {saved.version && <LiveCheck saved={saved} />}
+                  {saved.version && saved.registered && <LiveTables id={saved.registered} typeId={saved.typeId} />}
                   <div className="mt-5 flex flex-wrap justify-center gap-2">
                     {!saved.version && (
                       <Button kind="primary" icon="check" onClick={() => (onClose(), openDialog('publish'))}>

@@ -9,6 +9,7 @@ import { Cameras } from './cameras';
 import { modbusConnector } from './connectors/modbus';
 import { opcuaConnector, setPkiDir } from './connectors/opcua';
 import { setSqlStateDir, sqlConnector } from './connectors/sql';
+import { setKnownHostsFile, sshConnector } from './connectors/ssh';
 import { findCameras } from './discovery';
 import { loadIdentity, showFingerprint } from './identity';
 import { log } from './log';
@@ -37,6 +38,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const identity = loadIdentity(DATA);
 setPkiDir(DATA);
 setSqlStateDir(DATA);
+setKnownHostsFile(path.join(DATA, 'known_hosts'));
 log.info(`agent ${AGENT_ID} v${AGENT_VERSION} · workspace ${WORKSPACE} · relay ${RELAY}`);
 log.info(`key fingerprint ${showFingerprint(identity.fingerprint)} (compare it with the Studio when approving)`);
 
@@ -73,7 +75,7 @@ const secretHint = (names: Set<string>) =>
   `Not set on this agent: ${[...names].map((n) => `"${n}" (secrets.json, or TWIN_SECRET_${n.toUpperCase().replace(/[^A-Z0-9]/g, '_')})`).join(', ')}.`;
 
 const host = new ConnectorHost((e) => pending.push(e), cenv);
-for (const c of [restConnector, mqttConnector, erpConnector, sqlConnector, opcuaConnector, modbusConnector]) {
+for (const c of [restConnector, mqttConnector, erpConnector, sqlConnector, opcuaConnector, modbusConnector, sshConnector]) {
   // A source whose password is missing here says so, instead of the system's own login error.
   host.register({
     ...c,

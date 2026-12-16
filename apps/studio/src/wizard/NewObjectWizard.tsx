@@ -8,7 +8,7 @@ import { consoleUrl } from '../components/Journey';
 import { check } from '../lib/check';
 import { canTest, defaults, discoverSource, manifestOf, missingSettings, testSource } from '../lib/sources';
 import { applyMapping, keyDef, NEW_TYPE, suggestTargets, type KeyChoice, type Targets } from '../lib/mapping';
-import { bulkProblems, expectedStreams, HEALTH_STREAM, offlineRule, FAMILIES, familyOf, fillId, ONE_OBJECT_PER_SOURCE, OPTIONS, parseBulk, sourcesFor, suggest, uniqueId, WAITS_LABEL, type BulkRow, type FamilyId, type Option } from '../lib/families';
+import { applyHints, bulkProblems, expectedStreams, HEALTH_STREAM, offlineRule, FAMILIES, familyOf, fillId, ONE_OBJECT_PER_SOURCE, OPTIONS, parseBulk, sourcesFor, suggest, uniqueId, WAITS_LABEL, type BulkRow, type FamilyId, type Option } from '../lib/families';
 import { DiscoveryView } from '../tabs/sources/DiscoveryView';
 import { DisplayEditor } from './DisplayEditor';
 import { applyDisplay, displayNote, displayProblem, draftFrom, type DisplayDraft } from '../lib/display';
@@ -243,6 +243,8 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
         for (const s of srcs.slice(1)) d.mappings.push({ ...structuredClone(hm), id: `${s.id}.${HEALTH_STREAM}.${tid}`, source: s.id });
         mappings += srcs.length;
       }
+      // A ready-made twin (e.g. Linux server): units, card values, colour limits and its alerts.
+      if (option?.props || option?.alerts) applyHints(d, tid, option, (f) => fm.fields.find((x) => x.path === f)?.property, typeId === NEW_TYPE);
       if (monitors && offlineAlert) {
         const hm = d.mappings.find((x) => x.source === srcs[0].id && x.stream === HEALTH_STREAM && x.objectType === tid);
         const online = hm?.fields.find((f) => f.path === 'online')?.property;
@@ -290,7 +292,19 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
   const prepareShow = () => {
     if (!preview || !shownType) return;
     // Kept when coming back to this step for the same twin type; fresh for another.
-    if (!display || displayFor.current !== shownType.id) setDisplay(draftFrom(preview.d, shownType, option?.family));
+    if (!display || displayFor.current !== shownType.id) {
+      const draft = draftFrom(preview.d, shownType, option?.family);
+      // A ready-made twin says which value goes on its tag and where its pin starts.
+      const fm = preview.d.mappings.find((x) => x.source === preview.r.sources[0] && x.objectType === shownType.id && x.stream !== HEALTH_STREAM);
+      const tag = option?.show?.tag && fm?.fields.find((f) => f.path === option.show!.tag)?.property;
+      if (tag) draft.tagProperty = tag;
+      const near = option?.show?.pinNear;
+      if (near && draft.position === 'fixed')
+        preview.r.objects.forEach((o, i) => {
+          if (o && !draft.pins[o]) draft.pins[o] = { x: near.x + (i % 4) * 25, z: near.z + Math.floor(i / 4) * 25 };
+        });
+      setDisplay(draft);
+    }
     displayFor.current = shownType.id;
     setStep('show');
   };
@@ -418,6 +432,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                     ) : (
                       <Explain many={many} oneEach={oneEach} objectId={objectId.trim()} connector={connector} />
                     )}
+                    {connector === 'ssh' && <ServerSetup user={String(settings.username || 'twinmon')} />}
                     <p className="mt-4 text-[11px] leading-relaxed text-ink-400">
                       <Icon name="eye" className="mr-1 inline h-3 w-3" />
                       Passwords, tokens and keys are kept apart from the definitions: publishing or exporting never includes them.
@@ -970,6 +985,51 @@ function Explain({ many, oneEach, objectId, connector }: { many: boolean; oneEac
         : many
           ? `Each record says which object it is about, from ${how}. Set “Object id field” (or the topic level) so every object gets its own twin. In step 5 you can check it on real records.`
           : `In step 5 you say how records name ${objectId}: from ${how}, or “always ${objectId}” when this connection describes only it.`}
+    </div>
+  );
+}
+
+/** What to do once on the server, and on the agent's computer, for SSH monitoring. */
+function ServerSetup({ user }: { user: string }) {
+  const u = /^[A-Za-z0-9._-]+$/.test(user) ? user : 'twinmon';
+  const onServer = `sudo adduser --disabled-password --gecos "" ${u}\nsudo mkdir -p /home/${u}/.ssh\necho "<paste the public key here>" | sudo tee /home/${u}/.ssh/authorized_keys\nsudo chown -R ${u}:${u} /home/${u}/.ssh && sudo chmod 700 /home/${u}/.ssh && sudo chmod 600 /home/${u}/.ssh/authorized_keys`;
+  const onAgent = `ssh-keygen -t ed25519 -N "" -f ~/.ssh/${u}_ed25519\ncat ~/.ssh/${u}_ed25519.pub`;
+  return (
+    <div className="mt-4 rounded-lg border border-ink-700 bg-ink-850 p-3 text-[12px]">
+      <div className="font-medium text-ink-100">Once, before the test</div>
+      <ol className="mt-2 list-decimal space-y-2 pl-4 text-ink-300">
+        <li>
+          On the agent’s computer, make a key for monitoring and show its public half:
+          <Code text={onAgent} />
+        </li>
+        <li>
+          On the server (Ubuntu), make a user with no special rights and let that key in:
+          <Code text={onServer} />
+        </li>
+        <li>
+          Here, set <span className="text-ink-100">User</span> to <span className="font-mono text-ink-100">{u}</span> and <span className="text-ink-100">Private key file</span> to <span className="font-mono text-ink-100">~/.ssh/{u}_ed25519</span>.
+        </li>
+      </ol>
+      <p className="mt-2 text-[11px] leading-relaxed text-ink-400">The agent only reads /proc and runs df: no sudo, nothing installed. The private key stays on the agent’s computer; Studio keeps only its path. The first sign-in remembers the server’s host key.</p>
+    </div>
+  );
+}
+
+function Code({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="relative mt-1">
+      <pre className="overflow-x-auto whitespace-pre rounded-md border border-ink-700 bg-ink-950 p-2 pr-14 font-mono text-[10.5px] leading-relaxed text-ink-200">{text}</pre>
+      <button
+        onClick={() => {
+          void navigator.clipboard?.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        }}
+        className="absolute right-1.5 top-1.5 rounded border border-ink-700 bg-ink-900 px-1.5 py-0.5 text-[10.5px] text-ink-300 hover:text-ink-100"
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
     </div>
   );
 }

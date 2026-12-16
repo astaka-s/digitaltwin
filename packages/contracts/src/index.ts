@@ -903,7 +903,7 @@ export interface ConnectorManifest {
   icon?: string;
   /** Vendor-neutral protocol or product family, e.g. "HTTP / JSON", "MQTT 3.1.1 / 5". */
   protocol?: string;
-  category: 'sensors' | 'database' | 'api' | 'files' | 'cameras' | 'video-analytics' | 'erp' | 'forms' | 'external' | 'demo';
+  category: 'sensors' | 'database' | 'api' | 'files' | 'cameras' | 'video-analytics' | 'erp' | 'forms' | 'external' | 'network' | 'demo';
   description: string;
   /** JSON Schema of the settings; the setup form is generated from it. */
   settingsSchema: Record<string, unknown>;

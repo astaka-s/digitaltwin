@@ -24,6 +24,7 @@ export const CATEGORY_LABELS: Record<ConnectorManifest['category'], string> = {
   erp: 'ERP and business systems',
   forms: 'Forms',
   external: 'External data',
+  network: 'Servers and network',
   demo: 'Demo',
 };
 

@@ -52,6 +52,29 @@ export interface Option {
   route: Route;
   /** A template: settings filled in for a typical device. */
   template?: boolean;
+  /** Ready-made twin: units, card order and colour limits for the values it sends, by field. */
+  props?: Record<string, PropHint>;
+  /** Ready-made alerts on those values; {p} in `when` stands for the field's property. */
+  alerts?: AlertHint[];
+  /** How it shows in Vision by default: the value on its tag, and where its pin starts (site metres). */
+  show?: { tag?: string; pinNear?: { x: number; z: number; label: string } };
+}
+
+export interface PropHint {
+  label?: string;
+  unit?: string;
+  decimals?: number;
+  thresholds?: { warn: number; alarm: number };
+  cardOrder?: number;
+}
+export interface AlertHint {
+  id: string;
+  field: string;
+  label: string;
+  when: string;
+  forSeconds?: number;
+  severity: 'critical' | 'warning' | 'info';
+  message: string;
 }
 
 export const WAITS_LABEL: Record<Extract<Route, { kind: 'planned' }>['waits'], string> = {
@@ -147,6 +170,45 @@ export const OPTIONS: Option[] = [
   { id: 'dms', family: 'iot', label: 'Driver monitoring', protocol: 'In-cab camera + engine data · guided', icon: 'eye', about: 'Drowsiness, phone, seatbelt and engine data for the fleet, with the driver twins and alerts.', keywords: ['driver', 'fatigue', 'drowsy', 'dms', 'seatbelt', 'in-cab', 'operator'], route: { kind: 'guide', dialog: 'kit' } },
 
   // ── Network devices (incl. TR-069)
+  {
+    id: 'linux-server',
+    family: 'network',
+    label: 'Linux server',
+    protocol: 'SSH key · CPU, RAM, disk',
+    icon: 'server',
+    about: 'CPU, load, memory, disk use and uptime of an Ubuntu or other Linux server, read over SSH by a site agent. Nothing to install on the server; alerts when it runs hot, fills up or stops answering.',
+    keywords: ['server', 'servers', 'monitor', 'monitoring', 'linux', 'ubuntu', 'debian', 'centos', 'ssh', 'vm', 'virtual machine', 'host', 'cpu', 'ram', 'memory', 'disk', 'storage', 'load', 'uptime', 'vps', 'cloud server', 'public ip'],
+    template: true,
+    route: { kind: 'connect', connector: 'ssh', perObject: ['host'], preset: { port: 22, pollSeconds: 15, disk: '/', health: true, healthSeconds: 15 } },
+    props: {
+      cpuPct: { label: 'CPU', unit: '%', decimals: 0, thresholds: { warn: 75, alarm: 90 }, cardOrder: 1 },
+      memUsedPct: { label: 'RAM used', unit: '%', decimals: 0, thresholds: { warn: 80, alarm: 90 }, cardOrder: 2 },
+      diskUsedPct: { label: 'Disk used', unit: '%', decimals: 0, thresholds: { warn: 85, alarm: 95 }, cardOrder: 3 },
+      load1: { label: 'Load (1 min)', decimals: 2, cardOrder: 4 },
+      diskFreeGb: { label: 'Disk free', unit: 'GB', decimals: 1, cardOrder: 5 },
+      uptimeH: { label: 'Up for', unit: 'h', decimals: 1, cardOrder: 6 },
+      load5: { label: 'Load (5 min)', decimals: 2 },
+      load15: { label: 'Load (15 min)', decimals: 2 },
+      memUsedMb: { label: 'RAM used (MB)', unit: 'MB', decimals: 0 },
+      memTotalMb: { label: 'RAM', unit: 'MB', decimals: 0 },
+      swapUsedPct: { label: 'Swap used', unit: '%', decimals: 0, thresholds: { warn: 50, alarm: 80 } },
+      diskUsedGb: { label: 'Disk used (GB)', unit: 'GB', decimals: 1 },
+      diskTotalGb: { label: 'Disk size', unit: 'GB', decimals: 1 },
+      diskMount: { label: 'Main disk' },
+      fullestDisk: { label: 'Fullest disk' },
+      fullestDiskPct: { label: 'Fullest disk used', unit: '%', decimals: 0, thresholds: { warn: 85, alarm: 95 } },
+      cores: { label: 'CPU cores' },
+      hostname: { label: 'Host name' },
+      os: { label: 'Operating system' },
+    },
+    alerts: [
+      { id: 'cpu-high', field: 'cpuPct', label: 'CPU high', when: '{p} > 90', forSeconds: 300, severity: 'warning', message: '{id}: CPU above 90 % for 5 minutes ({cpu} %).' },
+      { id: 'ram-high', field: 'memUsedPct', label: 'Memory almost full', when: '{p} > 90', forSeconds: 120, severity: 'warning', message: '{id}: memory {ram} % used.' },
+      { id: 'disk-filling', field: 'fullestDiskPct', label: 'Disk filling up', when: '{p} > 85', forSeconds: 60, severity: 'warning', message: '{id}: a disk is {disk} % full.' },
+      { id: 'disk-full', field: 'fullestDiskPct', label: 'Disk almost full', when: '{p} > 95', forSeconds: 60, severity: 'critical', message: '{id}: a disk is {disk} % full; services may stop.' },
+    ],
+    show: { tag: 'cpuPct', pinNear: { x: 2500, z: 1580, label: 'next to the CPP' } },
+  },
   { id: 'icmp', family: 'network', label: 'Reachability (ping)', protocol: 'ICMP', icon: 'globe', about: 'Is it up, and how fast does it answer: any device with an IP address.', keywords: ['icmp', 'ping', 'up', 'down', 'reachable', 'latency', 'ip'], route: { kind: 'planned', waits: 'site-server', needs: ['IP address or host name', 'How often to check (default every 30 s)'] } },
   { id: 'snmp', family: 'network', label: 'Switch, router or radio', protocol: 'SNMP v2c / v3 polling', icon: 'server', about: 'Interface traffic, errors, CPU, temperature and uptime, read on a schedule.', keywords: ['snmp', 'switch', 'router', 'radio', 'mib', 'oid', 'cisco', 'mikrotik', 'ubiquiti', 'cambium', 'network', 'ups'], route: { kind: 'planned', waits: 'site-server', needs: ['IP address', 'SNMP version', 'v2c: the community string; v3: user, auth and privacy passwords', 'A device profile (or the OIDs to read)'] } },
   { id: 'snmp-trap', family: 'network', label: 'Alarms a device sends', protocol: 'SNMP traps', icon: 'bell', about: 'The device tells us when something happens: link down, power loss, high temperature.', keywords: ['trap', 'snmp trap', 'alarm', 'notification', 'link down'], route: { kind: 'planned', waits: 'site-server', needs: ['The site server’s address set as trap receiver on the device', 'Community string or v3 user'] } },
@@ -251,7 +313,7 @@ export function fillId(settings: Record<string, unknown>, id: string): Record<st
 }
 
 /** Connectors whose source describes one object (it has a "subject" setting). */
-export const ONE_OBJECT_PER_SOURCE = new Set(['opcua', 'modbus']);
+export const ONE_OBJECT_PER_SOURCE = new Set(['opcua', 'modbus', 'ssh']);
 
 /**
  * The sources for objects of one kind: one source per object for connectors
@@ -302,7 +364,65 @@ export function healthFields(connector: string): FieldDef[] {
   if (connector === 'opcua')
     return [...HEALTH_COMMON, { path: 'serverState', type: 'string' }, { path: 'clockDriftS', type: 'number', unit: 's' }, { path: 'serverUptimeS', type: 'integer', unit: 's' }, { path: 'productName', type: 'string' }, { path: 'softwareVersion', type: 'string' }];
   if (connector === 'modbus') return [...HEALTH_COMMON, { path: 'exceptionCode', type: 'integer' }];
+  if (connector === 'ssh') return HEALTH_COMMON;
   return [];
+}
+
+/** What the agent reads from a Linux server over SSH (agent/src/connectors/ssh.ts). */
+export const SSH_FIELDS: FieldDef[] = [
+  { path: 'hostname', type: 'string' },
+  { path: 'os', type: 'string' },
+  { path: 'cores', type: 'integer' },
+  { path: 'cpuPct', type: 'number', unit: '%' },
+  { path: 'load1', type: 'number' },
+  { path: 'load5', type: 'number' },
+  { path: 'load15', type: 'number' },
+  { path: 'memTotalMb', type: 'integer', unit: 'MB' },
+  { path: 'memUsedMb', type: 'integer', unit: 'MB' },
+  { path: 'memUsedPct', type: 'number', unit: '%' },
+  { path: 'swapUsedPct', type: 'number', unit: '%' },
+  { path: 'diskMount', type: 'string' },
+  { path: 'diskUsedPct', type: 'number', unit: '%' },
+  { path: 'diskUsedGb', type: 'number', unit: 'GB' },
+  { path: 'diskTotalGb', type: 'number', unit: 'GB' },
+  { path: 'diskFreeGb', type: 'number', unit: 'GB' },
+  { path: 'fullestDisk', type: 'string' },
+  { path: 'fullestDiskPct', type: 'number', unit: '%' },
+  { path: 'uptimeH', type: 'number', unit: 'h' },
+];
+
+/**
+ * Applies an option's ready-made twin to a type: labels, units, card order and
+ * colour limits on the properties its fields map to (kept where already set,
+ * unless the type is `fresh`: made by this wizard), and its alerts. `propOf`
+ * gives the property a field landed on.
+ */
+export function applyHints(d: { objectTypes: { id: string; label: string; properties: { id: string; label: string; unit?: string; decimals?: number; thresholds?: { warn: number; alarm: number }; cardOrder?: number }[] }[]; rules: { id: string }[] }, typeId: string, option: Option, propOf: (field: string) => string | undefined, fresh: boolean) {
+  const t = d.objectTypes.find((x) => x.id === typeId);
+  if (!t) return;
+  // A type made just now gets the ready-made card; an existing one keeps its own.
+  if (fresh) for (const p of t.properties) delete p.cardOrder;
+  for (const [field, h] of Object.entries(option.props ?? {})) {
+    const p = t.properties.find((x) => x.id === propOf(field));
+    if (!p) continue;
+    if (h.label && (fresh || !p.label)) p.label = h.label;
+    if (h.unit && !p.unit) p.unit = h.unit;
+    if (h.decimals !== undefined && p.decimals === undefined) p.decimals = h.decimals;
+    if (h.thresholds && !p.thresholds) p.thresholds = { ...h.thresholds };
+    if (fresh && h.cardOrder !== undefined) p.cardOrder = h.cardOrder;
+  }
+  const short: Record<string, string> = { cpuPct: 'cpu', memUsedPct: 'ram', fullestDiskPct: 'disk', diskUsedPct: 'disk' };
+  for (const a of option.alerts ?? []) {
+    const prop = propOf(a.field);
+    const id = `${typeId}-${a.id}`;
+    if (!prop || d.rules.some((r) => r.id === id)) continue;
+    let message = a.message;
+    for (const [f, k] of Object.entries(short)) {
+      const pp = propOf(f);
+      if (pp) message = message.replaceAll(`{${k}}`, `{${pp}}`);
+    }
+    (d.rules as unknown[]).push({ id, label: `${t.label}: ${a.label}`, objectType: typeId, when: a.when.replaceAll('{p}', prop), forSeconds: a.forSeconds, severity: a.severity, autoClear: true, enabled: true, message });
+  }
 }
 
 /** A rule that raises an alert when a monitored device stops answering. */
@@ -331,7 +451,8 @@ export function expectedStreams(connector: string, settings: Record<string, unkn
       .split(/[\n,]/)
       .map((l) => l.trim())
       .filter((l) => l.includes('='));
-  const health: StreamDef[] = (connector === 'modbus' || connector === 'opcua') && settings.health !== false ? [{ id: HEALTH_STREAM, label: 'PLC health', fields: healthFields(connector) }] : [];
+  const health: StreamDef[] = (connector === 'modbus' || connector === 'opcua' || connector === 'ssh') && settings.health !== false ? [{ id: HEALTH_STREAM, label: connector === 'ssh' ? 'Server health' : 'PLC health', fields: healthFields(connector) }] : [];
+  if (connector === 'ssh') return [{ id: 'host', label: 'Server readings', fields: SSH_FIELDS }, ...health];
   if (connector === 'modbus') {
     const fields: FieldDef[] = lines(settings.registers).map((l) => {
       const [name, rest] = l.split('=').map((x) => x.trim());

@@ -53,7 +53,7 @@ export function AgentsTab() {
   const relay = report?.agents?.relay;
   return (
     <div className="flex h-full min-h-0">
-      <nav className="flex w-[250px] shrink-0 flex-col border-r border-ink-800 bg-ink-900/40 p-2" aria-label="Agents">
+      <nav className="flex w-[250px] shrink-0 flex-col border-r border-ink-800 bg-ink-900/40 p-2 pb-20" aria-label="Agents">
         <button onClick={() => go('relay')} aria-current={sel === 'relay' ? 'page' : undefined} className={`mb-2 flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left ${sel === 'relay' ? 'bg-ink-700/80' : 'hover:bg-ink-800'}`}>
           <Icon name="link" className="h-4 w-4 text-ink-300" />
           <span className="min-w-0 flex-1">

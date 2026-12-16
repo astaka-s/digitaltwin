@@ -190,7 +190,18 @@ export function TopKpiBar() {
           <span className={fps >= 55 ? 'text-ok' : fps >= 30 ? 'text-warn' : 'text-alarm'}>{fps} FPS</span>
         </div>
         <Clock />
-        <div className="flex items-center border-l border-ink-700/70 px-3">
+        <div className="flex items-center gap-2 border-l border-ink-700/70 px-3">
+          {/* Studio opens in its own tab so this live screen keeps running. */}
+          <a
+            href="./studio/"
+            target="_blank"
+            rel="noreferrer"
+            title="Open Studio in a new tab: data sources, objects, rules and the site"
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-ink-700 px-2.5 text-[12px] text-ink-200 transition hover:border-ink-500 hover:text-ink-100"
+          >
+            Open Studio
+            <Icon name="external" className="h-3.5 w-3.5" />
+          </a>
           <ThemeToggle />
         </div>
       </div>

@@ -10,3 +10,7 @@ input, select, textarea { color-scheme: dark; }
 .chip { @apply inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px]; }
 @keyframes flow-dash { to { stroke-dashoffset: -16; } }
 .flow-live { stroke-dasharray: 4 4; animation: flow-dash 1.2s linear infinite; }
+
+/* Map ground (seen while imagery loads and past its edges) and grid lines, per theme. */
+.map-ground { background: #121a14; --map-grid: rgb(255 255 255 / 0.06); --map-label: #f1f5f9; --map-halo: rgb(5 8 12 / 0.8); }
+:root[data-theme="light"] .map-ground { background: #dfe6dc; --map-grid: rgb(15 25 35 / 0.1); --map-label: #0a121b; --map-halo: rgb(255 255 255 / 0.9); }

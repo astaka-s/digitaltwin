@@ -264,7 +264,7 @@ function PinMap({ def, type, objects, value, onChange }: { def: PackageDef; type
                 return (
                   <g key={o} pointerEvents="none">
                     <circle cx={p.x} cy={p.z} r={(on ? 7 : 5) * px} fill={value.color} stroke={on ? '#ffb020' : '#0b1118'} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-                    <text x={p.x} y={p.z - 10 * px} fontSize={11 * px} fill="white" textAnchor="middle" style={{ paintOrder: 'stroke', stroke: 'rgba(0,0,0,0.75)', strokeWidth: 3 * px }}>
+                    <text x={p.x} y={p.z - 10 * px} fontSize={11 * px} fill="var(--map-label)" textAnchor="middle" style={{ paintOrder: 'stroke', stroke: 'var(--map-halo)', strokeWidth: 3 * px }}>
                       {o}
                     </text>
                   </g>

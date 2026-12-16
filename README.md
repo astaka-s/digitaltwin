@@ -149,7 +149,8 @@ services/relay/            the relay where agents and the platform meet (WebSock
   - Values past a threshold show in amber or red. Export CSV saves what is shown.
   - Click an object to fly to it in the twin.
 - **Light and dark theme** (the sun/moon switch at the top right of Studio and Vision; `packages/ui/src/theme.tsx`, palette in `packages/ui/theme.css`). Dark is the default. The choice is kept in the browser and shared: switching in one app switches every open Studio and Vision tab.
-  - The light theme turns the `ink-*` scale over and darkens the accents so they read on white.
+  - The light theme turns the `ink-*` scale over and darkens the accents so they read on white. Text greys and accents reach at least 4.5:1 on the page and on white, and primary amber buttons carry white text.
+  - Maps (`.map-ground`: ground, grid, label and halo colours), the flow canvas and the model viewer follow the theme; satellite imagery and video do not change.
   - The camera wall stays dark in both themes (`keep-dark`), and so do the 3D scene and its labels.
 - **Objects** (Atlas › Objects, `apps/studio/src/tabs/Objects.tsx`, `apps/studio/src/lib/objects.ts`; deep link `studio/#objects/<id>`). One row per object, with a state:
   - **In the draft**: only in the draft, not published yet.

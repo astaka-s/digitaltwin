@@ -100,7 +100,7 @@ export function SiteMap({
   return (
     <div
       ref={box}
-      className={`relative h-full min-h-[360px] w-full touch-none select-none overflow-hidden bg-[#121a14] ${cursor ?? (pan ? 'cursor-grabbing' : 'cursor-grab')}`}
+      className={`relative h-full min-h-[360px] w-full touch-none select-none overflow-hidden map-ground ${cursor ?? (pan ? 'cursor-grabbing' : 'cursor-grab')}`}
       onPointerDown={(e) => {
         box.current!.setPointerCapture(e.pointerId);
         setPan({ x: e.clientX, y: e.clientY, view, moved: false });
@@ -158,8 +158,8 @@ export function SiteMap({
 function Grid({ minX, minZ, W, H }: { minX: number; minZ: number; W: number; H: number }) {
   const step = 10 ** Math.floor(Math.log10(Math.max(W, H) / 4));
   const lines: ReactNode[] = [];
-  for (let x = Math.ceil(minX / step) * step; x < minX + W; x += step) lines.push(<line key={`x${x}`} x1={x} y1={minZ} x2={x} y2={minZ + H} stroke="rgba(255,255,255,0.06)" vectorEffect="non-scaling-stroke" />);
-  for (let z = Math.ceil(minZ / step) * step; z < minZ + H; z += step) lines.push(<line key={`z${z}`} x1={minX} y1={z} x2={minX + W} y2={z} stroke="rgba(255,255,255,0.06)" vectorEffect="non-scaling-stroke" />);
+  for (let x = Math.ceil(minX / step) * step; x < minX + W; x += step) lines.push(<line key={`x${x}`} x1={x} y1={minZ} x2={x} y2={minZ + H} stroke="var(--map-grid)" vectorEffect="non-scaling-stroke" />);
+  for (let z = Math.ceil(minZ / step) * step; z < minZ + H; z += step) lines.push(<line key={`z${z}`} x1={minX} y1={z} x2={minX + W} y2={z} stroke="var(--map-grid)" vectorEffect="non-scaling-stroke" />);
   return <g>{lines}</g>;
 }
 
@@ -167,7 +167,7 @@ function ScaleBar({ m }: { m: number }) {
   const target = 100 * m;
   const nice = [1, 2, 5].map((k) => k * 10 ** Math.floor(Math.log10(target))).filter((v) => v <= target).pop() ?? target;
   return (
-    <div className="pointer-events-none absolute bottom-2.5 left-3 flex flex-col items-start gap-0.5 text-[10.5px] text-white/85">
+    <div className="pointer-events-none absolute bottom-2.5 left-3 flex flex-col items-start gap-0.5 rounded bg-black/55 px-1.5 py-1 text-[10.5px] text-white/90">
       <span>{nice >= 1000 ? `${nice / 1000} km` : `${nice} m`}</span>
       <span className="h-1 border-x border-b border-white/80" style={{ width: nice / m }} />
     </div>

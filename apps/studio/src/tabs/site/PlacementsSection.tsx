@@ -159,7 +159,7 @@ export function PlacementsSection({ selected, select }: { selected: string | nul
                           />
                         </>
                       )}
-                      <text x={p.x} y={p.z + Wd / 2 + 13 * px} fontSize={11 * px} fill="white" textAnchor="middle" pointerEvents="none" style={{ paintOrder: 'stroke', stroke: 'rgba(0,0,0,0.7)', strokeWidth: 3 * px }}>
+                      <text x={p.x} y={p.z + Wd / 2 + 13 * px} fontSize={11 * px} fill="var(--map-label)" textAnchor="middle" pointerEvents="none" style={{ paintOrder: 'stroke', stroke: 'var(--map-halo)', strokeWidth: 3 * px }}>
                         {p.label}
                       </text>
                     </g>

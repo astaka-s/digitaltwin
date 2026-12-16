@@ -21,9 +21,13 @@ export function storedTheme(): Theme {
   return 'dark';
 }
 
+/** Every useTheme in this page, so one switch updates them all (other tabs hear the storage event). */
+const listeners = new Set<(t: Theme) => void>();
+
 export function applyStoredTheme(t: Theme = storedTheme()) {
   document.documentElement.dataset.theme = t;
   document.documentElement.style.colorScheme = t;
+  for (const l of listeners) l(t);
 }
 
 export function useTheme(): [Theme, (t: Theme) => void] {
@@ -37,7 +41,11 @@ export function useTheme(): [Theme, (t: Theme) => void] {
       set(t);
     };
     window.addEventListener('storage', on);
-    return () => window.removeEventListener('storage', on);
+    listeners.add(set);
+    return () => {
+      window.removeEventListener('storage', on);
+      listeners.delete(set);
+    };
   }, []);
   return [
     theme,
@@ -48,7 +56,6 @@ export function useTheme(): [Theme, (t: Theme) => void] {
         /* this tab only */
       }
       applyStoredTheme(t);
-      set(t);
     },
   ];
 }

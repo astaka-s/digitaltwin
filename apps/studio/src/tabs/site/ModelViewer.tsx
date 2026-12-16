@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpecDims } from '@platform/contracts';
+import { storedTheme, useTheme, type Theme } from '@platform/ui';
 
 /**
  * A model on a ground grid, next to a 1.8 m person, with an arrow for the
@@ -10,7 +11,8 @@ import type { SpecDims } from '@platform/contracts';
  */
 export function ModelViewer({ model, spec, scale = 1, className = '' }: { model: THREE.Object3D | null; spec?: SpecDims; scale?: number; className?: string }) {
   const host = useRef<HTMLDivElement>(null);
-  const api = useRef<{ setModel: (m: THREE.Object3D | null, spec?: SpecDims, scale?: number) => void } | null>(null);
+  const api = useRef<{ setModel: (m: THREE.Object3D | null, spec?: SpecDims, scale?: number) => void; setTheme: (t: Theme) => void } | null>(null);
+  const [theme] = useTheme();
 
   useEffect(() => {
     const el = host.current!;
@@ -18,7 +20,16 @@ export function ModelViewer({ model, spec, scale = 1, className = '' }: { model:
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.setClearColor('#0f141a');
+    // Background and grid follow the light or dark theme.
+    let look: Theme = storedTheme();
+    const paint = () => {
+      r.setClearColor(look === 'light' ? '#e6ebf0' : '#0f141a');
+      if (!grid) return;
+      const mat = grid.material as THREE.LineBasicMaterial;
+      mat.vertexColors = look !== 'light';
+      mat.color.set(look === 'light' ? '#9aa7b4' : '#ffffff');
+      mat.needsUpdate = true;
+    };
     el.appendChild(r.domElement);
     r.domElement.className = 'block h-full w-full';
     const scene = new THREE.Scene();
@@ -62,6 +73,7 @@ export function ModelViewer({ model, spec, scale = 1, className = '' }: { model:
       const cell = big > 60 ? 10 : big > 12 ? 2 : 1;
       grid = new THREE.GridHelper(Math.ceil((big * 3) / cell) * cell, Math.ceil((big * 3) / cell), '#3b4652', '#232b33');
       scene.add(grid);
+      paint();
       const arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(b.max.x + 0.3, 0.05, 0), Math.max(1, big * 0.25), '#33d1ff', Math.max(0.3, big * 0.06), Math.max(0.2, big * 0.04));
       fixed.add(arrow);
       if (s) {
@@ -78,7 +90,8 @@ export function ModelViewer({ model, spec, scale = 1, className = '' }: { model:
         cam.updateProjectionMatrix();
       }
     };
-    api.current = { setModel };
+    api.current = { setModel, setTheme: (t) => ((look = t), paint()) };
+    paint();
     setModel(null);
 
     const ro = new ResizeObserver(() => {
@@ -105,6 +118,8 @@ export function ModelViewer({ model, spec, scale = 1, className = '' }: { model:
     };
   }, []);
 
+  useEffect(() => api.current?.setTheme(theme), [theme]);
+
   useEffect(() => {
     api.current?.setModel(model, spec, scale);
   }, [model, spec?.length, spec?.width, spec?.height, scale]);
@@ -112,7 +127,7 @@ export function ModelViewer({ model, spec, scale = 1, className = '' }: { model:
   return (
     <div className={`relative ${className}`}>
       <div ref={host} className="absolute inset-0" aria-label="Model preview" />
-      <div className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap gap-x-3 text-[10.5px] text-white/75">
+      <div className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap gap-x-3 rounded bg-black/55 px-2 py-0.5 text-[10.5px] text-white/90">
         <span>
           <span className="text-[#ff8a3d]">●</span> 1.8 m person
         </span>

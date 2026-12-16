@@ -102,7 +102,7 @@ export function GeofencesSection({ selected, select }: { selected: string | null
                         >
                           <title>{f.label}</title>
                         </polygon>
-                        <text x={cx} y={cz} fontSize={11.5 * px} fill="white" textAnchor="middle" pointerEvents="none" style={{ paintOrder: 'stroke', stroke: 'rgba(0,0,0,0.75)', strokeWidth: 3 * px }}>
+                        <text x={cx} y={cz} fontSize={11.5 * px} fill="var(--map-label)" textAnchor="middle" pointerEvents="none" style={{ paintOrder: 'stroke', stroke: 'var(--map-halo)', strokeWidth: 3 * px }}>
                           {f.label}
                           {f.kind === 'speed' && f.speedLimit !== undefined ? ` · ${f.speedLimit} km/h` : ''}
                         </text>

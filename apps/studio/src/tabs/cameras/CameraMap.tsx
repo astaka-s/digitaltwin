@@ -151,7 +151,7 @@ export function CameraMap({
   return (
     <div
       ref={box}
-      className={`relative h-full min-h-[360px] w-full touch-none select-none overflow-hidden bg-[#121a14] ${adding ? 'cursor-crosshair' : drag?.kind === 'pan' ? 'cursor-grabbing' : 'cursor-grab'}`}
+      className={`relative h-full min-h-[360px] w-full touch-none select-none overflow-hidden map-ground ${adding ? 'cursor-crosshair' : drag?.kind === 'pan' ? 'cursor-grabbing' : 'cursor-grab'}`}
       onPointerDown={(e) => {
         if (adding && onAddAt) {
           const p = toSite(e);
@@ -177,8 +177,8 @@ export function CameraMap({
             <polygon
               key={w.id}
               points={w.pts}
-              fill={sel ? 'rgba(51,209,255,0.22)' : 'rgba(51,209,255,0.08)'}
-              stroke={sel ? '#33d1ff' : 'rgba(51,209,255,0.55)'}
+              fill={sel ? 'color-mix(in srgb, var(--color-cctv) 24%, transparent)' : 'color-mix(in srgb, var(--color-cctv) 10%, transparent)'}
+              stroke={sel ? 'var(--color-cctv)' : 'color-mix(in srgb, var(--color-cctv) 65%, transparent)'}
               strokeWidth={sel ? 1.6 : 1}
               vectorEffect="non-scaling-stroke"
               pointerEvents="none"
@@ -211,7 +211,7 @@ export function CameraMap({
                 cx={c.x}
                 cy={c.z}
                 r={(sel ? 8 : 6) * px}
-                fill={c.enabled ? (sel ? '#f5b301' : '#33d1ff') : '#5b6573'}
+                fill={c.enabled ? (sel ? 'var(--color-amber)' : 'var(--color-cctv)') : '#5b6573'}
                 stroke="#05080c"
                 strokeWidth={2}
                 vectorEffect="non-scaling-stroke"
@@ -223,7 +223,7 @@ export function CameraMap({
                   onDown(e, { kind: 'move', id: c.id, dx: p.x - c.x, dz: p.z - c.z });
                 }}
               />
-              <text x={c.x + 10 * px} y={c.z - 9 * px} fontSize={11 * px} fill="#e6edf5" stroke="#05080c" strokeWidth={3 * px} paintOrder="stroke" pointerEvents="none" fontFamily="ui-monospace, monospace">
+              <text x={c.x + 10 * px} y={c.z - 9 * px} fontSize={11 * px} fill="var(--map-label)" stroke="var(--map-halo)" strokeWidth={3 * px} paintOrder="stroke" pointerEvents="none" fontFamily="ui-monospace, monospace">
                 {c.id}
               </text>
             </g>
@@ -260,7 +260,7 @@ function Grid({ minX, minZ, W, H }: { minX: number; minZ: number; W: number; H: 
   for (let x = Math.ceil(minX / step) * step; x < minX + W; x += step) xs.push(x);
   for (let z = Math.ceil(minZ / step) * step; z < minZ + H; z += step) zs.push(z);
   return (
-    <g stroke="rgba(255,255,255,0.06)" strokeWidth={1} vectorEffect="non-scaling-stroke">
+    <g stroke="var(--map-grid)" strokeWidth={1} vectorEffect="non-scaling-stroke">
       {xs.map((x) => (
         <line key={`x${x}`} x1={x} y1={minZ} x2={x} y2={minZ + H} vectorEffect="non-scaling-stroke" />
       ))}

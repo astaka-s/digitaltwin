@@ -38,32 +38,35 @@ body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-
 
 /* Light theme: the ink scale turns over (950 is the page, 100 the text), accents darken to read on white. */
 :root[data-theme="light"] {
+  /* Contrast on the page and on white: 500 ≥ 4.5:1, 400 ≈ 6.5:1, 300 ≈ 9:1, 100 ≈ 17:1. */
   --color-ink-950: #eef2f6;
   --color-ink-900: #ffffff;
-  --color-ink-850: #f6f8fa;
-  --color-ink-800: #eaeef3;
-  --color-ink-700: #d7dee6;
-  --color-ink-600: #c3cdd7;
-  --color-ink-500: #94a2b1;
-  --color-ink-400: #66778a;
-  --color-ink-300: #4b5b6c;
-  --color-ink-200: #2f3d4c;
-  --color-ink-100: #0f1923;
-  --color-amber: #d29400;
+  --color-ink-850: #f5f7fa;
+  --color-ink-800: #e3e8ef;
+  --color-ink-700: #c4ced9;
+  --color-ink-600: #9fadbc;
+  --color-ink-500: #5f6f81;
+  --color-ink-400: #4d5c6d;
+  --color-ink-300: #364554;
+  --color-ink-200: #1f2c3a;
+  --color-ink-100: #0a121b;
+  /* Accents dark enough for text on white (≈4.5:1 or better). */
+  --color-amber: #966200;
   --color-amber-dim: #f1d27a;
-  --color-ok: #0f9f78;
-  --color-warn: #c27c00;
-  --color-alarm: #d92d20;
-  --color-cctv: #0a85b5;
+  --color-ok: #087a5b;
+  --color-warn: #9a6200;
+  --color-alarm: #c4261b;
+  --color-cctv: #08688f;
   color-scheme: light;
 }
 :root[data-theme="light"] .panel {
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.94), rgb(248 250 252 / 0.92));
-  border-color: rgb(148 162 177 / 0.45);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.97), rgb(250 251 253 / 0.96));
+  border-color: rgb(120 136 153 / 0.55);
   box-shadow: 0 10px 30px -14px rgb(15 25 35 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.6);
 }
-/* Text on amber, green and red buttons stays dark. */
+/* Text on green and red buttons stays dark; on the darker amber it turns white (5:1). */
 :root[data-theme="light"] .text-ink-950 { color: #0a0f15; }
+:root[data-theme="light"] .bg-amber.text-ink-950, :root[data-theme="light"] .bg-amber .text-ink-950 { color: #ffffff; }
 :root[data-theme="light"] .scroll-thin::-webkit-scrollbar-thumb { background: #c3cdd7; }
 :root[data-theme="light"] input,
 :root[data-theme="light"] select,

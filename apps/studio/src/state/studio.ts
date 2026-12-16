@@ -15,7 +15,7 @@ export const registry = new Registry(new BrowserRegistryStorage(WORKSPACE), coal
 /** Function ids the installed packages provide (for derived properties and status levels). */
 export const FUNCTION_IDS = Object.keys(functions).sort();
 
-export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'site3d' | 'rules' | 'integrations';
+export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'objects' | 'site3d' | 'rules' | 'integrations';
 
 export type Selection =
   | { kind: 'source'; id: string }
@@ -49,6 +49,9 @@ interface StudioState {
   /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
   dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'new-object' | null;
   openDialog: (d: StudioState['dialog'], seed?: DialogSeed) => void;
+  /** The object picked on the Objects page (#objects/<id>). */
+  objectFocus: string | null;
+  openObject: (id: string | null) => void;
   /** What a dialog opened from search starts with (a name, a kind, a truck type); read once. */
   seed: DialogSeed | null;
   /** The twin type whose look in Vision is being edited, if any. */
@@ -74,19 +77,19 @@ interface StudioState {
   notify: (msg: string) => void;
 }
 
-const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'site3d', 'rules', 'integrations'];
+const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'objects', 'site3d', 'rules', 'integrations'];
 
 /** Deep links: #ontology/<type>/<property>, #sources/<source>/<stream>, #pipelines/<mapping id>. */
-const fromHash = (): { tab: TabId; sel: Selection } => {
+const fromHash = (): { tab: TabId; sel: Selection; object: string | null } => {
   const [t, a, b] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
   // Alert rules used to sit inside Pipelines; old links still land on them.
-  if (t === 'pipelines' && a === 'rules') return { tab: 'rules', sel: null };
+  if (t === 'pipelines' && a === 'rules') return { tab: 'rules', sel: null, object: null };
   const tab = TABS.includes(t as TabId) ? (t as TabId) : 'flow';
   let sel: Selection = null;
   if (tab === 'ontology' && a) sel = b ? { kind: 'property', type: a, id: b } : { kind: 'type', id: a };
   if (tab === 'sources' && a) sel = b ? { kind: 'stream', source: a, id: b } : { kind: 'source', id: a };
   if (tab === 'pipelines' && a) sel = { kind: 'pipeline', id: a };
-  return { tab, sel };
+  return { tab, sel, object: tab === 'objects' && a ? a : null };
 };
 
 const UNDO_MAX = 60;
@@ -106,6 +109,12 @@ export const useStudio = create<StudioState>((set, get) => ({
   dialog: location.hash === '#new' ? 'new-object' : null,
   openDialog: (dialog, seed) => set({ dialog, seed: seed ?? null }),
   seed: null,
+  objectFocus: fromHash().object,
+  openObject: (objectFocus) => {
+    set({ objectFocus });
+    get().setTab('objects');
+    history.replaceState(null, '', `#objects${objectFocus ? `/${encodeURIComponent(objectFocus)}` : ''}`);
+  },
   displayType: null,
   openDisplay: (displayType) => set({ displayType }),
   simple: localStorage.getItem('studio.simple') !== '0',
@@ -198,7 +207,7 @@ export const isLive = (r: RuntimeReport | null) => !!r && Date.now() - r.at < 80
 // Links like studio/#sources (and the browser's back button) switch tabs.
 window.addEventListener('hashchange', () => {
   if (location.hash === '#new') return useStudio.setState({ dialog: 'new-object' });
-  const h = fromHash();
-  useStudio.setState(h.sel ? h : { tab: h.tab });
+  const { object, ...h } = fromHash();
+  useStudio.setState(h.sel ? h : h.tab === 'objects' ? { tab: h.tab, objectFocus: object } : { tab: h.tab });
 });
 

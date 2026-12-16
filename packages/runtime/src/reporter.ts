@@ -27,6 +27,8 @@ export interface RuntimeReport {
   samples: Record<string, { id: string; props: Record<string, unknown> }>;
   /** Object ids per type (types with up to 300 objects, not alerts): so the Studio can tell a new id from a taken one. */
   ids?: Record<string, string[]>;
+  /** When each of those objects last changed (ms), same types as `ids`. */
+  seen?: Record<string, Record<string, number>>;
   unmapped: [string, number][];
   /** Mapping id → records skipped because the id belongs to another type. */
   conflicts?: [string, { count: number; example: string; otherType: string }][];
@@ -63,10 +65,14 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
   const counts: Record<string, number> = {};
   const samples: RuntimeReport['samples'] = {};
   const ids: Record<string, string[]> = {};
+  const seen: Record<string, Record<string, number>> = {};
   for (const t of p.objects.types()) {
     const list = p.objects.list(t);
     counts[t] = list.length;
-    if (t !== 'alert' && list.length <= 300) ids[t] = list.map((o) => o.id);
+    if (t !== 'alert' && list.length <= 300) {
+      ids[t] = list.map((o) => o.id);
+      seen[t] = Object.fromEntries(list.map((o) => [o.id, o.updatedAt]));
+    }
     // The most recently updated object of the type is the most useful preview.
     let best = list[0];
     for (const o of list) if (o.updatedAt > best.updatedAt) best = o;
@@ -81,6 +87,7 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
     counts,
     samples,
     ids,
+    seen,
     unmapped: [...p.mapping.unmapped.entries()],
     conflicts: [...p.mapping.conflicts.entries()],
     pipelines: Object.fromEntries(p.mapping.stats),

@@ -144,6 +144,20 @@ services/relay/            the relay where agents and the platform meet (WebSock
   - **Health.** Every 5 s: version, CPU and memory, buffer (records, size, oldest, dropped), each source's state, each camera's state and codec, link uptime, reconnects and round trip. Tools: network check (name lookup and TCP connect to every source, camera and the relay), the last 300 log lines, restart.
   - **Install.** `docker build -f agent/Dockerfile -t twin-agent:0.6.0 .` then the `docker run` or compose snippet the Studio shows (`agent/docker-compose.example.yml`). The image is Node 22 on Alpine with ffmpeg, runs as a non-root user, and has a health check. Updating is pulling a new image and recreating the container; the volume keeps the key, buffer and settings. The Studio flags agents older than the platform.
   - **Test plant.** `npx tsx agent/test/fixtures.mts` starts an OPC UA server (crusher tags) on 4841 and a Modbus device (sump pump) on 5020.
+- **Objects** (Atlas › Objects, `apps/studio/src/tabs/Objects.tsx`, `apps/studio/src/lib/objects.ts`; deep link `studio/#objects/<id>`). One row per object, with a state:
+  - **In the draft**: only in the draft, not published yet.
+  - **Published · Vision not open**: published, but no running Vision to check.
+  - **Waiting for data**: published, but no record has arrived for it yet.
+  - **Live**: Vision holds it and its data changed in the last 2 minutes.
+  - **No data lately**: Vision holds it, but nothing changed for 2 minutes or more.
+
+  It lists the objects the definitions name, so a truck added with the tracker guide shows before its first message:
+  - a tracker's IMEI → truck lookup;
+  - "always one object" pipelines;
+  - per-device sources;
+  - placed pins.
+
+  It also lists the objects the running Vision reports; the runtime report now carries `seen`, each object's last change. The side panel shows how the object is named, where its data comes from and how it shows, with links to its pipeline, source and type and to open it in Vision. The search finds these objects too, even with Vision closed. Run `npm run test:objects` to test it.
 - **Search or ask** (Studio header, ⌘K; `apps/studio/src/lib/search.ts`, palette in `apps/studio/src/components/SearchPalette.tsx`). People type in their own words: "integrate a dump truck OBD", "OBD + dump truck", "where does truck speed come from", "how is the crusher defined", "show pumps on the map", "alert when a PLC is offline", or an object id like DT-05. The search reads what they want (add, explain, show, alert, find) and what about, with synonyms (dump truck → Haul truck and Coal tipper, OBD → J1939 and engine data) and near spellings. Results come in four groups:
   - **Do it**: the right wizard option, guide or page. A result opens the wizard with the name and kind already filled in, or the truck tracker guide on the right truck type.
   - **Answers**: how a type is defined, which sources and streams feed it, how it shows in Vision, its alerts and live objects. For a value: its source, stream, field and transform, and where it is used.

@@ -666,6 +666,11 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                         Open {saved.objects[0]} in Vision
                       </a>
                     )}
+                    {saved.objects[0] && (
+                      <Button kind="outline" icon="cube" onClick={() => (onClose(), useStudio.getState().openObject(saved.objects[0]))}>
+                        Atlas › Objects
+                      </Button>
+                    )}
                     <Button kind="outline" icon="flow" onClick={() => (onClose(), setTab('flow'))}>
                       See it on the canvas
                     </Button>

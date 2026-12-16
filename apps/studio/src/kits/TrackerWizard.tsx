@@ -152,7 +152,7 @@ export function TrackerWizard({ onClose }: { onClose: () => void }) {
                 <p className="text-[12px] text-ink-400">Everything stays editable afterwards: the source under Source, the mapping under Atlas, the alerts under Intelligence.</p>
               </section>
             )}
-            {step === 'live' && <LiveStep version={published} truckId={truck.truckId} />}
+            {step === 'live' && <LiveStep version={published} truckId={truck.truckId} onClose={onClose} />}
           </div>
         </div>
         <footer className="flex items-center gap-2 border-t border-ink-700 px-4 py-3">
@@ -427,7 +427,7 @@ function AlertsStep({ opts, set }: StepProps) {
   );
 }
 
-function LiveStep({ version, truckId }: { version: number | null; truckId: string }) {
+function LiveStep({ version, truckId, onClose }: { version: number | null; truckId: string; onClose: () => void }) {
   const report = useStudio((s) => s.report);
   const pub = useStudio((s) => s.published);
   const live = isLive(report);
@@ -466,6 +466,9 @@ function LiveStep({ version, truckId }: { version: number | null; truckId: strin
       <a href={consoleUrl(truckId)} target="twin-console" className="inline-flex items-center gap-1.5 rounded-md bg-amber px-4 py-2 text-[13px] font-medium text-ink-950 hover:bg-amber/90">
         See {truckId} in the twin <Icon name="external" className="h-3.5 w-3.5" />
       </a>
+      <button onClick={() => (onClose(), useStudio.getState().openObject(truckId))} className="ml-2 inline-flex items-center gap-1.5 rounded-md border border-ink-600 px-4 py-2 text-[13px] text-ink-200 hover:border-ink-500">
+        <Icon name="cube" className="h-3.5 w-3.5" /> Find it in Studio: Atlas › Objects
+      </button>
       <p className="mt-3 max-w-[640px] text-[12px] leading-relaxed text-ink-400">
         The twin flies to the truck and opens its card: speed, fuel, coolant, engine speed and load, fault codes and its tracker. If it isn’t there yet, give it a few seconds: the first position arrives with the first message.
       </p>

@@ -18,7 +18,8 @@ export type Run =
   | { kind: 'select'; sel: { kind: 'type'; id: string } | { kind: 'property'; type: string; id: string } | { kind: 'source'; id: string } | { kind: 'stream'; source: string; id: string } | { kind: 'kpi'; id: string } | { kind: 'pipeline'; id: string }; tab: 'ontology' | 'sources' | 'pipelines' }
   | { kind: 'tab'; tab: 'flow' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'site3d' | 'rules' | 'integrations' | 'overview' }
   | { kind: 'display'; type: string }
-  | { kind: 'console'; object?: string };
+  | { kind: 'console'; object?: string }
+  | { kind: 'object'; id: string };
 
 export interface Link {
   label: string;
@@ -314,8 +315,10 @@ export const GUIDES: Guide[] = [
 // ───────────────────────── the search ─────────────────────────
 
 export interface SearchContext {
-  /** Object ids per twin type in the running twin. */
+  /** Object ids per twin type: the running twin's and those the definitions name. */
   ids?: Record<string, string[]>;
+  /** "type/id" → its state in words ("Live", "Waiting for data"). */
+  states?: Record<string, string>;
 }
 
 const TRUCKS = ['coal-tipper', 'haul-truck'];
@@ -431,12 +434,12 @@ export function search(def: PackageDef, q: string, ctx: SearchContext = {}): Sea
   for (const k of def.kpis) add({ id: `k-${k.id}`, what: 'KPI', title: k.label, sub: k.property, icon: 'gauge', run: { kind: 'select', sel: { kind: 'kpi', id: k.id }, tab: 'ontology' } }, `${k.label} ${k.property}`);
   for (const c of def.cameras ?? []) add({ id: `c-${c.id}`, what: 'Camera', title: c.label, sub: c.id, icon: 'cctv', run: { kind: 'tab', tab: 'cameras' } }, `${c.label} ${c.id} camera`);
   for (const m of def.mappings) add({ id: `m-${m.id}`, what: 'Pipeline', title: m.label ?? `${m.stream} → ${def.objectTypes.find((t) => t.id === m.objectType)?.label ?? m.objectType}`, sub: def.sources.find((s) => s.id === m.source)?.label ?? m.source, icon: 'flow', run: { kind: 'select', sel: { kind: 'pipeline', id: m.id }, tab: 'pipelines' } }, `${m.label ?? ''} ${m.stream} ${m.objectType.replace(/-/g, ' ')} pipeline mapping`, -1);
-  // Objects of the running twin: an id like DT-05 opens it in Vision.
+  // Objects: an id like DT-05 opens it on the Objects page (named in the definitions or running).
   for (const [type, ids] of Object.entries(ctx.ids ?? {})) {
     const t = def.objectTypes.find((x) => x.id === type);
     for (const id of ids) {
       const s = score(`${id} ${id.replace(/-/g, ' ')}`, terms);
-      if (s.score >= 3 * terms.length * 0.5 && terms.some((x) => id.toLowerCase().includes(x.word.replace(/\s/g, '')))) out.found.push({ kind: 'found', id: `o-${id}`, what: 'Object', title: id, sub: `${t?.label ?? type} · open in Vision`, icon: 'external', run: { kind: 'console', object: id }, score: s.score + 6 });
+      if (s.score >= 3 * terms.length * 0.5 && terms.some((x) => id.toLowerCase().includes(x.word.replace(/\s/g, '')))) out.found.push({ kind: 'found', id: `o-${type}-${id}`, what: 'Object', title: id, sub: `${t?.label ?? type}${ctx.states?.[`${type}/${id}`] ? ` · ${ctx.states[`${type}/${id}`]}` : ''}`, icon: t?.icon ?? 'cube', run: { kind: 'object', id }, score: s.score + 6 });
     }
   }
 
@@ -496,13 +499,13 @@ function answerFor(def: PackageDef, t: ObjectTypeDef, ctx: SearchContext, s: num
       { label: 'Data from', text: bySource.size ? [...bySource].map(([k, n]) => `${k} (${n} value${n === 1 ? '' : 's'})`).join('; ') : 'No source feeds it yet.' },
       { label: 'In Vision', text: `${look}. Card: ${card.length ? card.slice(0, 5).map((p) => p.label).join(', ') : 'no values chosen'}.` },
       { label: 'Alerts', text: rules.length ? rules.map((x) => x.label).join('; ') : 'No alert rule.' },
-      ...(ids.length ? [{ label: 'Objects', text: `${ids.length} in the running twin: ${ids.slice(0, 6).join(', ')}${ids.length > 6 ? '…' : ''}` }] : []),
+      ...(ids.length ? [{ label: 'Objects', text: `${ids.length}: ${ids.slice(0, 6).join(', ')}${ids.length > 6 ? '…' : ''}` }] : []),
     ],
     links: [
       { label: 'Open in the Atlas', run: { kind: 'select', sel: { kind: 'type', id: t.id }, tab: 'ontology' } },
       { label: 'Show in Vision', run: { kind: 'display', type: t.id } },
       ...(feeds[0] ? [{ label: 'Its pipelines', run: { kind: 'select', sel: { kind: 'pipeline', id: feeds[0].mapping.id }, tab: 'pipelines' } } as Link] : []),
-      ...(ids[0] ? [{ label: `Open ${ids[0]} in Vision`, run: { kind: 'console', object: ids[0] } } as Link] : []),
+      ...(ids.length ? [{ label: `Its objects (${ids.length})`, run: { kind: 'object', id: ids[0] } } as Link] : []),
     ],
     score: s,
   };

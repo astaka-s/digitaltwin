@@ -9,6 +9,7 @@ import { SearchPalette } from './components/SearchPalette';
 import { diff } from './lib/model';
 import { isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
 import { OntologyTab } from './tabs/Ontology';
+import { ObjectsTab } from './tabs/Objects';
 import { OverviewTab } from './tabs/Overview';
 import { FlowTab } from './flow/FlowCanvas';
 import { CamerasTab } from './tabs/Cameras';
@@ -62,10 +63,11 @@ const STEPS: Step[] = [
     label: 'Atlas',
     n: 2,
     icon: 'graph',
-    about: 'What exists on the site and how it connects (the twin types), and which records feed which twins.',
+    about: 'What exists on the site and how it connects (the twin types), which records feed which twins, and every object the twin knows.',
     pages: [
       { id: 'pipelines', label: 'Mappings' },
       { id: 'ontology', label: 'Twin types' },
+      { id: 'objects', label: 'Objects' },
     ],
   },
   { id: 'site', label: 'Site', n: 3, icon: 'cube', about: 'Where things are: 3D models, placed assets, imagery, geofences and coordinates.', pages: [{ id: 'site3d', label: '3D site' }] },
@@ -180,6 +182,7 @@ export function App() {
         {tab === 'sources' && <SourcesTab />}
         {tab === 'pipelines' && <PipelinesTab />}
         {tab === 'ontology' && <OntologyTab />}
+        {tab === 'objects' && <ObjectsTab />}
         {tab === 'integrations' && <IntegrationsTab />}
         {tab === 'cameras' && <CamerasTab />}
         {tab === 'site3d' && (

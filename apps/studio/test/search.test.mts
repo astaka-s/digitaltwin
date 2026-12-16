@@ -64,7 +64,7 @@ for (const q of ['integrate a dump truck OBD', 'OBD + Dump Truck', 'connect obd 
   ok(al.do.some((d) => d.run.kind === 'wizard' && d.run.option === 'plc-opcua' && !d.run.name), 'PLC offline → PLC monitoring', al.do);
   ok(al.guides.some((g) => g.id === 'g-plc'), 'and its guide');
   const o = search(def, 'DT-05', ctx);
-  ok(o.found[0]?.run.kind === 'console' && o.found[0].run.object === 'DT-05', 'an object id opens it in Vision', o.found);
+  ok(o.found[0]?.run.kind === 'object' && o.found[0].run.id === 'DT-05', 'an object id opens it on the Objects page', o.found);
   const cam = search(def, 'connect a camera', ctx);
   ok(cam.do.some((d) => d.run.kind === 'tab' && d.run.tab === 'cameras'), 'camera → the Cameras page', cam.do);
   ok(cam.guides[0]?.id === 'g-camera', 'and the camera guide');

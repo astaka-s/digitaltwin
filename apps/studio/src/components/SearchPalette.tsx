@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@platform/ui';
-import { useStudio, useWorking } from '../state/studio';
+import { isLive, useStudio, useWorking } from '../state/studio';
+import { listObjects, STATE_LABEL } from '../lib/objects';
 import { EXAMPLES, search, type Result, type Run } from '../lib/search';
 import { consoleUrl } from './Journey';
 
@@ -18,7 +19,18 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => input.current?.focus(), []);
 
-  const out = useMemo(() => search(def, q, { ids: report?.ids }), [def, q, report]);
+  const published = useStudio((s) => s.published.definition);
+  // Objects named in the definitions count too, so a truck just added is found before its data arrives.
+  const objects = useMemo(() => listObjects(def, published, report, isLive(report)), [def, published, report]);
+  const out = useMemo(() => {
+    const ids: Record<string, string[]> = {};
+    const states: Record<string, string> = {};
+    for (const o of objects) {
+      (ids[o.type] ??= []).push(o.id);
+      states[`${o.type}/${o.id}`] = STATE_LABEL[o.state];
+    }
+    return search(def, q, { ids, states });
+  }, [def, q, objects]);
   const sections: { title: string; items: Result[] }[] = [
     { title: 'Do it', items: out.do },
     { title: 'Answers', items: out.answers },
@@ -48,6 +60,9 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         return st.openDisplay(r.type);
       case 'console':
         window.open(consoleUrl(r.object), 'twin-console');
+        return;
+      case 'object':
+        return st.openObject(r.id);
     }
   };
   const primary = (r: Result): Run => (r.kind === 'answer' ? r.links[0].run : r.run);

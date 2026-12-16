@@ -18,6 +18,7 @@
     "test:flow": "node --import tsx apps/studio/test/flow.test.mts",
     "test:wizard": "node --import tsx apps/studio/test/wizard.test.mts",
     "test:search": "node --import tsx apps/studio/test/search.test.mts",
+    "test:objects": "node --import tsx apps/studio/test/objects.test.mts",
     "test:plc-health": "tsx agent/test/health.test.mts",
     "test:chains": "node --import tsx packages/runtime/test/chains.test.mts"
   },

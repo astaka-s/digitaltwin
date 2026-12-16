@@ -28,8 +28,10 @@ export class ObjectStore {
 
   upsert(type: string, id: string, props: Record<string, unknown>, time = Date.now()): ObjectRecord {
     let rec = this.byId.get(id);
+    const at: Record<string, number> = {};
+    for (const k in props) at[k] = time;
     if (!rec) {
-      rec = { id, type, props: { ...props }, updatedAt: time, version: 1 };
+      rec = { id, type, props: { ...props }, updatedAt: time, version: 1, propsAt: at };
       this.byId.set(id, rec);
       const list = this.byType.get(type);
       if (list) list.push(rec);
@@ -37,6 +39,7 @@ export class ObjectStore {
       this.created.add(id);
     } else {
       Object.assign(rec.props, props);
+      rec.propsAt = Object.assign(rec.propsAt ?? {}, at);
       rec.updatedAt = time;
       rec.version++;
       if (!this.created.has(id)) this.updated.add(id);

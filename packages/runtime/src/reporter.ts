@@ -29,6 +29,8 @@ export interface RuntimeReport {
   ids?: Record<string, string[]>;
   /** When each of those objects last changed (ms), same types as `ids`. */
   seen?: Record<string, Record<string, number>>;
+  /** The objects the Studio is looking at (watchObjects): values, when each was set, and calculated values. */
+  objects?: Record<string, WatchedObject>;
   unmapped: [string, number][];
   /** Mapping id → records skipped because the id belongs to another type. */
   conflicts?: [string, { count: number; example: string; otherType: string }][];
@@ -55,13 +57,65 @@ export interface RuntimeReport {
   agents?: { relay: RelayStatus; agents: Record<string, AgentLive> };
 }
 
+export interface WatchedObject {
+  type: string;
+  props: Record<string, unknown>;
+  propsAt: Record<string, number>;
+  updatedAt: number;
+  calc: Record<string, unknown>;
+  calcErrors?: Record<string, string>;
+}
+
 const key = (ws: string) => `platform.runtime.${ws}`;
+const watchKey = (ws: string) => `platform.watch.${ws}`;
+/** At most this many objects are watched at once. */
+const MAX_WATCHED = 40;
+
+/** Ask the running twin to report these objects in full (the Studio calls this for what it shows). */
+export function watchObjects(workspace: string, ids: string[]) {
+  try {
+    localStorage.setItem(watchKey(workspace), JSON.stringify({ ids: [...new Set(ids)].slice(0, MAX_WATCHED), at: Date.now() }));
+  } catch {
+    /* storage unavailable: nothing is watched */
+  }
+}
+
+function watched(workspace: string): string[] {
+  try {
+    const w = JSON.parse(localStorage.getItem(watchKey(workspace)) ?? 'null') as { ids: string[]; at: number } | null;
+    // A Studio closed long ago stops costing anything.
+    return w && Date.now() - w.at < 10 * 60_000 ? w.ids.slice(0, MAX_WATCHED) : [];
+  } catch {
+    return [];
+  }
+}
+
+function watchedObjects(p: Platform, ids: string[]): Record<string, WatchedObject> {
+  const out: Record<string, WatchedObject> = {};
+  for (const id of ids) {
+    const o = p.objects.get(id);
+    if (!o) continue;
+    const t = p.registry.objectType(o.type);
+    const calc: Record<string, unknown> = {};
+    const calcErrors: Record<string, string> = {};
+    for (const pr of t?.properties ?? []) {
+      if (!pr.derive) continue;
+      try {
+        calc[pr.id] = p.read(id, pr.id);
+      } catch (e) {
+        calcErrors[pr.id] = e instanceof Error ? e.message : String(e);
+      }
+    }
+    out[id] = { type: o.type, props: o.props, propsAt: o.propsAt ?? {}, updatedAt: o.updatedAt, calc, ...(Object.keys(calcErrors).length ? { calcErrors } : {}) };
+  }
+  return out;
+}
 
 function jsonSafe<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-export function buildReport(p: Platform, workspace: string, runtime: string): RuntimeReport {
+export function buildReport(p: Platform, workspace: string, runtime: string, watch: string[] = []): RuntimeReport {
   const counts: Record<string, number> = {};
   const samples: RuntimeReport['samples'] = {};
   const ids: Record<string, string[]> = {};
@@ -88,6 +142,7 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
     samples,
     ids,
     seen,
+    ...(watch.length ? { objects: watchedObjects(p, watch) } : {}),
     unmapped: [...p.mapping.unmapped.entries()],
     conflicts: [...p.mapping.conflicts.entries()],
     pipelines: Object.fromEntries(p.mapping.stats),
@@ -104,7 +159,7 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
 export function startBrowserReporter(p: Platform, workspace: string, runtime = 'Vision (browser)', everyMs = 2000, extra?: () => Partial<RuntimeReport>) {
   const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(key(workspace)) : null;
   const send = () => {
-    const r = { ...buildReport(p, workspace, runtime), ...(extra ? JSON.parse(JSON.stringify(extra())) : {}) };
+    const r = { ...buildReport(p, workspace, runtime, watched(workspace)), ...(extra ? JSON.parse(JSON.stringify(extra())) : {}) };
     ch?.postMessage(r);
     try {
       localStorage.setItem(key(workspace), JSON.stringify(r));

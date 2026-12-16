@@ -10,7 +10,7 @@ import type { PackageDef } from '@platform/contracts';
 export interface NamedObject {
   type: string;
   id: string;
-  kind: 'lookup' | 'fixed' | 'subject';
+  kind: 'lookup' | 'fixed' | 'subject' | 'register';
   mapping: string;
   source: string;
   /** For a lookup: the field and value that name it (ident = 3520…). */
@@ -49,6 +49,7 @@ export function dropFromLookup(expr: string, id: string): { expr: string; values
 
 export function namedObjects(def: PackageDef): NamedObject[] {
   const out: NamedObject[] = [];
+  for (const o of def.objects ?? []) out.push({ type: o.type, id: o.id, kind: 'register', mapping: '', source: '' });
   for (const m of def.mappings) {
     const src = def.sources.find((s) => s.id === m.source);
     const base = { type: m.objectType, mapping: m.id, source: m.source };

@@ -176,10 +176,33 @@ export class Platform {
     this.sources.sync(resolveErpSources(cur.definition));
     this.agents.load(cur.definition);
     for (const o of gone) this.objects.remove(o.id);
+    this.applyRegister(cur.definition);
     this.objects.holdFlush = false;
     this.objects.flush();
   }
   private appliedDef: PackageDef | null = null;
+
+  /**
+   * Objects of the register exist from the start, with their name and
+   * attributes. A published version sets those values again (the register is
+   * where people keep them); live data keeps its own properties.
+   */
+  private applyRegister(def: PackageDef) {
+    for (const o of def.objects ?? []) {
+      if (!def.objectTypes.some((t) => t.id === o.type)) continue;
+      const cur = this.objects.get(o.id);
+      if (cur && cur.type !== o.type) continue;
+      const vals: Record<string, unknown> = { ...(o.attributes ?? {}) };
+      if (o.name) vals.name = o.name;
+      const changed = !cur || Object.entries(vals).some(([k, v]) => JSON.stringify(cur.props[k]) !== JSON.stringify(v));
+      if (!changed) continue;
+      const at = cur?.updatedAt;
+      const rec = this.objects.upsert(o.type, o.id, vals);
+      // Setting fixed details is not a new reading: the object's "last change" stays its data's.
+      if (at !== undefined) rec.updatedAt = at;
+      else rec.updatedAt = 0;
+    }
+  }
 
   get definition() {
     return this.registry.definition;

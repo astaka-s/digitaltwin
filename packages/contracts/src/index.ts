@@ -15,6 +15,13 @@ export type Level = 'ok' | 'warn' | 'alarm';
 
 export type PropertyType = 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'timestamp' | 'vec3' | 'geopoint' | 'json';
 
+/**
+ * What a property is about: a fixed detail of the object (name, serial,
+ * capacity), a live reading (temperature, position, status) or a value
+ * calculated from others (health, forecasts).
+ */
+export type PropertyKind = 'attribute' | 'telemetry' | 'calculated';
+
 /** Who owns a value. Prevents two systems overwriting each other. */
 export type SystemOfRecord = 'sensor' | 'platform' | 'erp' | 'person' | 'derived' | 'static';
 
@@ -45,6 +52,12 @@ export interface PropertyDef {
   /** Computed from other properties by a package function. */
   derive?: string;
   systemOfRecord?: SystemOfRecord;
+  /** Attribute, telemetry or calculated. Absent: follows `derive` and `systemOfRecord` (see propertyKind). */
+  kind?: PropertyKind;
+  /** An attribute that may stay empty (others count against the object's completeness). */
+  optional?: boolean;
+  /** Telemetry: how often a reading is expected, seconds. It is live within 3× this (default 2 min). */
+  expectEverySec?: number;
   /**
    * When a source that is not the owner writes this property while the owner
    * also feeds it: keep the owner's value (default), take the latest write,
@@ -812,6 +825,8 @@ export interface PackageDef {
   interfaces: InterfaceDef[];
   objectTypes: ObjectTypeDef[];
   linkTypes: LinkTypeDef[];
+  /** The object register: objects named with their fixed details (step 1 of the twin). */
+  objects?: RegisteredObject[];
   /** Folders inside objects in the data browser (built-in ones first, kits after). */
   dataPackages?: DataPackageDef[];
   /** Where people placed nodes on the Studio's flow canvas (node id → position). */
@@ -865,6 +880,21 @@ export interface ObjectRecord {
   props: Record<string, unknown>;
   updatedAt: number;
   version: number;
+  /** When each property last got a value (ms). */
+  propsAt?: Record<string, number>;
+}
+
+/**
+ * An object of the register: it exists before its data arrives, with its
+ * fixed details. Where it stands on the site is its pin (site.pins).
+ */
+export interface RegisteredObject {
+  id: string;
+  /** Twin type id. */
+  type: string;
+  name?: string;
+  /** Attribute values by property id. */
+  attributes?: Record<string, unknown>;
 }
 
 export interface SourceStatus {

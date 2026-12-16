@@ -15,7 +15,7 @@ export type ObjectState = 'live' | 'quiet' | 'waiting' | 'draft' | 'unknown' | '
 
 /** How the definitions name an object. */
 export interface Origin {
-  kind: 'lookup' | 'fixed' | 'subject' | 'pin';
+  kind: 'lookup' | 'fixed' | 'subject' | 'pin' | 'register';
   /** In words: "Tracker 352094081234567 (ident)", "Always this object", "Its own source", "Placed on the site". */
   text: string;
   mapping?: string;
@@ -69,7 +69,7 @@ export function definedObjects(def: PackageDef): Map<string, { id: string; type:
     const srcLabel = def.sources.find((s) => s.id === n.source)?.label ?? n.source;
     const m = def.mappings.find((x) => x.id === n.mapping);
     const text =
-      n.kind === 'fixed' ? `Always this object · ${srcLabel}` : n.kind === 'subject' ? `Its own source: ${srcLabel}` : n.field && n.value ? `Records with ${n.field} = ${n.value} · ${srcLabel}` : `Named in ${m?.label ?? n.mapping} · ${srcLabel}`;
+      n.kind === 'register' ? 'In the register' : n.kind === 'fixed' ? `Always this object · ${srcLabel}` : n.kind === 'subject' ? `Its own source: ${srcLabel}` : n.field && n.value ? `Records with ${n.field} = ${n.value} · ${srcLabel}` : `Named in ${m?.label ?? n.mapping} · ${srcLabel}`;
     add(n.type, n.id, { kind: n.kind, text, mapping: n.mapping, source: n.source });
   }
   for (const p of def.site?.pins ?? []) if (p.type) add(p.type, p.objectId, { kind: 'pin', text: 'Placed on the site' });
@@ -108,7 +108,7 @@ export function listObjects(working: PackageDef, published: PackageDef, report: 
       }
     }
   for (const r of rows.values()) {
-    r.state = removed.has(`${r.type}\u0000${r.id}`) ? 'removed' : r.live ? (r.seen !== undefined && now - r.seen > QUIET_MS ? 'quiet' : 'live') : !r.published ? 'draft' : live ? 'waiting' : 'unknown';
+    r.state = removed.has(`${r.type}\u0000${r.id}`) ? 'removed' : r.live ? (r.seen === 0 ? 'waiting' : r.seen !== undefined && now - r.seen > QUIET_MS ? 'quiet' : 'live') : !r.published ? 'draft' : live ? 'waiting' : 'unknown';
   }
   const order: Record<ObjectState, number> = { removed: 0, draft: 1, waiting: 2, unknown: 3, quiet: 4, live: 5 };
   return [...rows.values()].sort((a, b) => a.type.localeCompare(b.type) || order[a.state] - order[b.state] || a.id.localeCompare(b.id, undefined, { numeric: true }));

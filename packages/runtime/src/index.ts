@@ -8,7 +8,7 @@ export { Registry, BrowserRegistryStorage, MemoryRegistryStorage, type RegistryS
 export { describeObject, formatValue, levelOf, readProperty, type CardMetric, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 export { Platform, type ActionResult, type PlatformOptions, type EditInfo, type EditableProperty } from './platform';
 export { steadyInterval } from './timer';
-export { buildReport, startBrowserReporter, readRuntimeReport, onRuntimeReport, type RuntimeReport } from './reporter';
+export { buildReport, startBrowserReporter, readRuntimeReport, onRuntimeReport, watchObjects, type RuntimeReport, type WatchedObject } from './reporter';
 export { resolveSettings, noEnv, type ConnectorEnv } from './connectors';
 export { BrowserSecretStore, BrowserFileStore, envFrom, type SecretStore, type FileStore, type FileMeta } from './stores';
 export { getPath, inferFields, norm, toId, toLabel, parseCsv } from './infer';
@@ -31,4 +31,5 @@ export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEM
 export { startBrowserOpsService, sendBrowserOp, type BrowserOp } from './ops';
 export { ObjectEdits, BrowserEditsStorage, MemoryEditsStorage, type EditsState, type EditsStorage, type ObjectEdit, type AreaRename } from './edits';
 export { ObjectTree, slugOf, type TreeNode, type TreeKind, type NodeInfo } from './tree';
+export { propertyKind, boundProperties, readiness, attributeState, telemetryState, calculatedState, KIND_LABELS, STALE_AFTER_MS, type Readiness, type AttributeState, type TelemetryState, type CalculatedState } from './kinds';
 export { namedObjects, lookupIds, dropFromLookup, type NamedObject } from './named';

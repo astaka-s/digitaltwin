@@ -61,6 +61,18 @@ export const PRESETS: Record<PresetId, Preset> = {
 
 const SUN_DIR = new THREE.Vector3(-0.45, 0.78, 0.43).normalize();
 
+/** A map-style camera move: heading, tilt and distance around a target, eased. */
+interface NavTween {
+  from: { az: number; polar: number; dist: number; target: THREE.Vector3 };
+  to: { az: number; polar: number; dist: number; target: THREE.Vector3 };
+  t: number;
+  dur: number;
+}
+
+/** Tilt limits: straight down (2D) and the most oblique view allowed. */
+const TOP_DOWN = 0.0001;
+const TILT_3D = 0.95;
+
 interface Tween {
   fromPos: THREE.Vector3;
   toPos: THREE.Vector3;
@@ -104,6 +116,7 @@ export class SceneManager {
   private wall = 0;
   private raf = 0;
   private tween: Tween | null = null;
+  private nav: NavTween | null = null;
   private explode = 0;
   private originalMats = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private xrayMat: THREE.MeshBasicMaterial;
@@ -153,6 +166,12 @@ export class SceneManager {
     this.controls.minDistance = 12;
     this.controls.maxDistance = 26000;
     this.controls.screenSpacePanning = false;
+    // Map controls, as in Google Maps / Earth: drag pans, right-drag (or Ctrl/Shift-drag) turns and tilts,
+    // the wheel zooms toward the pointer; one finger pans, two pinch to zoom and turn.
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    // The wheel is handled in bindEvents (zoom toward the pointer at any tilt); pinch stays with the controls.
+    this.controls.minPolarAngle = 0;
 
     this.scene.add(this.world);
     this.buildAtmosphere();
@@ -458,8 +477,107 @@ export class SceneManager {
 
   // ───────────────────────── camera ─────────────────────────
 
+  /** Heading in radians: 0 when north (−z) is up the screen, growing clockwise. */
+  heading() {
+    return -this.controls.getAzimuthalAngle();
+  }
+
+  /** Tilt in radians: 0 looking straight down. */
+  tilt() {
+    return this.controls.getPolarAngle();
+  }
+
+  private orbitNow() {
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const sp = new THREE.Spherical().setFromVector3(off);
+    return { az: sp.theta, polar: sp.phi, dist: sp.radius, target: this.controls.target.clone() };
+  }
+
+  /** Move around the target: any of heading (az), tilt (polar), distance and target, eased. */
+  navTo(to: Partial<{ az: number; polar: number; dist: number; target: THREE.Vector3 }>, dur = 0.55) {
+    this.tween = null;
+    this.follow = null;
+    const from = this.orbitNow();
+    const dist = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, to.dist ?? from.dist));
+    const polar = Math.min(this.controls.maxPolarAngle, Math.max(TOP_DOWN, to.polar ?? from.polar));
+    this.nav = { from, to: { az: to.az ?? from.az, polar, dist, target: to.target ?? from.target }, t: 0, dur };
+    useTwinStore.getState().setActivePreset(null);
+  }
+
+  /** North up (keeps tilt and zoom). */
+  northUp() {
+    this.navTo({ az: 0 });
+  }
+
+  /** 2D (straight down) ↔ 3D (tilted), like the map's tilt button. */
+  toggleTilt() {
+    this.navTo({ polar: this.tilt() > 0.2 ? TOP_DOWN : TILT_3D });
+  }
+
+  rotateBy(rad: number) {
+    this.navTo({ az: this.orbitNow().az + rad }, 0.3);
+  }
+
+  tiltBy(rad: number) {
+    this.navTo({ polar: this.tilt() + rad }, 0.3);
+  }
+
+  /** Zoom by a factor (<1 in), toward a screen point when given (the ground under it stays put). */
+  zoomBy(k: number, at?: { x: number; y: number }) {
+    const now = this.orbitNow();
+    const dist = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, now.dist * k));
+    const real = dist / now.dist;
+    let target = now.target;
+    const g = at && this.groundAt(at.x, at.y);
+    if (g) target = g.clone().lerp(now.target, real);
+    this.navTo({ dist, target }, 0.45);
+  }
+
+  /** Zoom at once (no easing) by a factor toward the ground under a screen point: the wheel. */
+  private zoomAt(k: number, x: number, y: number) {
+    this.tween = null;
+    this.nav = null;
+    this.follow = null;
+    const t = this.controls.target;
+    const off = this.camera.position.clone().sub(t);
+    const dist = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, off.length() * k));
+    const real = dist / off.length();
+    if (Math.abs(real - 1) < 1e-4) return;
+    const g = this.groundAt(x, y);
+    if (g) t.copy(g.clone().lerp(t, real));
+    this.camera.position.copy(t).add(off.multiplyScalar(real));
+    useTwinStore.getState().setActivePreset(null);
+  }
+
+  /** Pan by a fraction of the view, in screen directions (x right, y up). */
+  panBy(fx: number, fy: number) {
+    const now = this.orbitNow();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0).normalize();
+    const fwd = new THREE.Vector3(0, 1, 0).cross(right).normalize();
+    const span = now.dist * Math.tan((this.camera.fov * Math.PI) / 360) * 2;
+    const target = now.target.clone().addScaledVector(right, fx * span).addScaledVector(fwd, fy * span);
+    this.navTo({ target }, 0.3);
+  }
+
+  /** The ground point under a screen point (on the level of the orbit target, refined on the terrain). */
+  private groundAt(x: number, y: number): THREE.Vector3 | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    let h = this.controls.target.y;
+    let p: THREE.Vector3 | null = null;
+    for (let i = 0; i < 3; i++) {
+      p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h), new THREE.Vector3());
+      if (!p) return null;
+      h = heightAt(p.x, p.z);
+    }
+    return p;
+  }
+
   flyTo(pos: THREE.Vector3, target: THREE.Vector3, dur = 1.9) {
     this.follow = null;
+    this.nav = null;
     this.tween = {
       fromPos: this.camera.position.clone(),
       toPos: pos.clone(),
@@ -590,21 +708,44 @@ export class SceneManager {
     };
     const start = () => {
       this.tween = null;
+      this.nav = null;
       this.follow = null;
+      el.style.cursor = 'grabbing';
+    };
+    const end = () => (el.style.cursor = 'grab');
+    // Double-click zooms in on that spot; with Shift, Ctrl or ⌘ it zooms out (as on a map).
+    const dbl = (e: MouseEvent) => {
+      e.preventDefault();
+      this.zoomBy(e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ? 2 : 0.5, { x: e.clientX, y: e.clientY });
     };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerleave', leave);
     el.addEventListener('contextmenu', context);
+    el.addEventListener('dblclick', dbl);
+    // Wheel and trackpad pinch: zoom toward the ground under the pointer (before OrbitControls sees it).
+    const wheel = (e: WheelEvent) => {
+      if (e.target !== el) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      const k = Math.exp(Math.max(-1, Math.min(1, px * (e.ctrlKey ? 0.01 : 0.0018))));
+      this.zoomAt(k, e.clientX, e.clientY);
+    };
+    this.container.addEventListener('wheel', wheel, { capture: true, passive: false });
     this.controls.addEventListener('start', start);
+    this.controls.addEventListener('end', end);
     this.unsubs.push(() => {
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerleave', leave);
       el.removeEventListener('contextmenu', context);
+      el.removeEventListener('dblclick', dbl);
+      this.container.removeEventListener('wheel', wheel, { capture: true });
       this.controls.removeEventListener('start', start);
+      this.controls.removeEventListener('end', end);
     });
   }
 
@@ -770,7 +911,19 @@ export class SceneManager {
   };
 
   private updateCamera(dt: number) {
-    if (this.tween) {
+    if (this.nav) {
+      const n = this.nav;
+      n.t = Math.min(1, n.t + dt / n.dur);
+      const k = 1 - (1 - n.t) ** 3;
+      let dAz = n.to.az - n.from.az;
+      dAz = Math.atan2(Math.sin(dAz), Math.cos(dAz));
+      const az = n.from.az + dAz * k;
+      const polar = n.from.polar + (n.to.polar - n.from.polar) * k;
+      const dist = n.from.dist * Math.pow(n.to.dist / n.from.dist, k);
+      this.controls.target.lerpVectors(n.from.target, n.to.target, k);
+      this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSphericalCoords(dist, polar, az));
+      if (n.t >= 1) this.nav = null;
+    } else if (this.tween) {
       const tw = this.tween;
       tw.t = Math.min(1, tw.t + dt / tw.dur);
       const k = tw.t < 0.5 ? 4 * tw.t ** 3 : 1 - (-2 * tw.t + 2) ** 3 / 2;

@@ -16,6 +16,7 @@ import { ContextMenu, EditObjectDialog, RenameAreaDialog } from './EditObject';
 import { DataBrowser } from './DataBrowser';
 import { CameraWall } from './CameraWall';
 import { SafetyKpiPanel } from './SafetyKpiPanel';
+import { MapNav } from './MapNav';
 import { AnalyticsDashboard } from '../Analytics/AnalyticsDashboard';
 import { site } from '../../scene/terrain/siteData';
 
@@ -28,6 +29,23 @@ function useShortcuts() {
       const s = useTwinStore.getState();
       if (s.view !== 'twin' || s.editing || s.renaming !== null || s.browsing !== null || s.context) return;
       const k = e.key.toLowerCase();
+      // Map keys, as in Google Maps / Earth; not while a panel or card has the focus.
+      const free = e.target === document.body || e.target instanceof HTMLCanvasElement;
+      const m = twinApi.get();
+      const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] };
+      if (m && free && ARROWS[k]) {
+        e.preventDefault();
+        const [x, y] = ARROWS[k];
+        if (e.shiftKey) {
+          if (x) m.rotateBy(x * 0.26);
+          else m.tiltBy(-y * 0.15);
+        } else m.panBy(x * 0.25, y * 0.25);
+        return;
+      }
+      if (m && free && (k === '+' || k === '=')) return m.zoomBy(0.6);
+      if (m && free && (k === '-' || k === '_')) return m.zoomBy(1 / 0.6);
+      if (m && k === 'r') return m.northUp();
+      if (m && k === 'u') return m.toggleTilt();
       if (KEY_PRESETS[k]) twinApi.get()?.flyToPreset(KEY_PRESETS[k]);
       else if (k === 'x') s.toggleView('xray');
       else if (k === 'e') s.toggleView('exploded');
@@ -94,6 +112,9 @@ export function HUD() {
           <div className="relative flex min-w-0 flex-1 flex-col justify-end">
             <div className="absolute left-0 top-0">
               <HoverChip />
+            </div>
+            <div className="absolute right-0 top-1/2 z-20 -translate-y-1/2">
+              <MapNav />
             </div>
             <div className="absolute right-0 top-0 z-30">
               <ErpRequestsButton />

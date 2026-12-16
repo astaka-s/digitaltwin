@@ -11,7 +11,26 @@ node scripts/verify.mjs http://localhost:5173/ verify-out   # browser check (nee
 
 ## Controls
 
+**Moving the 3D map** works like Google Maps / Google Earth (`apps/console/src/scene/SceneManager.ts`, on-screen controls in `components/HUD/MapNav.tsx`):
+
+| Mouse / touch | Action |
+| --- | --- |
+| Drag (one finger) | Move the map |
+| Scroll, trackpad pinch (two-finger pinch) | Zoom toward the pointer |
+| Double-click / Shift + double-click | Zoom in / out on that spot |
+| Right-drag, Ctrl + drag or Shift + drag (two-finger drag) | Turn and tilt |
+| Compass (right edge): click / drag | North up / turn |
+| 2D / 3D button | Look straight down ↔ tilted view |
+| + / − buttons, ? | Zoom; the list of map controls |
+
+Right-click without dragging still opens the menu for what is under the pointer; a plain click still selects.
+
 | Key | Action |
+| --- | --- |
+| Arrow keys | Move the map |
+| `Shift` + arrow keys | Turn (←/→) and tilt (↑/↓) |
+| `+` / `−` | Zoom in / out |
+| `R` / `U` | North up / 2D ↔ 3D |
 | --- | --- |
 | `0`–`5` | Camera presets (overview, pit, haul, plant, coal haul road, port) |
 | `M` | Focus on assets (on by default): mute the surroundings, emphasise monitored machines, plant, conveyors and vehicles |

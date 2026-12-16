@@ -8,6 +8,8 @@ import { isLive, useStudio, useWorking } from '../state/studio';
 import { buildFlow, domainOf, pathOf, type GNode, type LaneData, type StepData, type Tone } from './graph';
 import { addMenu, connect, newType, nextSteps, removeEdge, removeNode, type End, type NextStep, type Outcome } from './actions';
 import { SettingsPanel } from './SettingsPanel';
+import { KIND_LABEL } from './rows';
+import { FlowTable, ViewSwitch } from './FlowTable';
 
 /**
  * The Studio's main screen: the whole twin as nodes and lines, from the
@@ -19,22 +21,6 @@ import { SettingsPanel } from './SettingsPanel';
 const EXPANDED_KEY = 'studio.flow.expanded';
 const TONE: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', alarm: 'bg-alarm', off: 'bg-ink-500', idle: 'bg-ink-400' };
 const COLOR = { live: '#2dd4bf', data: '#64707f', alert: '#c98a2b', use: '#566070', relation: '#8b93a1' };
-const KIND_LABEL: Record<StepData['kind'], string> = {
-  agent: 'Site agent',
-  source: 'Source',
-  pipeline: 'Pipeline',
-  domain: 'Atlas domain',
-  type: 'Twin type',
-  rule: 'Alert rule',
-  engine: 'AI engine',
-  geofence: 'Geofences',
-  alerts: 'Alerts',
-  vision: 'Vision',
-  api: 'API client',
-  webhook: 'Webhook',
-  erp: 'ERP system',
-  historian: 'Historian',
-};
 
 interface CanvasCtx {
   toggle: (key: string) => void;
@@ -179,7 +165,7 @@ interface Picker {
   items: NextStep[];
 }
 
-function Canvas() {
+function Canvas({ rates, onTable, focusAt }: { rates: Record<string, number>; onTable: () => void; focusAt: { id: string; openKey?: string } | null }) {
   const def = useWorking();
   const report = useStudio((s) => s.report);
   const select = useStudio((s) => s.select);
@@ -193,7 +179,6 @@ function Canvas() {
   const canUndo = useStudio((s) => s.undoStack.length > 0);
   const canRedo = useStudio((s) => s.redoStack.length > 0);
   const live = isLive(report);
-  const rates = usePipelineRates(report);
   const [expanded, setExpanded] = useState(readExpanded);
   const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -420,6 +405,16 @@ function Canvas() {
   );
 
   const fitted = useRef(false);
+  // Arriving from the table's "Show on canvas": open its source or domain, then bring it into view.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (arrived.current || !focusAt) return;
+    arrived.current = true;
+    fitted.current = true;
+    if (focusAt.openKey && !expanded.has(focusAt.openKey)) setOpen((n) => n.add(focusAt.openKey!));
+    setSelected(focusAt.id);
+    setFocusId(focusAt.id);
+  }, [focusAt, expanded, setOpen]);
   useEffect(() => {
     if (fitted.current || !graph.nodes.length) return;
     fitted.current = true;
@@ -580,6 +575,7 @@ function Canvas() {
             <MiniMap pannable zoomable position="top-right" style={{ background: 'var(--color-ink-900)', width: 180, height: 110 }} nodeColor={(n) => (n.type === 'lane' ? 'transparent' : 'var(--color-ink-600)')} maskColor="color-mix(in srgb, var(--color-ink-950) 65%, transparent)" />
             <Panel position="top-left">
               <div className="flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-900/90 p-1 shadow-lg">
+                <ViewSwitch view="canvas" onTable={onTable} />
                 <button
                   onClick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect();
@@ -872,10 +868,34 @@ function NewTypeForm({ domains, onCancel, onSave }: { domains: string[]; onCance
   );
 }
 
+const VIEW_KEY = 'studio.flow.view';
+
 export function FlowTab() {
+  const report = useStudio((s) => s.report);
+  const rates = usePipelineRates(report);
+  const [view, setView] = useState<'canvas' | 'table'>(() => (localStorage.getItem(VIEW_KEY) === 'table' ? 'table' : 'canvas'));
+  const [focusAt, setFocusAt] = useState<{ id: string; openKey?: string } | null>(null);
+  const go = (v: 'canvas' | 'table') => {
+    localStorage.setItem(VIEW_KEY, v);
+    setView(v);
+  };
+  if (view === 'table')
+    return (
+      <FlowTable
+        rates={rates}
+        onCanvas={() => {
+          setFocusAt(null);
+          go('canvas');
+        }}
+        onShow={(id, openKey) => {
+          setFocusAt({ id, openKey });
+          go('canvas');
+        }}
+      />
+    );
   return (
     <ReactFlowProvider>
-      <Canvas />
+      <Canvas rates={rates} focusAt={focusAt} onTable={() => go('table')} />
     </ReactFlowProvider>
   );
 }

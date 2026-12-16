@@ -64,6 +64,8 @@ export const iconPaths: Record<string, string> = {
   gps: 'M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11ZM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z',
+  table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9',
+  download: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14',
 };
 
 export function Icon({ name, className = 'w-4 h-4', ...rest }: { name: string; className?: string } & Omit<SVGProps<SVGSVGElement>, 'name'>) {

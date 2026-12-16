@@ -7,6 +7,7 @@ import type { PackageDef } from '@platform/contracts';
 import { exprProblem } from '@platform/runtime';
 import { coalMining, DEMO_SOURCE } from '@platform/coal-mining';
 import { buildFlow, pathOf } from '../src/flow/graph.ts';
+import { flowRows, fullGraph, rowsCsv } from '../src/flow/rows.ts';
 import { addMenu, connect, newType, nextSteps, removeEdge, removeNode } from '../src/flow/actions.ts';
 import type { ActionTypeDef, ErpSystemDef } from '@platform/contracts';
 
@@ -196,6 +197,27 @@ const fresh = (): PackageDef => structuredClone(coalMining);
   ok(![...p.edges].some((id) => g.edges.find((e) => e.id === id)?.kind === 'relation'), 'relations are not followed');
   const d = pathOf(g, 'dom:vehicles');
   ok(d.nodes.has('type:excavator') && d.nodes.has('type:haul-truck'), 'an open domain lights all its types');
+}
+
+// The table view: every step of the fully opened canvas, in canvas order, with both ends of each line.
+{
+  const def = fresh();
+  const rows = flowRows(def, null, false, {});
+  const g = fullGraph(def, null, false, {});
+  const steps = g.nodes.filter((n) => n.type !== 'lane');
+  ok(rows.length === steps.length && new Set(rows.map((r) => r.id)).size === rows.length, 'one row per canvas step', [rows.length, steps.length]);
+  ok(def.objectTypes.filter((t) => t.id !== 'alert').every((t) => rows.some((r) => r.id === `type:${t.id}`)), 'every twin type has a row');
+  ok(def.mappings.filter((m) => m.objectType !== 'alert').every((m) => rows.some((r) => r.kind === 'pipeline' && r.id.includes(m.id))), 'every pipeline has a row');
+  const lanes = rows.map((r) => r.lane);
+  const order = ['agents', 'sources', 'pipelines', 'atlas', 'intelligence', 'vision', 'outputs'];
+  ok(lanes.every((l, i) => i === 0 || order.indexOf(lanes[i - 1]) <= order.indexOf(l)), 'rows follow the stages left to right');
+  const pipe = rows.find((r) => r.kind === 'pipeline')!;
+  ok(pipe.from.some((l) => l.id.startsWith('src:') || l.id.startsWith('stream:')) && pipe.to.some((l) => l.id.startsWith('type:')), 'a pipeline is fed by a source and feeds a twin type', [pipe.from, pipe.to]);
+  for (const r of rows) for (const l of r.to) if (!rows.some((x) => x.id === l.id)) { ok(false, 'every link points at a row', l); break; }
+  const typed = rows.filter((r) => r.kind === 'type' && r.openKey);
+  ok(typed.length > 0 && typed.every((r) => r.openKey!.startsWith('dom:')), 'a twin type knows which domain to open on the canvas');
+  const csv = rowsCsv(rows).split('\n');
+  ok(csv.length === rows.length + 1 && csv[0].startsWith('Stage,Kind,Name'), 'CSV has a header and a line per row');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

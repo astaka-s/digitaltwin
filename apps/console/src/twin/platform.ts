@@ -2,9 +2,7 @@ import { BrowserAssetStore, BrowserEditsStorage, BrowserHistorianStorage, Browse
 import { browserConnectors, erpFetch } from '@platform/connectors';
 import type { ErpRequest, ErpResponse, ErpSystemDef, CameraDef } from '@platform/contracts';
 import { setPlatform } from '@platform/sdk';
-import { coalMining, DEMO_SOURCE, functions } from '@platform/coal-mining';
-import { simulatorConnector } from '../demo/simulatorConnector';
-import { edgeAiConnector } from '../demo/edgeAiConnector';
+import { INDUSTRY, INDUSTRY_DEMO_SOURCE, INDUSTRY_FUNCTIONS, INDUSTRY_PACKAGE, vehicleTypes } from '../industry';
 import { syncCctv } from '../data/cctvConfig';
 import { heightAt } from '../scene/terrain/heightfield';
 import { twinApi } from '../scene/twinApi';
@@ -22,12 +20,12 @@ export const IS_EMBED = new URLSearchParams(location.search).has('embed');
 const env = envFrom(new BrowserSecretStore(WORKSPACE), new BrowserFileStore(WORKSPACE));
 
 export const twin = new Platform({
-  seed: coalMining,
+  seed: INDUSTRY_PACKAGE,
   storage: new BrowserRegistryStorage(WORKSPACE),
-  connectors: [simulatorConnector, edgeAiConnector, ...browserConnectors],
+  connectors: [...(INDUSTRY.demo?.connectors ?? []), ...browserConnectors],
   // Secrets and uploaded files stay in this browser; definitions only reference them.
   env,
-  functions,
+  functions: INDUSTRY_FUNCTIONS,
   actor: 'operator',
   workspace: WORKSPACE,
   // ERP requests are shared by every tab of this browser (and the Studio); only the primary sends them.
@@ -122,13 +120,18 @@ if (!IS_EMBED) {
   else becomePrimary();
 }
 
-/** Object types the 3D scene draws as moving vehicles. */
-export const VEHICLE_TYPES = ['haul-truck', 'coal-tipper'];
+/** Object types the 3D scene draws as moving vehicles: those with the vehicle interface. */
+let vehicleCache: { def: unknown; ids: string[] } = { def: null, ids: [] };
+export const vehicleTypeIds = () => {
+  const def = twin.definition;
+  if (vehicleCache.def !== def) vehicleCache = { def, ids: vehicleTypes(def).map((t) => t.id) };
+  return vehicleCache.ids;
+};
 
 export const isVehicle = (id: string | undefined) => {
   const o = id ? twin.get(id) : undefined;
-  return !!o && VEHICLE_TYPES.includes(o.type);
+  return !!o && vehicleTypeIds().includes(o.type);
 };
 
-/** Demo-only: inject a fault through the simulator source (Simulation panel, Settings menu). */
-export const triggerDemoFault = (kind: string) => twin.command(DEMO_SOURCE, 'triggerFault', kind);
+/** Demo-only: inject a fault through the industry's simulator source (Simulation panel, Settings menu). */
+export const triggerDemoFault = (kind: string) => (INDUSTRY_DEMO_SOURCE ? twin.command(INDUSTRY_DEMO_SOURCE, 'triggerFault', kind) : undefined);

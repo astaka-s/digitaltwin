@@ -11,7 +11,7 @@ import './data/alertHistoryDb';
 
 /**
  * Links from the Studio: ?object=HT-03 selects that object and flies to it once
- * it exists; ?panel=drivers brings a panel into view; ?table=coal-tipper opens
+ * it exists; ?panel=drivers brings a panel into view; ?table=<type id> opens
  * the objects table of that type.
  */
 function openFromLink(mgr: SceneManager) {
@@ -26,7 +26,7 @@ function openFromLink(mgr: SceneManager) {
   const tryOpen = () => {
     const o = twin.get(id);
     if (o && useTwinStore.getState().ready) {
-      useTwinStore.getState().select({ id, kind: isVehicle(id) ? 'truck' : o.type === 'barge' ? 'barge' : o.type === 'stockpile' ? 'stockpile' : 'machine' });
+      useTwinStore.getState().select({ id, kind: isVehicle(id) ? 'vehicle' : o.type === 'barge' ? 'barge' : o.type === 'stockpile' ? 'stockpile' : 'machine' });
       mgr.flyToEntity(id);
     } else if (Date.now() - t0 < 60_000) setTimeout(tryOpen, 500);
   };

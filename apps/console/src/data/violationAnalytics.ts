@@ -24,7 +24,8 @@ export type ViolationGroup = 'traffic' | 'people' | 'equipment' | 'fire';
 export type ViolationTypeId =
   'overspeed' | 'cycle-time' | 'illegal-access' | 'left-overtake' | 'person-proximity' | 'no-ppe' | 'machine-proximity' | 'overheat' | 'smoke' | 'fire' | 'oil-spill';
 
-export type Zone = 'pit' | 'haul' | 'plant' | 'port';
+/** An area's id (the industry vocabulary names it). */
+export type Zone = string;
 export type Severity = 'critical' | 'warning' | 'info';
 
 interface Anchor {

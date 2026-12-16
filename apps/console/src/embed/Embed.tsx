@@ -8,7 +8,7 @@ import { Icon } from '../components/HUD/ui';
  * Embeddable views for other apps, intranets and dashboards:
  *   ?embed=card&id=HT-01                         one object's live card
  *   ?embed=kpis                                  the site KPIs
- *   ?embed=table&type=haul-truck&fields=a,b,c    a live table of one type
+ *   ?embed=table&type=pump&fields=a,b,c       a live table of one type
  * They run the runtime without the 3D scene and tell the parent page their
  * height (postMessage "twin-embed-size") so the iframe can fit them.
  */

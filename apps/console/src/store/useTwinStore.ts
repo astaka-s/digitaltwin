@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { alertFromObject, kpiFromObject, type AlertEvent, type FaultKind, type Kpi } from '../twin/views';
+import { alertFromObject, type AlertEvent, type FaultKind } from '../twin/views';
 import { triggerDemoFault, twin } from '../twin/platform';
 import { CCTV } from '../data/cctvConfig';
 import { useWorkspace } from './useWorkspace';
@@ -8,7 +8,7 @@ export type PresetId = 'overview' | 'pit' | 'haul' | 'plant' | 'coal' | 'port';
 
 export interface Selection {
   id: string;
-  kind: 'truck' | 'machine' | 'barge' | 'stockpile' | 'camera';
+  kind: 'vehicle' | 'machine' | 'barge' | 'stockpile' | 'camera';
 }
 
 /** What a right-click opened a menu on: an object, or a place label (an area). */
@@ -38,9 +38,9 @@ export interface ViewModes {
   fov: boolean;
   /** Muted environment, monitored assets emphasised. */
   focus: boolean;
-  /** Satellite ground, trees and the land beyond the site; off leaves the site model (pit, roads, pads, assets). */
+  /** Satellite ground, trees and the land beyond the site; off leaves the site model (roads, pads, assets). */
   environment: boolean;
-  /** Floating ID / speed / status tags above trucks and heavy machines. */
+  /** Floating ID / speed / status tags above vehicles and machines. */
   tags: boolean;
   /** Routers, switches, radios and links, coloured by status. */
   network: boolean;
@@ -77,7 +77,8 @@ interface TwinState {
   paused: boolean;
   timeScale: number;
   activePreset: PresetId | null;
-  kpi: Kpi;
+  /** Bumped when an object a KPI card reads changes, so the cards redraw. */
+  kpiTick: number;
   setReady: () => void;
   setPerf: (fps: number, drawCalls: number) => void;
   toggleView: (k: keyof ViewModes) => void;
@@ -143,7 +144,7 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   paused: false,
   timeScale: 1,
   activePreset: 'overview',
-  kpi: kpiFromObject(twin.get('SITE')),
+  kpiTick: 0,
   setReady: () => set({ ready: true }),
   setPerf: (fps, drawCalls) => set({ fps, drawCalls }),
   hiddenLayers: [],
@@ -180,7 +181,13 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   },
 }));
 
-// Mirror Alert and Site objects into UI state.
+// Mirror alerts into UI state, and redraw KPI cards when the objects they read change.
+let kpiCache: { def: unknown; ids: Set<string> } = { def: null, ids: new Set() };
+function kpiObjects() {
+  const def = twin.definition;
+  if (kpiCache.def !== def) kpiCache = { def, ids: new Set(def.kpis.map((k) => k.objectId)) };
+  return kpiCache.ids;
+}
 function alertState(id: string): Partial<TwinAlert> {
   const p = twin.get(id)?.props ?? {};
   return p.status === 'closed'
@@ -201,5 +208,6 @@ twin.objects.subscribe((c) => {
       return { alerts: [...fresh, ...alerts].slice(0, 200) };
     });
   }
-  if (c.updated.includes('SITE') || c.created.includes('SITE')) useTwinStore.setState({ kpi: kpiFromObject(twin.get('SITE')) });
+  const read = kpiObjects();
+  if (c.updated.some((id) => read.has(id)) || c.created.some((id) => read.has(id))) useTwinStore.setState((s) => ({ kpiTick: s.kpiTick + 1 }));
 });

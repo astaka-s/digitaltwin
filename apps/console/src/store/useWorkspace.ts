@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { twin } from '../twin/platform';
 
 /**
  * Screen layout: where each HUD panel and top-bar KPI card sits, per role.
@@ -26,14 +27,17 @@ export const PANELS: Record<PanelId, { title: string; minW: number; minH: number
 export const PANEL_IDS = Object.keys(PANELS) as PanelId[];
 
 export const ROLES: { id: Role; label: string; hint: string }[] = [
-  { id: 'operator', label: 'Operator / Dispatcher', hint: 'Fleet, haulage and live cameras' },
+  { id: 'operator', label: 'Operator / Dispatcher', hint: 'Assets, operations and live cameras' },
   { id: 'hse', label: 'HSE officer', hint: 'Safety detections, alerts and cameras' },
   { id: 'manager', label: 'Manager', hint: 'Production KPIs and safety summary' },
 ];
 
-// ── KPI cards (top bar) ──
-export type CardId = 'coal' | 'ob' | 'sr' | 'feed' | 'clean' | 'barge' | 'port' | 'fleet' | 'heat';
-export const CARD_IDS: CardId[] = ['coal', 'ob', 'sr', 'feed', 'clean', 'barge', 'port', 'fleet', 'heat'];
+// ── KPI cards (top bar): one per KPI of the published definition ──
+export type CardId = string;
+/** The KPI ids of the published definition, in its order. */
+export const cardIds = (): CardId[] => twin.definition.kpis.map((k) => k.id);
+/** The KPIs a role sees by default (a KPI without roles: everyone). */
+const cardsFor = (role: Role): CardId[] => twin.definition.kpis.filter((k) => !k.roles || k.roles.includes(role)).map((k) => k.id);
 export type Size = 0 | 1 | 2 | 3;
 export interface CardState {
   id: CardId;
@@ -83,7 +87,9 @@ const panel = (id: PanelId, dock: Side, order: number, p: Partial<PanelState> = 
 
 const kpi = (visible: CardId[], size: Size = 0): CardState[] => [
   ...visible.map((id) => ({ id, size, min: false, float: null })),
-  ...CARD_IDS.filter((id) => !visible.includes(id)).map((id) => ({ id, size, min: false, float: null, hidden: true })),
+  ...cardIds()
+    .filter((id) => !visible.includes(id))
+    .map((id) => ({ id, size, min: false, float: null, hidden: true })),
 ];
 
 export function defaultLayout(role: Role): Layout {
@@ -92,7 +98,7 @@ export function defaultLayout(role: Role): Layout {
       return {
         leftW: 260,
         rightW: 380,
-        kpi: kpi(['heat', 'fleet', 'coal', 'port']),
+        kpi: kpi(cardsFor('hse')),
         panels: {
           safety: panel('safety', 'left', 0),
           presets: panel('presets', 'left', 1),
@@ -107,7 +113,7 @@ export function defaultLayout(role: Role): Layout {
       return {
         leftW: 260,
         rightW: 360,
-        kpi: kpi(['coal', 'ob', 'sr', 'feed', 'clean', 'barge', 'port', 'fleet', 'heat'], 1),
+        kpi: kpi(cardsFor('manager'), 1),
         panels: {
           safety: panel('safety', 'left', 0),
           presets: panel('presets', 'left', 1, { min: true }),
@@ -122,7 +128,7 @@ export function defaultLayout(role: Role): Layout {
       return {
         leftW: 244,
         rightW: 360,
-        kpi: kpi(['fleet', 'port', 'barge', 'feed', 'clean', 'coal', 'sr']),
+        kpi: kpi(cardsFor('operator')),
         panels: {
           safety: panel('safety', 'left', 3, { min: true }),
           presets: panel('presets', 'left', 0),
@@ -159,9 +165,15 @@ function complete(role: Role, l: Layout | undefined): Layout {
   if (!l) return d;
   const panels = { ...d.panels };
   for (const id of PANEL_IDS) if (l.panels?.[id]) panels[id] = { ...d.panels[id], ...l.panels[id], max: false };
-  const kpiCards = (l.kpi ?? []).filter((c) => CARD_IDS.includes(c.id));
-  for (const c of d.kpi) if (!kpiCards.some((k) => k.id === c.id)) kpiCards.push(c);
-  return { leftW: l.leftW ?? d.leftW, rightW: l.rightW ?? d.rightW, panels, kpi: kpiCards };
+  return { leftW: l.leftW ?? d.leftW, rightW: l.rightW ?? d.rightW, panels, kpi: withCards(role, l.kpi ?? []) };
+}
+
+/** A saved card list kept in step with the definition: cards of removed KPIs go, new KPIs join as the role's default says. */
+function withCards(role: Role, saved: CardState[]): CardState[] {
+  const ids = cardIds();
+  const out = saved.filter((c) => ids.includes(c.id));
+  for (const c of defaultLayout(role).kpi) if (!out.some((k) => k.id === c.id)) out.push(c);
+  return out;
 }
 
 /** Transient drag feedback: where a dragged panel would dock if dropped now. */
@@ -226,6 +238,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     setKpi: (fn) => edit((l) => ({ ...l, kpi: fn(l.kpi) })),
     reset: () => edit(() => defaultLayout(get().role)),
   };
+});
+
+// A KPI added or removed in Studio shows up (or goes) once published.
+let lastKpis = cardIds().join();
+twin.registry.subscribe(() => {
+  const now = cardIds().join();
+  if (now === lastKpis) return;
+  lastKpis = now;
+  useWorkspace.setState((s) => ({ layouts: Object.fromEntries(Object.entries(s.layouts).map(([r, l]) => [r, { ...l, kpi: withCards(r as Role, l.kpi) }])) as Record<Role, Layout> }));
 });
 
 /** The active role's layout. */

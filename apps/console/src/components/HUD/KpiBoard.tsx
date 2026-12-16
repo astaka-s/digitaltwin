@@ -13,7 +13,7 @@ import { defaultLayout, useWorkspace, type CardId, type CardState, type Size } f
  * +/− to resize, M to minimise.
  */
 
-export { CARD_IDS, type CardId, type Size } from '../../store/useWorkspace';
+export { cardIds, type CardId, type Size } from '../../store/useWorkspace';
 
 export const SIZES = [
   { name: 'S', label: 9.5, value: 17, unit: 10, sub: 9.5, pad: 12, gauge: 40 },

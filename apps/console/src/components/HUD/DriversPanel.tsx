@@ -67,7 +67,7 @@ export function DriversPanel() {
   const shown = all ? list : attention.slice(0, 12);
   const fly = (r: Row) => {
     if (!r.vehicle) return;
-    select({ id: r.vehicle.id, kind: isVehicle(r.vehicle.id) ? 'truck' : 'machine' });
+    select({ id: r.vehicle.id, kind: isVehicle(r.vehicle.id) ? 'vehicle' : 'machine' });
     twinApi.get()?.flyToEntity(r.vehicle.id);
   };
 

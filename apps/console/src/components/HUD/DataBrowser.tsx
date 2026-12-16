@@ -9,8 +9,8 @@ import { Icon, timeAgo, toneBg, toneText } from './ui';
 import { DataTable } from './DataTable';
 
 /**
- * The twin as folders, like Finder's column view: Vehicles › Coal tippers ›
- * DT-21 › GPS Tracker › Location › Position. Every node, folders included, has
+ * The twin as folders, like Finder's column view: Vehicles › Forklifts ›
+ * FL-21 › GPS Tracker › Location › Position. Every node, folders included, has
  * its own properties, shown in the pane on the right. Read-only for now.
  */
 

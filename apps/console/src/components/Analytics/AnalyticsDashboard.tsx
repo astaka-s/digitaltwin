@@ -1,3 +1,4 @@
+import { areaLabel, VOCABULARY } from '../../industry';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   DAY,
@@ -26,21 +27,14 @@ import { BLUE_RAMP, GroupLegend, HourHeatmap, INK, RampLegend, RankedBars, STATU
 import { Icon, timeAgo } from '../HUD/ui';
 import { AlertHistoryBody, SyncChip } from './AlertHistoryPanel';
 
-const ZONES: { id: Zone | 'all'; label: string }[] = [
-  { id: 'all', label: 'All zones' },
-  { id: 'pit', label: 'Open pit' },
-  { id: 'haul', label: 'Haul road' },
-  { id: 'plant', label: 'CPP' },
-  { id: 'port', label: 'Barge port' },
-];
-const ZONE_LABEL: Record<Zone, string> = { pit: 'Open pit', haul: 'Haul road', plant: 'CPP', port: 'Barge port' };
+// The site's areas, as the industry names them.
+const ZONES: { id: Zone | 'all'; label: string }[] = [{ id: 'all', label: 'All areas' }, ...VOCABULARY.areas];
 const RANGES: { id: RangeId; label: string }[] = [
   { id: '24h', label: '24 h' },
   { id: '7d', label: '7 days' },
   { id: '30d', label: '30 days' },
 ];
 const WITA = 8 * HOUR;
-const CYCLE_TARGET = 29;
 
 function useNow(ms = 5000) {
   const [now, setNow] = useState(() => Date.now());
@@ -185,7 +179,7 @@ function TrendTable({ buckets, groups }: { buckets: Bucket[]; groups: ViolationG
 
 function ZoneMatrix({ events }: { events: ViolationEvent[] }) {
   const { ref, show, hide, layer } = useTip();
-  const zones: Zone[] = ['pit', 'haul', 'plant', 'port'];
+  const zones: Zone[] = VOCABULARY.areas.map((a) => a.id);
   const m = zones.map((z) => GROUPS.map((g) => events.filter((e) => e.zone === z && TYPE_BY_ID[e.type].group === g.id).length));
   const max = Math.max(1, ...m.flat());
   const ramp = (t: number) => {
@@ -209,7 +203,7 @@ function ZoneMatrix({ events }: { events: ViolationEvent[] }) {
         ))}
         {zones.map((z, zi) => (
           <div key={z} className="contents">
-            <span className="flex items-center text-ink-300">{ZONE_LABEL[z]}</span>
+            <span className="flex items-center text-ink-300">{areaLabel(z)}</span>
             {m[zi].map((v, gi) => {
               const t = v / max;
               return (
@@ -222,7 +216,7 @@ function ZoneMatrix({ events }: { events: ViolationEvent[] }) {
                       e,
                       <div>
                         <div className="font-medium">
-                          {ZONE_LABEL[z]} · {GROUPS[gi].label}
+                          {areaLabel(z)} · {GROUPS[gi].label}
                         </div>
                         <div className="text-ink-300">
                           <span className="font-mono text-ink-100">{v}</span> detections
@@ -246,24 +240,28 @@ function ZoneMatrix({ events }: { events: ViolationEvent[] }) {
   );
 }
 
-/** Ritase: last cycle time per truck against the 25-min target (live from the fleet sim). */
-function Ritase() {
+/** Trips: last cycle time per vehicle against the 25-min target (vehicles that report their cycles). */
+function Trips() {
   const { ref, show, hide, layer } = useTip();
-  const read = () => twin.list('haul-truck').map((t) => ({ id: t.id, cycle: Number(t.props.lastCycle ?? 0), cycles: Number(t.props.cycles ?? 0) }));
+  const read = () =>
+    Object.entries(VOCABULARY.cycleTargets)
+      .flatMap(([type, target]) => twin.list(type).map((t) => ({ t, target })))
+      .filter(({ t }) => t.props.lastCycle !== undefined)
+      .map(({ t, target }) => ({ id: t.id, target, cycle: Number(t.props.lastCycle ?? 0), cycles: Number(t.props.cycles ?? 0) }));
   const [fleet, setFleet] = useState(read);
   useEffect(() => {
     const id = setInterval(() => setFleet(read()), 2000);
     return () => clearInterval(id);
   }, []);
   const lo = 20;
-  const hi = Math.max(36, Math.ceil(Math.max(...fleet.map((f) => f.cycle)) + 1));
+  const hi = Math.max(36, Math.ceil(Math.max(0, ...fleet.map((f) => Math.max(f.cycle, f.target))) + 1));
   const x = (v: number) => ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * 100;
-  const behind = fleet.filter((f) => f.cycle > CYCLE_TARGET).length;
+  const behind = fleet.filter((f) => f.cycle > f.target).length;
   return (
     <div ref={ref} className="relative" onMouseLeave={hide}>
       <div className="mb-2 flex items-center justify-between text-[11px] text-ink-400">
         <span>
-          Total ritase today <span className="font-mono text-ink-100">{fleet.reduce((a, f) => a + f.cycles, 0)}</span>
+          Trips today <span className="font-mono text-ink-100">{fleet.reduce((a, f) => a + f.cycles, 0)}</span>
         </span>
         <span className="flex items-center gap-1" style={{ color: behind ? STATUS.warning : STATUS.good }}>
           {behind ? '▲' : '✓'} <span>{behind ? `${behind} of ${fleet.length} slower than target` : 'All on target'}</span>
@@ -271,9 +269,9 @@ function Ritase() {
       </div>
       <div className="flex flex-col gap-1.5">
         {fleet.map((f) => {
-          const over = f.cycle > CYCLE_TARGET;
-          const a = x(Math.min(f.cycle, CYCLE_TARGET));
-          const b = x(Math.max(f.cycle, CYCLE_TARGET));
+          const over = f.cycle > f.target;
+          const a = x(Math.min(f.cycle, f.target));
+          const b = x(Math.max(f.cycle, f.target));
           return (
             <div
               key={f.id}
@@ -284,10 +282,10 @@ function Ritase() {
                   <div>
                     <div className="font-medium">{f.id}</div>
                     <div className="text-ink-300">
-                      Last cycle <span className="font-mono text-ink-100">{f.cycle.toFixed(1)} min</span> · target {CYCLE_TARGET} min
+                      Last cycle <span className="font-mono text-ink-100">{f.cycle.toFixed(1)} min</span> · target {f.target} min
                     </div>
                     <div className="text-ink-300">
-                      Ritase today <span className="font-mono text-ink-100">{f.cycles}</span>
+                      Trips today <span className="font-mono text-ink-100">{f.cycles}</span>
                     </div>
                   </div>,
                 )
@@ -295,7 +293,7 @@ function Ritase() {
             >
               <span className="font-mono text-ink-300">{f.id}</span>
               <span className="relative h-3">
-                <span className="absolute inset-y-[-3px] border-l border-dashed border-ink-300" style={{ left: `${x(CYCLE_TARGET)}%` }} />
+                <span className="absolute inset-y-[-3px] border-l border-dashed border-ink-300" style={{ left: `${x(f.target)}%` }} />
                 <span
                   className={`absolute inset-y-0 ${over ? 'rounded-r-[4px]' : 'rounded-l-[4px]'}`}
                   style={{ left: `${a}%`, width: `${Math.max(0.8, b - a)}%`, background: over ? STATUS.serious : GROUP_COLOR.traffic }}
@@ -331,7 +329,7 @@ function Ritase() {
         <span className="text-right">min</span>
       </div>
       <div className="mt-1.5 flex items-center gap-3 pl-[48px] text-[10px] text-ink-400">
-        <span>Bars run from the dashed {CYCLE_TARGET}-min target to the last cycle.</span>
+        <span>Bars run from the dashed target to the last cycle.</span>
       </div>
       {layer}
     </div>
@@ -361,7 +359,7 @@ function LiveList({ events, now }: { events: ViolationEvent[]; now: number }) {
                 {e.live && <span className="rounded bg-cctv/15 px-1 text-[9.5px] font-semibold text-cctv">LIVE</span>}
               </div>
               <div className="truncate text-[10.5px] text-ink-400">
-                {ZONE_LABEL[e.zone]} · {e.cameraId} · {Math.round(e.confidence * 100)}% conf.
+                {areaLabel(e.zone)} · {e.cameraId} · {Math.round(e.confidence * 100)}% conf.
                 {e.live &&
                   (e.status === 'open' ? (
                     <span className="text-ink-200"> · Open</span>
@@ -460,7 +458,7 @@ export function AnalyticsDashboard() {
             </p>
           </div>
           <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
-          <Segmented label="Zone" value={zone} options={ZONES} onChange={setZone} />
+          <Segmented label="Area" value={zone} options={ZONES} onChange={setZone} />
         </div>
         <div className="-mt-1 flex items-center gap-3 px-1">
           <span className="text-[10.5px] uppercase tracking-[0.12em] text-ink-500">Categories</span>
@@ -536,10 +534,10 @@ export function AnalyticsDashboard() {
         </div>
 
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
-          <Card title="Ritase & cycle time" sub="Live from the fleet: last haul cycle per truck">
-            <Ritase />
+          <Card title="Trips & cycle time" sub="Live: last cycle per vehicle">
+            <Trips />
           </Card>
-          <Card title="Zone × category" sub={`${rangeLabel} · which area drives which risk`}>
+          <Card title="Area × category" sub={`${rangeLabel} · which area drives which risk`}>
             <ZoneMatrix events={cur} />
           </Card>
           <Card

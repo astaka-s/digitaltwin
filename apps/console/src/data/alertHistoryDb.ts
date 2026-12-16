@@ -27,7 +27,8 @@ export interface AlertRecord {
   title: string;
   detail: string;
   severity: 'critical' | 'warning' | 'info';
-  zone: 'pit' | 'haul' | 'plant' | 'port';
+  /** The area's id (the industry vocabulary names it). */
+  zone: string;
   entity_id: string | null;
   camera_id: string | null;
   source: string;

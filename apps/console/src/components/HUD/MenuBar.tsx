@@ -8,7 +8,8 @@ import { fetchHistory, historyConfigured } from '../../data/alertHistoryDb';
 import { FAULTS, MODES, PRESET_ORDER, QUALITIES } from './ControlRail';
 import { Icon } from './ui';
 import { useRenamed } from './EditObject';
-import { twin as twinPlatform } from '../../twin/platform';
+import { twin as twinPlatform, vehicleTypeIds } from '../../twin/platform';
+import { VOCABULARY } from '../../industry';
 
 const twinTree = twinPlatform.tree;
 
@@ -88,7 +89,7 @@ function toggleFullscreen() {
 
 const SHORTCUTS: [string, string][] = [
   ['0', 'Fly to the site overview'],
-  ['1 – 5', 'Fly to pit, haul road, plant, coal haul, port'],
+  [`1 – ${PRESET_ORDER.length - 1}`, 'Fly to the camera presets, in order'],
   ...MODES.map((m) => [m.kbd, m.label] as [string, string]),
   ['Space', 'Pause or resume the simulation'],
   ['Esc', 'Clear the selection'],
@@ -228,7 +229,7 @@ export function MenuBar() {
         item('Analytics dashboard', () => s.setView('analytics'), { radio: true, checked: !twin }),
         sep,
         item('Browse data…', () => s.setBrowsing(s.selection ? twinTree.pathOf(s.selection.id) ?? '' : ''), { kbd: 'B' }),
-        item('Objects table…', () => s.openTable((s.selection && twinPlatform.get(s.selection.id)?.type) || 'haul-truck')),
+        item('Objects table…', () => s.openTable((s.selection && twinPlatform.get(s.selection.id)?.type) || vehicleTypeIds()[0] || twinPlatform.definition.objectTypes[0]?.id || '')),
         sep,
         head('Fly to'),
         ...PRESET_ORDER.map((p) => item(renamed(PRESETS[p.id].label), () => fly(p.id), { kbd: p.key, radio: true, checked: twin && s.activePreset === p.id })),
@@ -363,10 +364,13 @@ export function MenuBar() {
         </Dialog>
       )}
       {dialog === 'about' && (
-        <Dialog title="OculusMining Vision · Pit-to-Port Digital Twin" onClose={() => setDialog(null)}>
+        <Dialog title={`${VOCABULARY.productName} Vision · ${twinPlatform.definition.site?.name ?? 'Digital twin'}`} onClose={() => setDialog(null)}>
           <div className="space-y-2 text-[12px] leading-relaxed text-ink-300">
-            <p>A demo digital twin of a coal operation, from the open pit and haul road through the processing plant to the barge port.</p>
-            <p>Fleet, production, CCTV detections and alerts are simulated. Alert history is stored in a shared database, so it persists between visits.</p>
+            <p>
+              A digital twin for {VOCABULARY.industry.toLowerCase()}
+              {twinPlatform.definition.description ? `: ${twinPlatform.definition.description}` : '.'}
+            </p>
+            <p>In this demo, vehicles, production, camera detections and alerts are simulated. Alert history is stored in a shared database, so it persists between visits.</p>
           </div>
         </Dialog>
       )}

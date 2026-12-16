@@ -774,6 +774,8 @@ const vaEngines: VaEngineDef[] = [
  * geofences: a speed limit on the pit ramp and a blast exclusion area.
  */
 const site: SiteDef = {
+  name: 'Block A · Pit-to-Port',
+  timeZone: 'Asia/Makassar',
   crs: { datum: 'WGS 84', projection: 'UTM', zone: 50, hemisphere: 'S', origin: { easting: 347_240.2, northing: 9_599_203.2, elevation: 15 } },
   assets: [],
   placements: [],
@@ -814,16 +816,29 @@ const site: SiteDef = {
 
 const kpi = (id: string, label: string, property: string, unit: string, o: Partial<KpiDef> = {}): KpiDef => ({ id, label, objectId: 'SITE', property, unit, ...o });
 
+// Roles that see a card by default: operator (dispatch), hse, manager (everything).
+const OPS = ['operator', 'manager'];
 const kpis: KpiDef[] = [
-  kpi('coal', 'Coal mined', 'tonnesToday', 't'),
-  kpi('ob', 'Overburden', 'obToday', 'bcm'),
-  kpi('sr', 'Strip ratio', 'srToday', 'bcm/t', { decimals: 2, plan: 'srPlan' }),
-  kpi('feed', 'Plant feed', 'plantFeedTph', 't/h'),
-  kpi('clean', 'Clean coal', 'cleanTph', 't/h'),
-  kpi('barge', 'Barge loading', 'bargePct', '%', { decimals: 1 }),
-  kpi('port', 'To port', 'chrTph', 't/h'),
-  kpi('fleet', 'Fleet active', 'fleetActive', ''),
-  kpi('heat', 'Stockpile max', 'maxStockpileC', '°C', { decimals: 1, thresholds: { warn: 55, alarm: 65 } }),
+  kpi('coal', 'Coal mined', 'tonnesToday', 't', { sub: '{coalPlanPct}% of day plan', roles: ['operator', 'hse', 'manager'] }),
+  kpi('ob', 'Overburden', 'obToday', 'bcm', { sub: '{obRateBcmh} bcm/h', about: 'Overburden (waste rock) removed today, in bank cubic metres', roles: ['manager'] }),
+  kpi('sr', 'Strip ratio', 'srToday', 'bcm/t', {
+    decimals: 2,
+    plan: 'srPlan',
+    planGauge: true,
+    about: 'Stripping ratio: overburden removed ÷ coal mined. Today {srToday} bcm/t · plan {srPlan} bcm/t · last hour {srLive} bcm/t',
+    roles: OPS,
+  }),
+  kpi('feed', 'Plant feed', 'plantFeedTph', 't/h', { sub: 'CR-01 {crusherAmps} A', warnWhen: 'crusherAmps > 240', roles: OPS }),
+  kpi('clean', 'Clean coal', 'cleanTph', 't/h', { sub: 'Yield {yieldPct}%', alarmWhen: 'cleanTph < 100', roles: OPS }),
+  kpi('barge', 'Barge {bargeId}', 'bargePct', '%', { decimals: 1, sub: '{bargedToday} t barged', roles: OPS }),
+  kpi('port', 'To port', 'chrTph', 't/h', { sub: '{hauledToPortToday} t trucked', about: 'Clean coal hauled from the CPP to the port stockyard by the contractor tipper fleet', roles: ['operator', 'hse', 'manager'] }),
+  kpi('fleet', 'Fleet active', 'fleetActive', '', {
+    valueExpr: 'concat(fleetActive + coalActive, "/", fleetTotal + coalTotal)',
+    sub: 'HT {fleetTotal} · DT {coalTotal}',
+    about: 'HT: mine haul trucks (pit → ROM). DT: coal tippers (CPP → port).',
+    roles: ['operator', 'hse', 'manager'],
+  }),
+  kpi('heat', 'Stockpile max', 'maxStockpileC', '°C', { decimals: 1, thresholds: { warn: 55, alarm: 65 }, sub: 'Self-heat limit 65°C', roles: ['hse', 'manager'] }),
 ];
 
 /** Top folders of the data browser. */

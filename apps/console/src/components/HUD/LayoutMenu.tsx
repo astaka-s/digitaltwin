@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CARD_IDS, PANEL_IDS, PANELS, ROLES, useLayout, useWorkspace, type CardId } from '../../store/useWorkspace';
+import { cardIds, PANEL_IDS, PANELS, ROLES, useLayout, useWorkspace } from '../../store/useWorkspace';
+import { twin } from '../../twin/platform';
+import { fill } from '../../lib/template';
 import { Icon } from './ui';
 
-const CARD_LABEL: Record<CardId, string> = {
-  coal: 'Coal mined',
-  ob: 'Overburden',
-  sr: 'Strip ratio',
-  feed: 'Plant feed',
-  clean: 'Clean coal',
-  barge: 'Barge loading',
-  port: 'To port',
-  fleet: 'Fleet active',
-  heat: 'Stockpile max',
+/** A KPI card's name in the menu: its label, filled in from its object. */
+const cardLabel = (id: string) => {
+  const k = twin.definition.kpis.find((x) => x.id === id);
+  return k ? fill(k.label, twin.get(k.objectId)?.props ?? {}) : id;
 };
 
 function Check({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
@@ -115,13 +111,14 @@ export function LayoutMenu() {
             </div>
             <div>
               <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">Top-bar KPIs</div>
-              {CARD_IDS.map((id) => {
-                const c = layout.kpi.find((k) => k.id === id)!;
+              {cardIds().map((id) => {
+                const c = layout.kpi.find((k) => k.id === id);
+                if (!c) return null;
                 return (
                   <Check
                     key={id}
                     on={!c.hidden}
-                    label={CARD_LABEL[id]}
+                    label={cardLabel(id)}
                     onToggle={() => setKpi((cs) => cs.map((k) => (k.id === id ? { ...k, hidden: !k.hidden, float: null } : k)))}
                   />
                 );

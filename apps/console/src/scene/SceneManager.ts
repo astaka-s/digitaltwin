@@ -802,7 +802,7 @@ export class SceneManager {
       }
       const fleetIds = o.userData.instanceIds as string[] | undefined;
       const truck = (fleetIds && h.instanceId !== undefined ? fleetIds[h.instanceId] : undefined) ?? this.haul.truckIdFromHit(o, h.instanceId) ?? this.coal.truckIdFromHit(o, h.instanceId);
-      if (truck) return { id: truck, kind: 'truck' };
+      if (truck) return { id: truck, kind: 'vehicle' };
       const id = o.userData.entityId as string | undefined;
       if (id) return { id, kind: kindOf(id) };
     }
@@ -1517,7 +1517,7 @@ export class SceneManager {
 }
 
 export function kindOf(id: string): Selection['kind'] {
-  if (isVehicle(id)) return 'truck';
+  if (isVehicle(id)) return 'vehicle';
   if (id.startsWith('BG-')) return 'barge';
   if (id.startsWith('SP-')) return 'stockpile';
   if (id.startsWith('CAM-')) return 'camera';

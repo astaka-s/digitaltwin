@@ -9,7 +9,7 @@ import { useRenamed } from './EditObject';
 import { Icon, severityTone, timeAgo, toneBg, toneText } from './ui';
 import { Trend } from './Trend';
 
-const KIND_ICON: Record<string, string> = { truck: 'truck', barge: 'port', stockpile: 'flame', machine: 'plant' };
+const KIND_ICON: Record<string, string> = { vehicle: 'truck', barge: 'port', stockpile: 'flame', machine: 'plant' };
 
 /** Live telemetry card for the selected machine, truck, barge or stockpile. */
 export function ObjectInspector() {
@@ -140,7 +140,7 @@ export function ObjectInspector() {
           onClick={() => twinApi.get()?.flyToEntity(sel.id)}
           className="flex items-center gap-1 rounded-md bg-ink-700 px-2.5 py-1.5 text-[11px] text-ink-100 hover:bg-ink-600"
         >
-          <Icon name="target" className="w-3.5 h-3.5" /> {sel.kind === 'truck' ? 'Follow' : 'Focus'}
+          <Icon name="target" className="w-3.5 h-3.5" /> {sel.kind === 'vehicle' ? 'Follow' : 'Focus'}
         </button>
         <span className="flex-1" />
         <span className="self-center font-mono text-[10px] text-ink-400">live · 2 Hz</span>

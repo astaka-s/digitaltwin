@@ -54,6 +54,7 @@ const recipes: AddRecipe[] = [
 
 export const coalMiningVocabulary: IndustryVocabulary = {
   industry: 'Coal mining',
+  productName: 'OculusMining',
   synonyms: [
     ['dump truck', 'dump trucks', 'haul truck', 'hauler', 'rigid truck', 'rigid dump', 'dumper', 'tipper', 'coal tipper', 'truck', 'trucks', 'haul trucks', 'dump'],
     ['excavator', 'excavators', 'shovel', 'digger'],
@@ -74,12 +75,13 @@ export const coalMiningVocabulary: IndustryVocabulary = {
     { label: 'At Bunati port', x: 2641, z: 14116 },
   ],
   areas: [
-    { id: 'pit', label: 'Pit' },
+    { id: 'pit', label: 'Open pit' },
     { id: 'haul', label: 'Haul road' },
-    { id: 'plant', label: 'Plant' },
+    { id: 'plant', label: 'CPP' },
     { id: 'port', label: 'Port' },
   ],
   drivenTypes: ['excavator', 'wheel-loader', 'dozer', 'grader'],
+  cycleTargets: { 'haul-truck': 29 },
   idPrefixes: { 'haul-truck': 'HT', 'coal-tipper': 'DT', excavator: 'EX', 'wheel-loader': 'WL' },
   obdTypes: ['coal-tipper'],
 };

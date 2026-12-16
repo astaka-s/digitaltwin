@@ -1,6 +1,6 @@
 import { useTwinStore, type GraphicsQuality, type PresetId, type ViewModes } from '../../store/useTwinStore';
 import { useRenamed } from './EditObject';
-import type { FaultKind } from '../../twin/views';
+import { DEMO_FAULTS } from '../../industry';
 import { twinApi } from '../../scene/twinApi';
 import { PRESETS } from '../../scene/SceneManager';
 import { Icon, Kbd } from './ui';
@@ -127,13 +127,8 @@ function GraphicsQualityPicker() {
   );
 }
 
-export const FAULTS: { kind: FaultKind; label: string; where: string; icon: string }[] = [
-  { kind: 'chute-blockage', label: 'Chute Blockage', where: 'Conveyor CV-02', icon: 'layers' },
-  { kind: 'thermal-hotspot', label: 'Thermal Hotspot >65°C', where: 'Clean coal stockpile', icon: 'flame' },
-  { kind: 'highwall-movement', label: 'Highwall Slope Movement', where: 'North wall · RAD-01', icon: 'slope' },
-  { kind: 'truck-speeding', label: 'Truck Speeding', where: 'Haul road HR-1', icon: 'truck' },
-  { kind: 'truck-fatigue', label: 'Driver Fatigue', where: 'In-cab DSS', icon: 'gauge' },
-];
+/** Faults the industry's demo can inject. */
+export const FAULTS = DEMO_FAULTS;
 
 export function SimulationControls() {
   const paused = useTwinStore((s) => s.paused);

@@ -1,9 +1,10 @@
 import type { ObjectRecord } from '@platform/contracts';
 
-/** Console-side shapes read from platform objects (Alert and Site). */
+/** Console-side shapes read from platform objects (alerts). */
 
 export type Severity = 'critical' | 'warning' | 'info';
-export type Zone = 'pit' | 'haul' | 'plant' | 'port';
+/** An area of the site (its id); the industry vocabulary names it. */
+export type Zone = string;
 
 export interface AlertEvent {
   id: string;
@@ -13,7 +14,7 @@ export interface AlertEvent {
   severity: Severity;
   zone: Zone;
   position: [number, number, number];
-  /** Object the alert is about (e.g. a moving truck). */
+  /** Object the alert is about (e.g. a moving vehicle). */
   entityId?: string;
   ts: number;
   confidence: number;
@@ -30,7 +31,7 @@ export function alertFromObject(o: ObjectRecord): AlertEvent {
     title: String(p.title ?? ''),
     detail: String(p.detail ?? ''),
     severity: (p.severity as Severity) ?? 'info',
-    zone: (p.zone as Zone) ?? 'pit',
+    zone: typeof p.zone === 'string' ? p.zone : '',
     position: (Array.isArray(p.position) ? p.position : [0, 0, 0]) as [number, number, number],
     entityId: typeof p.entityId === 'string' ? p.entityId : undefined,
     ts: typeof p.raisedAt === 'number' ? p.raisedAt : o.updatedAt,
@@ -40,37 +41,6 @@ export function alertFromObject(o: ObjectRecord): AlertEvent {
   };
 }
 
-/** Site production summary (the Site object's properties). */
-export interface Kpi {
-  tonnesToday: number;
-  obToday: number;
-  obRateBcmh: number;
-  srToday: number;
-  srLive: number;
-  srPlan: number;
-  coalPlanPct: number;
-  materialMovedBcm: number;
-  romTph: number;
-  plantFeedTph: number;
-  cleanTph: number;
-  yieldPct: number;
-  bargedToday: number;
-  bargeId: string;
-  bargePct: number;
-  fleetActive: number;
-  fleetTotal: number;
-  coalActive: number;
-  coalTotal: number;
-  chrTph: number;
-  hauledToPortToday: number;
-  fleetAvailability: number;
-  crusherAmps: number;
-  maxStockpileC: number;
-  msgRate: number;
-  simTime: number;
-}
 
-export const kpiFromObject = (o: ObjectRecord | undefined): Kpi => ({ ...(o?.props ?? {}) }) as unknown as Kpi;
-
-/** Fault kinds the demo simulator can inject. */
-export type FaultKind = 'chute-blockage' | 'thermal-hotspot' | 'highwall-movement' | 'truck-speeding' | 'truck-fatigue';
+/** A fault the industry's demo can inject (its kind). */
+export type FaultKind = string;

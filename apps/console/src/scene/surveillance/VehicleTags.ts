@@ -30,7 +30,7 @@ function alertReason(title: string, id: string) {
 
 interface Tag {
   id: string;
-  kind: 'truck' | 'machine';
+  kind: 'vehicle' | 'machine';
   /** Metres above the entity origin to anchor the tag. */
   lift: number;
   el: HTMLDivElement;
@@ -130,8 +130,8 @@ export class VehicleTags {
   ) {
     this.root.className = 'vtag-layer';
     container.appendChild(this.root);
-    for (const t of sceneData.fleet) this.add(t.id, 'truck', 6.2);
-    for (const t of sceneData.coalFleet) this.add(t.id, 'truck', 4.6);
+    for (const t of sceneData.fleet) this.add(t.id, 'vehicle', 6.2);
+    for (const t of sceneData.coalFleet) this.add(t.id, 'vehicle', 4.6);
     this.add('EX-01', 'machine', 10);
     this.add('EX-02', 'machine', 10);
     this.add('WL-01', 'machine', 5.2);
@@ -224,7 +224,7 @@ export class VehicleTags {
     const alerted = this.alertsById(st.alerts);
 
     for (const t of this.tags) {
-      if (t.kind === 'truck' && !t.truck) {
+      if (t.kind === 'vehicle' && !t.truck) {
         t.truck = sceneData.fleet.find((f) => f.id === t.id) ?? sceneData.coalFleet.find((f) => f.id === t.id);
       }
       const v = this.v;

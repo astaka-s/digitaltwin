@@ -1,10 +1,10 @@
+import { areaLabel } from '../../industry';
 import { useEffect, useState } from 'react';
 import { useTwinStore } from '../../store/useTwinStore';
 import { twinApi } from '../../scene/twinApi';
 import { Panel } from './Panel';
 import { Icon, severityTone, timeAgo, toneBg, toneText } from './ui';
 
-const ZONE_NAME = { pit: 'Open Pit', haul: 'Haul Road', plant: 'CPP', port: 'Jetty' } as const;
 
 export function AlertFeed() {
   const alerts = useTwinStore((s) => s.alerts);
@@ -80,7 +80,7 @@ export function AlertFeed() {
                     <p className="mt-0.5 text-[11px] leading-snug text-ink-300">{a.detail}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] font-mono text-ink-400">
                       <span className={toneText[tone]}>{a.severity.toUpperCase()}</span>
-                      <span>{ZONE_NAME[a.zone]}</span>
+                      <span>{areaLabel(a.zone)}</span>
                       <span>conf {(a.confidence * 100).toFixed(0)}%</span>
                       <span className="truncate">{a.source}</span>
                     </div>

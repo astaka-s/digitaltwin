@@ -222,6 +222,18 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
   if (out.objectTypes.some((t) => t.category === undefined && seed.objectTypes.some((x) => x.id === t.id && x.category)))
     out = { ...out, objectTypes: out.objectTypes.map((t) => (t.category === undefined ? { ...t, category: seed.objectTypes.find((x) => x.id === t.id)?.category } : t)) };
   out = withSection(out, seed, 'Network', ['uplink', 'netOnline', 'netRssi']);
+  // KPI cards: how a KPI shows (sub-line, gauge, roles…), for KPIs saved before cards were described in the definition.
+  const SHOW = ['valueExpr', 'sub', 'about', 'planGauge', 'warnWhen', 'alarmWhen', 'roles'] as const;
+  if (out.kpis.length && out.kpis.every((k) => SHOW.every((f) => k[f] === undefined)) && seed.kpis.some((k) => SHOW.some((f) => k[f] !== undefined)))
+    out = {
+      ...out,
+      kpis: out.kpis.map((k) => {
+        const s = seed.kpis.find((x) => x.id === k.id);
+        return s ? { ...k, ...Object.fromEntries(SHOW.filter((f) => s[f] !== undefined).map((f) => [f, s[f]])) } : k;
+      }),
+    };
+  // The site's name and time zone, for definitions saved before they existed.
+  if (out.site && seed.site && out.site.name === undefined && seed.site.name) out = { ...out, site: { ...out.site, name: seed.site.name, timeZone: out.site.timeZone ?? seed.site.timeZone } };
   return out;
 }
 

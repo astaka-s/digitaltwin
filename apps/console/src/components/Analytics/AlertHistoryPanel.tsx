@@ -1,8 +1,8 @@
+import { areaLabel } from '../../industry';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchCounts, fetchHistory, historyConfigured, useAlertHistory, type AlertRecord, type HistoryQuery } from '../../data/alertHistoryDb';
 import { Icon, severityTone, toneBg, toneText } from '../HUD/ui';
 
-const ZONE_LABEL = { pit: 'Open pit', haul: 'Haul road', plant: 'CPP', port: 'Barge port' } as const;
 const PAGE = 40;
 /** An alert still open this long after it was raised most likely belongs to a tab that was closed. */
 const STALE_MS = 2 * 3600_000;
@@ -210,7 +210,7 @@ export function AlertHistoryBody() {
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-ink-300">
-                    {ZONE_LABEL[r.zone]}
+                    {areaLabel(r.zone)}
                     {r.entity_id && <span className="text-ink-400"> · {r.entity_id}</span>}
                     {r.camera_id && <span className="block font-mono text-[10.5px] text-ink-400">{r.camera_id}</span>}
                   </td>

@@ -144,7 +144,7 @@ export function HUD() {
           <div className="text-center">
             <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-ink-600 border-t-amber" />
             <div className="text-[13px] text-ink-200">Building site twin…</div>
-            <div className="mt-1 text-[11px] text-ink-400">Terrain, fleet, CPP, jetty and 8 CCTV feeds</div>
+            <div className="mt-1 text-[11px] text-ink-400">Terrain, assets, vehicles and cameras</div>
           </div>
         </div>
       )}

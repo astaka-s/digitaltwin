@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
+import type { KpiDef } from '@platform/contracts';
+import { isTruthy } from '@platform/runtime';
 import { ThemeToggle } from '@platform/ui';
+import { VOCABULARY } from '../../industry';
+import { evalExpr, fill } from '../../lib/template';
 import { useTwinStore } from '../../store/useTwinStore';
+import { twin, WORKSPACE } from '../../twin/platform';
 import { Icon } from './ui';
 import { LayoutMenu } from './LayoutMenu';
 import { BoardControls, useInlineFit, useKpiBoard, type CardDef, type CardId } from './KpiBoard';
@@ -9,44 +14,74 @@ function DropHint() {
   return <div className="mx-3 rounded-md border border-dashed border-amber/60 px-3 py-1 text-[10px] text-amber/80">Drop cards here</div>;
 }
 
+/** The site's clock and shift, in the site's time zone (the browser's when the site has none). */
 function Clock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
-  // Site time: WITA (UTC+8), East Kalimantan.
-  const wita = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
-  const hh = String(wita.getHours()).padStart(2, '0');
-  const mm = String(wita.getMinutes()).padStart(2, '0');
-  const ss = String(wita.getSeconds()).padStart(2, '0');
-  const shift = wita.getHours() >= 6 && wita.getHours() < 18 ? 'Day shift' : 'Night shift';
+  const timeZone = twin.definition.site?.timeZone;
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).formatToParts(now);
+  } catch {
+    parts = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).formatToParts(now);
+  }
+  const part = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  const hh = part('hour');
+  const shift = Number(hh) >= 6 && Number(hh) < 18 ? 'Day shift' : 'Night shift';
   return (
     <div className="flex flex-col items-end justify-center px-4 border-l border-ink-700/70">
       <span className="font-mono text-[15px] font-semibold tabular text-ink-100">
-        {hh}:{mm}
-        <span className="text-ink-400">:{ss}</span>
+        {hh}:{part('minute')}
+        <span className="text-ink-400">:{part('second')}</span>
       </span>
-      <span className="text-[9.5px] text-ink-400 whitespace-nowrap">WITA · {shift}</span>
+      <span className="text-[9.5px] text-ink-400 whitespace-nowrap">
+        {part('timeZoneName')} · {shift}
+      </span>
     </div>
   );
 }
 
 /**
- * Stripping ratio = overburden removed (bcm) ÷ coal mined (t). Above plan means
- * more waste is being moved per tonne of coal than budgeted (higher cost/t).
+ * A KPI as a card: its value (or value expression), label and sub-line with
+ * {expressions} filled in, colour from its conditions or thresholds, and a
+ * gauge against the plan when asked (plan ±25 %; amber 4 %, red 10 % above).
  */
-function stripRatio(actual: number, live: number, plan: number): CardDef {
+function kpiCard(k: KpiDef): CardDef {
+  const props = twin.get(k.objectId)?.props ?? {};
+  const raw = k.valueExpr ? evalExpr(k.valueExpr, props) : props[k.property];
+  const d = k.decimals ?? 0;
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? raw.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : raw === undefined || raw === null ? '—' : String(raw);
+  const plan = typeof k.plan === 'string' ? Number(props[k.plan]) : k.plan;
+  let tone: CardDef['tone'];
+  if (k.alarmWhen && isTruthy(evalExpr(k.alarmWhen, props))) tone = 'alarm';
+  else if (k.warnWhen && isTruthy(evalExpr(k.warnWhen, props))) tone = 'warn';
+  else if (k.thresholds && typeof raw === 'number') {
+    const below = k.thresholds.direction === 'below';
+    const past = (lim?: number) => lim !== undefined && (below ? raw < lim : raw > lim);
+    tone = past(k.thresholds.alarm) ? 'alarm' : past(k.thresholds.warn) ? 'warn' : undefined;
+  }
+  const card: CardDef = {
+    label: fill(k.label, props),
+    value,
+    unit: k.unit || undefined,
+    tone,
+    title: k.about ? fill(k.about, props) : undefined,
+    sub: k.sub ? () => fill(k.sub!, props) : undefined,
+  };
+  if (k.planGauge && typeof raw === 'number' && typeof plan === 'number' && Number.isFinite(plan) && plan !== 0) return { ...card, ...planGauge(raw, plan) };
+  return card;
+}
+
+function planGauge(actual: number, plan: number): Pick<CardDef, 'tone' | 'sub'> {
   const dev = (actual - plan) / plan;
   const tone = dev > 0.1 ? 'alarm' : dev > 0.04 ? 'warn' : 'ok';
   // Gauge spans plan ±25%; tick marks the plan.
   const pos = Math.min(1, Math.max(0, 0.5 + dev * 2));
   return {
-    label: 'Strip ratio',
-    value: actual.toFixed(2),
-    unit: 'bcm/t',
     tone,
-    title: `Stripping ratio: overburden removed ÷ coal mined.\nToday ${actual} bcm/t · plan ${plan} bcm/t · last hour ${live} bcm/t`,
     sub: (sz) => (
       <span className="flex items-center gap-1.5">
         <span className="relative h-1 rounded-full bg-ink-700" style={{ width: sz.gauge }}>
@@ -60,6 +95,25 @@ function stripRatio(actual: number, live: number, plan: number): CardDef {
       </span>
     ),
   };
+}
+
+/** Records per second arriving through every pipeline, over the last few seconds. */
+function useDataRate() {
+  const [rate, setRate] = useState(0);
+  useEffect(() => {
+    const total = () => [...twin.mapping.stats.values()].reduce((n, st) => n + st.in, 0);
+    let last = total();
+    let at = performance.now();
+    const id = setInterval(() => {
+      const n = total();
+      const t = performance.now();
+      setRate(Math.max(0, Math.round(((n - last) * 1000) / (t - at))));
+      last = n;
+      at = t;
+    }, 2000);
+    return () => clearInterval(id);
+  }, []);
+  return rate;
 }
 
 function ViewTabs() {
@@ -87,48 +141,13 @@ function ViewTabs() {
 }
 
 export function TopKpiBar() {
-  const kpi = useTwinStore((s) => s.kpi);
+  useTwinStore((s) => s.kpiTick);
   const fps = useTwinStore((s) => s.fps);
   const alerts = useTwinStore((s) => s.alerts);
   const open = alerts.filter((a) => !a.acknowledged);
   const crit = open.filter((a) => a.severity === 'critical').length;
-  const f = (n: number) => n.toLocaleString('en-US');
-
-  const text = (t: string) => () => t;
-  const defs: Record<CardId, CardDef> = {
-    coal: { label: 'Coal mined', value: f(kpi.tonnesToday), unit: 't', sub: text(`${kpi.coalPlanPct}% of day plan`) },
-    ob: {
-      label: 'Overburden',
-      value: f(kpi.obToday),
-      unit: 'bcm',
-      sub: text(`${f(kpi.obRateBcmh)} bcm/h`),
-      title: 'Overburden (waste rock) removed today, in bank cubic metres',
-    },
-    sr: stripRatio(kpi.srToday, kpi.srLive, kpi.srPlan),
-    feed: { label: 'Plant feed', value: f(kpi.plantFeedTph), unit: 't/h', sub: text(`CR-01 ${kpi.crusherAmps} A`), tone: kpi.crusherAmps > 240 ? 'warn' : undefined },
-    clean: { label: 'Clean coal', value: f(kpi.cleanTph), unit: 't/h', sub: text(`Yield ${kpi.yieldPct}%`), tone: kpi.cleanTph < 100 ? 'alarm' : undefined },
-    barge: { label: `Barge ${kpi.bargeId}`, value: `${kpi.bargePct}`, unit: '%', sub: text(`${f(kpi.bargedToday)} t barged`) },
-    port: {
-      label: 'To port',
-      value: f(kpi.chrTph),
-      unit: 't/h',
-      sub: text(`${f(kpi.hauledToPortToday)} t trucked`),
-      title: 'Clean coal hauled from the CPP to the port stockyard by the contractor tipper fleet',
-    },
-    fleet: {
-      label: 'Fleet active',
-      value: `${kpi.fleetActive + kpi.coalActive}/${kpi.fleetTotal + kpi.coalTotal}`,
-      sub: text(`HT ${kpi.fleetTotal} · DT ${kpi.coalTotal}`),
-      title: 'HT: mine haul trucks (pit → ROM). DT: coal tippers (CPP → port).',
-    },
-    heat: {
-      label: 'Stockpile max',
-      value: kpi.maxStockpileC.toFixed(1),
-      unit: '°C',
-      sub: text('Self-heat limit 65°C'),
-      tone: kpi.maxStockpileC > 65 ? 'alarm' : kpi.maxStockpileC > 55 ? 'warn' : undefined,
-    },
-  };
+  const rate = useDataRate();
+  const defs: Record<CardId, CardDef> = Object.fromEntries(twin.definition.kpis.map((k) => [k.id, kpiCard(k)]));
   const board = useKpiBoard(defs);
   // Small cards sit inline in the title bar while they fit the window;
   // otherwise the docked cards get their own full-width, wrapping row.
@@ -159,9 +178,9 @@ export function TopKpiBar() {
           </div>
           <div className="leading-tight">
             <div className="text-[13px] font-semibold tracking-wide whitespace-nowrap">
-              OculusMining <span className="text-amber">Vision</span>
+              {VOCABULARY.productName} <span className="text-amber">Vision</span>
             </div>
-            <div className="text-[10px] text-ink-400 whitespace-nowrap">Block A · Pit-to-Port Command</div>
+            <div className="text-[10px] text-ink-400 whitespace-nowrap">{twin.definition.site?.name ?? WORKSPACE} · Command</div>
           </div>
         </div>
         <ViewTabs />
@@ -185,7 +204,7 @@ export function TopKpiBar() {
         </div>
         <div className="hidden xl:flex flex-col justify-center px-4 border-l border-ink-700/70 text-[9.5px] font-mono text-ink-400 tabular">
           <span>
-            MQTT <span className="text-ok">●</span> {kpi.msgRate} msg/s
+            Data <span className="text-ok">●</span> {rate} rec/s
           </span>
           <span className={fps >= 55 ? 'text-ok' : fps >= 30 ? 'text-warn' : 'text-alarm'}>{fps} FPS</span>
         </div>

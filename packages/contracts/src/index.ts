@@ -251,6 +251,23 @@ export interface KpiDef {
   /** Plan value: a number or a property id on the same object. */
   plan?: number | string;
   thresholds?: PropertyDef['thresholds'];
+  /**
+   * How it shows on a KPI card (all optional). Text may hold {expressions}
+   * over the object's values, e.g. "{coalPlanPct}% of day plan".
+   */
+  /** Shown instead of the property: an expression over the object's values. */
+  valueExpr?: string;
+  /** A second line under the value. */
+  sub?: string;
+  /** What it means, on hover. */
+  about?: string;
+  /** A gauge against the plan (plan ±25 %); amber 4 % and red 10 % above it. */
+  planGauge?: boolean;
+  /** Amber or red when this expression over the object's values is true (instead of thresholds). */
+  warnWhen?: string;
+  alarmWhen?: string;
+  /** Roles that see it on their screen by default (everyone when absent). */
+  roles?: string[];
 }
 
 // ───────────────────────── sources ─────────────────────────
@@ -774,6 +791,10 @@ export interface PinDef {
 }
 
 export interface SiteDef {
+  /** The site's name, as screens show it ("Block A · Pit-to-Port"). */
+  name?: string;
+  /** The site's time zone (IANA, e.g. "Asia/Makassar"), for its clock and shifts. */
+  timeZone?: string;
   crs: SiteCrsDef;
   assets: AssetDef[];
   placements: PlacementDef[];
@@ -1084,6 +1105,8 @@ export interface Landmark {
 export interface IndustryVocabulary {
   /** The industry, as shown to people ("Coal mining"). */
   industry: string;
+  /** The product's name on screens ("OculusMining"). */
+  productName: string;
   /** Extra search synonyms; the first word of each group names it. */
   synonyms: string[][];
   /** Search examples shown before anything is typed. */
@@ -1100,6 +1123,8 @@ export interface IndustryVocabulary {
   areas: { id: string; label: string }[];
   /** Types people drive or operate besides those with the vehicle interface (excavators, loaders). */
   drivenTypes: string[];
+  /** Target cycle time in minutes per vehicle type, for the trips panel (types without one are not listed). */
+  cycleTargets: Record<string, number>;
   /** How this industry prefixes asset ids, per type (haul-truck → HT gives HT-01). */
   idPrefixes: Record<string, string>;
   /** Vehicle types with an OBD-II port (road vehicles); the others are read over J1939. */

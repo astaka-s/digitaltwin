@@ -41,7 +41,7 @@ interface StudioState {
   /** The stream whose mapping is being edited, if any. */
   mapping: { source: string; stream: string; objectType?: string } | null;
   /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
-  dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | null;
+  dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'new-object' | null;
   openDialog: (d: StudioState['dialog']) => void;
   /** Simple: only the pages most people need (kept in this browser). */
   simple: boolean;
@@ -92,7 +92,7 @@ export const useStudio = create<StudioState>((set, get) => ({
   discoveries: {},
   liveSamples: {},
   mapping: null,
-  dialog: null,
+  dialog: location.hash === '#new' ? 'new-object' : null,
   openDialog: (dialog) => set({ dialog }),
   simple: localStorage.getItem('studio.simple') !== '0',
   setSimple: (simple) => {
@@ -183,6 +183,7 @@ export const isLive = (r: RuntimeReport | null) => !!r && Date.now() - r.at < 80
 
 // Links like studio/#sources (and the browser's back button) switch tabs.
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#new') return useStudio.setState({ dialog: 'new-object' });
   const h = fromHash();
   useStudio.setState(h.sel ? h : { tab: h.tab });
 });

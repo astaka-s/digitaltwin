@@ -21,6 +21,7 @@ import { AddSourceDialog } from './tabs/sources/AddSourceDialog';
 import { DmsKitDialog } from './kits/DmsKitDialog';
 import { RulesEditor } from './tabs/pipelines/RulesEditor';
 import { TrackerWizard } from './kits/TrackerWizard';
+import { NewObjectWizard } from './wizard/NewObjectWizard';
 import { GuideLauncher } from './components/GuideLauncher';
 
 // Three.js, model optimisation and GeoTIFF reading load only when the tab opens.
@@ -134,8 +135,16 @@ export function App() {
           </div>
         </div>
         <button
+          onClick={() => setDialog('new-object')}
+          className="ml-4 inline-flex h-8 items-center gap-1.5 rounded-md border border-amber/50 px-3 text-[12.5px] font-medium text-ink-100 hover:border-amber hover:bg-amber/10"
+          title="Add a sensor, device, system or list: say what it is, how to reach it, and what it becomes"
+        >
+          <Icon name="plus" className="h-3.5 w-3.5 text-amber" />
+          New object
+        </button>
+        <button
           onClick={() => setDialog('search')}
-          className="ml-4 flex h-8 w-[320px] items-center gap-2 rounded-md border border-ink-700 bg-ink-850 px-2.5 text-[12px] text-ink-400 hover:border-ink-600"
+          className="ml-1 flex h-8 w-[320px] items-center gap-2 rounded-md border border-ink-700 bg-ink-850 px-2.5 text-[12px] text-ink-400 hover:border-ink-600"
         >
           <Icon name="search" className="h-3.5 w-3.5" />
           Search types, properties, sources…
@@ -195,6 +204,7 @@ export function App() {
       {dialog === 'add-source' && <AddSourceDialog onClose={() => setDialog(null)} />}
       {dialog === 'kit' && <DmsKitDialog onClose={() => setDialog(null)} />}
       {dialog === 'tracker' && <TrackerWizard onClose={() => setDialog(null)} />}
+      {dialog === 'new-object' && <NewObjectWizard onClose={() => (setDialog(null), location.hash === '#new' && history.replaceState(null, '', `#${tab}`))} />}
       <GuideLauncher />
       {mapping && <MapperDialog key={`${mapping.source}/${mapping.stream}`} />}
       {toast && (

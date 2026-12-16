@@ -341,8 +341,8 @@ export interface MappingDef {
   checks?: QualityCheck[];
   /** Optional name shown in the Pipelines tab. */
   label?: string;
-  /** Object id: the record's subject, or a field in its data. */
-  key: { from: 'subject' } | { from: 'field'; path: string };
+  /** Object id: the record's subject, a field in its data, or always one object (a source that describes a single thing). */
+  key: { from: 'subject' } | { from: 'field'; path: string } | { from: 'fixed'; id: string };
   /** upsert creates or updates; patch only updates existing objects. */
   mode: 'upsert' | 'patch';
   fields: FieldMapping[];

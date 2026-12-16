@@ -1,0 +1,103 @@
+/**
+ * The new-object wizard's logic: the six families, "what is it?", many objects
+ * at once, the fields a device will send, and what step 5 writes.
+ * Run: node --import tsx apps/studio/test/wizard.test.mts
+ */
+import type { PackageDef } from '@platform/contracts';
+import { compilePipeline, runPipeline } from '@platform/runtime';
+import { coalMining } from '@platform/coal-mining';
+import { catalog } from '@platform/connectors';
+import { bulkProblems, expectedStreams, FAMILIES, OPTIONS, parseBulk, sourcesFor, suggest } from '../src/lib/families.ts';
+import { applyMapping, keyDef, keyOf, NEW_TYPE, suggestTargets } from '../src/lib/mapping.ts';
+
+let failed = 0;
+const ok = (cond: unknown, what: string, extra?: unknown) => {
+  console.log(`${cond ? 'PASS' : 'FAIL'} ${what}${!cond && extra !== undefined ? ` :: ${JSON.stringify(extra).slice(0, 400)}` : ''}`);
+  if (!cond) failed++;
+};
+const fresh = (): PackageDef => structuredClone(coalMining);
+
+// The catalogue: six families, every option in one, every connector real.
+{
+  ok(FAMILIES.length === 6, 'six families');
+  ok(OPTIONS.every((o) => FAMILIES.some((f) => f.id === o.family)), 'every option is in a family');
+  ok(FAMILIES.every((f) => OPTIONS.some((o) => o.family === f.id)), 'every family has options');
+  const bad = OPTIONS.filter((o) => o.route.kind === 'connect' && !catalog.some((m) => m.id === (o.route as { connector: string }).connector));
+  ok(!bad.length, 'every connect option names a connector that exists', bad.map((o) => o.id));
+  ok(new Set(OPTIONS.map((o) => o.id)).size === OPTIONS.length, 'option ids are unique');
+  ok(OPTIONS.find((o) => o.id === 'tr069')?.family === 'network', 'TR-069 sits with the network devices');
+}
+
+// "What is it?" from the words people use.
+{
+  const top = (t: string) => suggest(t)[0]?.id;
+  ok(top('Dewatering pump') === 'pump', 'a pump suggests the pump template', suggest('Dewatering pump').map((o) => o.id));
+  ok(top('truck OBD') === 'tracker', 'truck OBD suggests the tracker guide');
+  ok(top('core switch snmp') === 'snmp', 'a switch suggests SNMP');
+  ok(top('ACS CWMP modem') === 'tr069', 'CWMP suggests TR-069');
+  ok(top('postgres database server') === 'sql', 'a database server suggests SQL');
+  ok(top('shift user input form') === 'form', 'user input suggests forms');
+  ok(top('MQTT sensor') === 'mqtt', 'MQTT suggests MQTT');
+  ok(suggest('').length === 0 && suggest('zzzz').length === 0, 'nothing for nothing');
+}
+
+// Many objects: pasted rows, problems, one source each where the connector reads one device.
+{
+  const rows = parseBulk('id, name, host, unitId\nPMP-01, Sump 1, 10.0.4.11, 1\nPMP-02;Sump 2;10.0.4.12\n\nPMP-03\t\t10.0.4.13\t3', ['host', 'unitId']);
+  ok(rows.length === 3 && rows[0].values.host === '10.0.4.11' && rows[1].name === 'Sump 2' && rows[2].name === undefined && rows[2].values.unitId === '3', 'rows parse with commas, semicolons and tabs, header skipped', rows);
+  ok(bulkProblems([...rows, rows[0]], ['host'], ['host']).some((p) => p.includes('twice')), 'duplicates are found');
+  ok(bulkProblems([{ id: 'X', values: {} }], ['host'], ['host'])[0]?.includes('host is empty'), 'an empty required setting is found');
+  const src = sourcesFor({ base: 'sump-pump', label: 'Sump pump', connector: 'modbus', settings: { host: '', registers: 'level = 40001 : float32', unitId: 1 }, streams: [], runsOn: 'agent', agentId: 'pit', rows, taken: [{ id: 'sump-pump-pmp-01' }] });
+  ok(src.length === 3, 'one Modbus source per object');
+  ok(src[0].id === 'sump-pump-pmp-01-2' && src[1].id === 'sump-pump-pmp-02', 'ids are unique', src.map((s) => s.id));
+  ok(src[0].settings.subject === 'PMP-01' && src[0].settings.host === '10.0.4.11' && src[0].settings.unitId === 1 && src[2].settings.unitId === 3, 'each gets its own host, unit id and object id', src.map((s) => s.settings));
+  ok(src[1].settings.unitId === 1, 'shared settings fill what a row leaves out');
+  ok(src.every((s) => s.agentId === 'pit' && s.runsOn === 'agent'), 'all run on the chosen agent');
+  const opc = sourcesFor({ base: 'conveyor', label: 'Conveyor', connector: 'opcua', settings: { endpoint: 'opc.tcp://plc:4840', tags: 'speed = ns=2;s={id}.Speed' }, streams: [], runsOn: 'agent', rows: [{ id: 'CV-01', values: {} }], taken: [] });
+  ok(opc[0].settings.tags === 'speed = ns=2;s=CV-01.Speed', '{id} in settings becomes the object id');
+  const mq = sourcesFor({ base: 'lora', label: 'LoRa', connector: 'mqtt', settings: { url: 'wss://x' }, streams: [], runsOn: 'browser', rows, taken: [] });
+  ok(mq.length === 1, 'one MQTT source brings many objects');
+}
+
+// What a device will send, from its settings.
+{
+  const m = expectedStreams('modbus', { registers: 'level = 40001 : float32\nflow = 30005 : uint16 * 0.1\nrunning = 00001 : bool, count = 40010 : uint32' });
+  ok(m[0]?.id === 'registers' && m[0].fields.map((f) => `${f.path}:${f.type}`).join() === 'level:number,flow:number,running:boolean,count:integer', 'Modbus registers become typed fields', m[0]?.fields);
+  const o = expectedStreams('opcua', { tags: 'speed = ns=2;s=CV.Speed\nrunning = ns=2;s=CV.Running' });
+  ok(o[0]?.id === 'tags' && o[0].fields[1].type === 'boolean', 'OPC UA tags become fields');
+  ok(expectedStreams('rest', { url: 'x' }).length === 0, 'nothing expected for connectors that discover');
+}
+
+// Step 5: a new twin type, its properties, and the mapping.
+{
+  const d = fresh();
+  d.sources.push({ id: 'weather', label: 'Weather', connector: 'rest', settings: {}, streams: [], enabled: true });
+  const fields = [
+    { path: 'time', type: 'string' as const },
+    { path: 'temperature_2m', type: 'number' as const },
+    { path: 'wind_speed_10m', type: 'number' as const },
+  ];
+  const targets = suggestTargets(fields, undefined, undefined, '__fixed', '');
+  ok(targets.temperature_2m === '__new' && targets.time === '__skip', 'fields become new properties of a new type; the record time is left out', targets);
+  targets.time = '__skip';
+  const r = applyMapping(d, { source: 'weather', stream: 'current', fields, typeId: NEW_TYPE, newType: 'Site weather', icon: 'wave', category: 'Business', key: keyDef('__fixed', 'WX-01'), mode: 'upsert', targets });
+  const t = d.objectTypes.find((x) => x.id === r.typeId)!;
+  ok(r.typeId === 'site-weather' && t.category === 'Business' && t.icon === 'wave', 'the type is named, grouped and given an icon', { id: r.typeId, c: t?.category });
+  ok(t.properties.map((p) => p.id).join() === 'temperature2m,windSpeed10m', 'two properties, the skipped field is not one', t.properties.map((p) => p.id));
+  const m = d.mappings.find((x) => x.id === r.mappingId)!;
+  ok(m.key.from === 'fixed' && keyOf(m.key) === '__fixed', 'the mapping always names one object');
+  // The runtime writes every record to that one object.
+  const c = compilePipeline(m, t);
+  const res = runPipeline(c, { source: 'weather', type: 'current', time: Date.now(), data: { time: 'x', temperature_2m: 31.2, wind_speed_10m: 12 } }, () => undefined);
+  ok(res.id === 'WX-01' && res.props.temperature2m === 31.2, 'records land on WX-01', res);
+  // Mapping again keeps pipeline steps people added later.
+  m.filter = 'temperature_2m > -50';
+  applyMapping(d, { source: 'weather', stream: 'current', fields, typeId: r.typeId, key: keyDef('__fixed', 'WX-01'), mode: 'upsert', targets: { temperature_2m: 'temperature2m' }, existing: m });
+  const again = d.mappings.filter((x) => x.source === 'weather');
+  ok(again.length === 1 && again[0].filter === 'temperature_2m > -50' && again[0].fields.length === 1, 'remapping keeps the filter and replaces the fields', again);
+  const empty = compilePipeline({ ...m, filter: undefined, key: { from: 'fixed', id: '  ' } }, t);
+  ok(runPipeline(empty, { source: 'weather', type: 'current', time: 0, data: {} }, () => undefined).skip === 'no-id', 'an empty fixed id writes nothing');
+}
+
+console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
+process.exit(failed ? 1 : 0);

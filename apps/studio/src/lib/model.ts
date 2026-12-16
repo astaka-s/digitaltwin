@@ -286,6 +286,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     const src = def.sources.find((s) => s.id === m.source);
     if (!src) out.push({ level: 'error', where, message: `Reads from source "${m.source}", which does not exist.` });
     else if (!src.streams.some((s) => s.id === m.stream)) out.push({ level: 'error', where, message: `Reads stream "${m.stream}", which ${src.label} does not have.` });
+    if (m.key.from === 'fixed' && !m.key.id.trim()) out.push({ level: 'error', where, message: 'Set to always one object, but the object id is empty.' });
     const iface = !types.has(m.objectType) ? def.interfaces.find((i) => i.id === m.objectType) : undefined;
     if (iface) {
       // A mapping to an interface updates objects of every type that has it.

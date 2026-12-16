@@ -23,7 +23,7 @@ export interface NextStep {
   label: string;
   icon: string;
   hint?: string;
-  run: Outcome | { kind: 'tab'; tab: 'integrations' | 'sources' | 'agents'; done?: string } | { kind: 'dialog'; dialog: 'add-source' | 'tracker' | 'kit' } | { kind: 'new-type' };
+  run: Outcome | { kind: 'tab'; tab: 'integrations' | 'sources' | 'agents'; done?: string } | { kind: 'dialog'; dialog: 'add-source' | 'tracker' | 'kit' | 'new-object' } | { kind: 'new-type' };
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -297,7 +297,7 @@ export function nextSteps(def: PackageDef, from: End): NextStep[] {
 /** The canvas's own "Add" menu. */
 export function addMenu(): NextStep[] {
   return [
-    { id: 'source', label: 'Source', icon: 'database', hint: 'a system the twin reads', run: { kind: 'dialog', dialog: 'add-source' } },
+    { id: 'source', label: 'New object', icon: 'database', hint: 'a device, system or list the twin reads', run: { kind: 'dialog', dialog: 'new-object' } },
     { id: 'type', label: 'Twin type', icon: 'cube', hint: 'a kind of asset in the Atlas', run: { kind: 'new-type' } },
     { id: 'agent', label: 'Site agent', icon: 'server', hint: 'on the Site agents page', run: { kind: 'tab', tab: 'agents' } },
     { id: 'api', label: 'API client', icon: 'plug', hint: 'on the API page', run: { kind: 'tab', tab: 'integrations' } },

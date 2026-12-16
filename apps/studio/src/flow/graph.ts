@@ -219,7 +219,7 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
         details: [
           ['Stream', `${s.label} › ${m.stream}`],
           ['Twin type', t.label],
-          ['Key', m.key.from === 'subject' ? 'message subject' : `field ${m.key.path}`],
+          ['Key', m.key.from === 'subject' ? 'message subject' : m.key.from === 'fixed' ? `always ${m.key.id}` : `field ${m.key.path}`],
           ['Mode', m.mode],
           ['Steps', steps || 'map fields only'],
           ...(st ? ([['Since publish', `${st.in} in · ${st.written} written · ${st.filtered} filtered · ${st.dropped} dropped · ${st.errors} errors`]] as [string, string][]) : []),

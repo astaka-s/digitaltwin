@@ -143,9 +143,12 @@ function setPath(o: Record<string, unknown>, path: string, v: unknown) {
 /** Compile one mapping into a pipeline. Never throws: a broken step is reported on `error`. */
 export function compilePipeline(m: MappingDef, t?: ObjectTypeDef): CompiledPipeline {
   const keyGet = m.key.from === 'field' ? getter(m.key.path) : null;
+  const fixed = m.key.from === 'fixed' ? m.key.id.trim() || undefined : undefined;
   const c: CompiledPipeline = {
     def: m,
-    key: keyGet
+    key: m.key.from === 'fixed'
+      ? () => fixed
+      : keyGet
       ? (_e, data) => {
           const v = keyGet(data);
           return empty(v) ? undefined : String(v);

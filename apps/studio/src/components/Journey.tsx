@@ -12,7 +12,7 @@ export function useJourneyAction() {
   const openDialog = useStudio((s) => s.openDialog);
   const openMapper = useStudio((s) => s.openMapper);
   return (a: JourneyAction) => {
-    if (a.kind === 'add-source') openDialog('add-source');
+    if (a.kind === 'add-source') openDialog('new-object');
     else if (a.kind === 'kit') openDialog('kit');
     else if (a.kind === 'publish') openDialog('publish');
     else if (a.kind === 'source') select({ kind: 'source', id: a.id }, 'sources');

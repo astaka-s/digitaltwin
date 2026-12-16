@@ -198,6 +198,7 @@ export function MenuBar() {
         item(`Export open alerts (CSV)`, exportOpenAlerts, { disabled: !openCount }),
         item('Export alert history (CSV)', () => void exportHistory(), { disabled: !historyConfigured }),
         sep,
+        item('New object… (Studio)', () => window.open('./studio/#new', '_blank')),
         item('Open Studio (Source, Atlas, Intelligence)', () => window.open('./studio/', '_blank')),
         item('Reload twin', () => location.reload()),
       ],

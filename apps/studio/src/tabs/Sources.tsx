@@ -31,7 +31,7 @@ export function SourcesTab() {
       <aside className="flex min-h-0 flex-col border-r border-ink-800">
         <div className="p-2">
           <div className="flex gap-1.5">
-            <Button kind="outline" icon="plus" onClick={() => openDialog('add-source')}>
+            <Button kind="outline" icon="plus" onClick={() => openDialog('add-source')} title="Pick a connector directly. For most things, use New object at the top.">
               Add a source
             </Button>
             <Button kind="ghost" icon="layers" onClick={() => openDialog('kit')} title="A source with its twin types, pipelines and rules, ready made">

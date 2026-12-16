@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import type { Envelope, FieldDef, MappingDef, ObjectTypeDef, PropertyDef } from '@platform/contracts';
-import { getPath, norm, toId, toLabel } from '@platform/runtime';
+import type { Envelope, MappingDef, ObjectTypeDef } from '@platform/contracts';
+import { getPath, toLabel } from '@platform/runtime';
+import { applyMapping, keyDef, keyOf, NEW_TYPE, suggestTargets as suggest, type Target } from '../../lib/mapping';
 import { Icon } from '@platform/ui';
 import { Button, Chip, sampleText } from '../../components/common';
 import { useStudio, useWorking } from '../../state/studio';
@@ -11,8 +12,6 @@ import { useStudio, useWorking } from '../../state/studio';
  * The full visual pipeline builder (joins, calculations, checks) is the
  * Pipelines tab in the next phase; this covers most sources.
  */
-type Target = string; // property id, '__new' or '__skip'
-const NEW_TYPE = '__new';
 
 export function MapperDialog() {
   const def = useWorking();
@@ -41,7 +40,8 @@ export function MapperDialog() {
 
   const [typeId, setTypeId] = useState<string>(existing?.objectType ?? (mapping.objectType && def.objectTypes.some((t) => t.id === mapping.objectType) ? mapping.objectType : NEW_TYPE));
   const [newType, setNewType] = useState(toLabel(stream.label === 'Records' || stream.label === 'Rows' ? src.label : stream.label));
-  const [key, setKey] = useState<string>(existing ? (existing.key.from === 'subject' ? '__subject' : existing.key.path) : samples[0]?.subject ? '__subject' : (stream.fields[0]?.path ?? '__subject'));
+  const [key, setKey] = useState<string>(existing ? keyOf(existing.key) : samples[0]?.subject ? '__subject' : (stream.fields[0]?.path ?? '__subject'));
+  const [fixedId, setFixedId] = useState(existing?.key.from === 'fixed' ? existing.key.id : '');
   const [mode, setMode] = useState<MappingDef['mode']>(existing?.mode ?? 'upsert');
   const type = def.objectTypes.find((t) => t.id === typeId);
   const idField = typeof src.settings.subjectField === 'string' ? src.settings.subjectField : '';
@@ -56,50 +56,15 @@ export function MapperDialog() {
   };
 
   const mapped = Object.values(targets).filter((t) => t !== '__skip').length;
-  const keyLabel = key === '__subject' ? 'the object id field set on the source' : key;
+  const keyLabel = key === '__subject' ? 'the object id field set on the source' : key === '__fixed' ? 'source (always the same object)' : key;
 
   const save = () => {
-    let newTypeId = typeId;
+    let res = { typeId };
     edit((d) => {
-      let t = d.objectTypes.find((x) => x.id === typeId);
-      if (!t) {
-        let id = toId(newType)
-          .replace(/([A-Z])/g, '-$1')
-          .toLowerCase();
-        while (d.objectTypes.some((x) => x.id === id)) id += '-2';
-        t = { id, label: newType.trim() || 'New object', plural: `${newType.trim() || 'New object'}s`, icon: 'cube', titleTemplate: `${newType.trim()} {id}`, properties: [], render3d: { kind: 'none' } } satisfies ObjectTypeDef;
-        d.objectTypes.push(t);
-        newTypeId = id;
-      }
-      let order = Math.max(0, ...t.properties.map((p) => p.cardOrder ?? 0));
-      const fields: MappingDef['fields'] = [];
-      for (const f of stream.fields) {
-        const tg = targets[f.path];
-        if (!tg || tg === '__skip') continue;
-        let pid = tg;
-        if (tg === '__new') {
-          pid = toId(f.path.split('.').pop()!);
-          while (t.properties.some((p) => p.id === pid)) pid += '2';
-          const p: PropertyDef = { id: pid, label: toLabel(f.path), type: f.type, systemOfRecord: 'sensor', ...(f.unit ? { unit: f.unit } : {}) };
-          if (['number', 'integer', 'string', 'boolean', 'enum', 'timestamp'].includes(f.type)) p.cardOrder = ++order;
-          t.properties.push(p);
-        }
-        const prev = existing?.fields.find((x) => x.property === pid && x.path === f.path);
-        fields.push(prev ?? { property: pid, path: f.path });
-      }
-      const m: MappingDef = {
-        id: existing?.objectType === t.id ? existing.id : `${src.id}.${stream.id}.${t.id}`,
-        source: src.id,
-        stream: stream.id,
-        objectType: t.id,
-        key: key === '__subject' ? { from: 'subject' } : { from: 'field', path: key },
-        mode,
-        fields,
-      };
-      d.mappings = [...d.mappings.filter((x) => !(x.source === m.source && x.stream === m.stream && x.objectType === m.objectType)), m];
+      res = applyMapping(d, { source: src.id, stream: stream.id, fields: stream.fields, typeId, newType, key: keyDef(key, fixedId), mode, targets, existing });
     });
     notify(`Mapped ${mapped} field(s) into ${type?.label ?? newType}. Publish to start it in Vision.`);
-    select({ kind: 'type', id: newTypeId === NEW_TYPE ? typeId : newTypeId });
+    select({ kind: 'type', id: res.typeId });
     close();
   };
 
@@ -135,12 +100,14 @@ export function MapperDialog() {
             <span className="mb-1 block text-[11.5px] text-ink-200">Which one: object id from</span>
             <select className="field" value={key} onChange={(e) => setKey(e.target.value)} aria-label="Object id from">
               <option value="__subject">Object id field of the source{samples[0]?.subject ? ` (e.g. ${samples[0].subject})` : ''}</option>
+              <option value="__fixed">Always one object (the source describes a single thing)</option>
               {stream.fields.map((f) => (
                 <option key={f.path} value={f.path}>
                   {f.path}
                 </option>
               ))}
             </select>
+            {key === '__fixed' && <input className="field mt-1.5" value={fixedId} onChange={(e) => setFixedId(e.target.value)} placeholder="Object id, e.g. WX-01" aria-label="Fixed object id" />}
             {key === '__subject' && !samples[0]?.subject && <span className="mt-1 block text-[11px] text-warn">The source has no object id field set; pick a field here.</span>}
           </label>
           <label className="block">
@@ -213,28 +180,11 @@ export function MapperDialog() {
           </span>
           <span className="ml-auto" />
           <Button onClick={close}>Cancel</Button>
-          <Button kind="primary" icon="check" disabled={!mapped || (typeId === NEW_TYPE && !newType.trim())} onClick={save}>
+          <Button kind="primary" icon="check" disabled={!mapped || (typeId === NEW_TYPE && !newType.trim()) || (key === '__fixed' && !fixedId.trim())} onClick={save}>
             Save mapping
           </Button>
         </footer>
       </div>
     </div>
   );
-}
-
-/** Best guess per field: the existing mapping, a property with the same name, or a new property for a new type. */
-function suggest(fields: FieldDef[], t: ObjectTypeDef | undefined, existing: MappingDef | undefined, key: string, idField: string): Record<string, Target> {
-  const out: Record<string, Target> = {};
-  for (const f of fields) {
-    const prev = existing?.fields.find((x) => x.path === f.path);
-    if (prev) {
-      out[f.path] = prev.property;
-      continue;
-    }
-    const n = norm(f.path.split('.').pop()!);
-    const match = t?.properties.find((p) => norm(p.id) === n || norm(p.label) === n);
-    // The id field is the object's id already; internal fields (_topic) are skipped.
-    out[f.path] = match ? match.id : t ? '__skip' : f.path === key || f.path === idField || f.path.startsWith('_') ? '__skip' : '__new';
-  }
-  return out;
 }

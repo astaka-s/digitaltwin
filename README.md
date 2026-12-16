@@ -157,6 +157,12 @@ services/relay/            the relay where agents and the platform meet (WebSock
   - per-device sources;
   - placed pins.
 
+  **Remove** (in the object's panel) shows what it will change before changing anything:
+  - **Tracker truck:** its IMEI comes out of the tracker lookups and out of the demo tracker's lists. Removing the last truck takes the tracker source with it.
+  - **Wizard object:** its own source goes, or its "always this object" pipeline.
+  - **Placed pin:** the pin goes.
+
+  Everything goes into the draft. After publishing, the runtime drops objects the new version no longer names (`namedObjects` in `packages/runtime/src/named.ts`; `ObjectStore.remove`, with `removed` in the change set), and Vision takes the truck out of the 3D fleet. Objects a source sends under their own id, such as the simulator's trucks, can't be removed this way: the panel explains why.
   It also lists the objects the running Vision reports; the runtime report now carries `seen`, each object's last change. The side panel shows how the object is named, where its data comes from and how it shows, with links to its pipeline, source and type and to open it in Vision. The search finds these objects too, even with Vision closed. Run `npm run test:objects` to test it.
 - **Search or ask** (Studio header, ⌘K; `apps/studio/src/lib/search.ts`, palette in `apps/studio/src/components/SearchPalette.tsx`). People type in their own words: "integrate a dump truck OBD", "OBD + dump truck", "where does truck speed come from", "how is the crusher defined", "show pumps on the map", "alert when a PLC is offline", or an object id like DT-05. The search reads what they want (add, explain, show, alert, find) and what about, with synonyms (dump truck → Haul truck and Coal tipper, OBD → J1939 and engine data) and near spellings. Results come in four groups:
   - **Do it**: the right wizard option, guide or page. A result opens the wizard with the name and kind already filled in, or the truck tracker guide on the right truck type.

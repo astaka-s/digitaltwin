@@ -3,7 +3,7 @@ import { Icon } from '@platform/ui';
 import { Button, Chip, Dot, Empty, sampleText } from '../components/common';
 import { consoleUrl } from '../components/Journey';
 import { feedsOf } from '../lib/model';
-import { ago, listObjects, STATE_ABOUT, STATE_LABEL, type ObjectRow, type ObjectState } from '../lib/objects';
+import { ago, listObjects, removalPlan, STATE_ABOUT, STATE_LABEL, type ObjectRow, type ObjectState } from '../lib/objects';
 import { isLive, useStudio, useWorking } from '../state/studio';
 
 /**
@@ -13,8 +13,8 @@ import { isLive, useStudio, useWorking } from '../state/studio';
  * changed.
  */
 
-const TONE: Record<ObjectState, 'ok' | 'warn' | 'alarm' | 'off'> = { live: 'ok', quiet: 'warn', waiting: 'off', draft: 'off', unknown: 'off' };
-const STATES: ObjectState[] = ['live', 'quiet', 'waiting', 'unknown', 'draft'];
+const TONE: Record<ObjectState, 'ok' | 'warn' | 'alarm' | 'off'> = { live: 'ok', quiet: 'warn', waiting: 'off', draft: 'off', unknown: 'off', removed: 'alarm' };
+const STATES: ObjectState[] = ['live', 'quiet', 'waiting', 'unknown', 'draft', 'removed'];
 
 export function ObjectsTab() {
   const def = useWorking();
@@ -122,7 +122,7 @@ export function ObjectsTab() {
           )}
         </div>
       </div>
-      <aside className="min-h-0 overflow-y-auto border-l border-ink-800 scroll-thin">{picked ? <Detail row={picked} now={now} /> : <p className="p-4 text-[12px] text-ink-400">Pick an object to see how it is named, where its data comes from and how to open it.</p>}</aside>
+      <aside className="min-h-0 overflow-y-auto border-l border-ink-800 scroll-thin">{picked ? <Detail key={`${picked.type}/${picked.id}`} row={picked} now={now} /> : <p className="p-4 text-[12px] text-ink-400">Pick an object to see how it is named, where its data comes from and how to open it.</p>}</aside>
     </div>
   );
 }
@@ -133,6 +133,11 @@ function Detail({ row, now }: { row: ObjectRow; now: number }) {
   const select = useStudio((s) => s.select);
   const openDialog = useStudio((s) => s.openDialog);
   const openDisplay = useStudio((s) => s.openDisplay);
+  const edit = useStudio((s) => s.edit);
+  const undo = useStudio((s) => s.undo);
+  const notify = useStudio((s) => s.notify);
+  const [confirm, setConfirm] = useState(false);
+  const plan = useMemo(() => (confirm ? removalPlan(def, row.type, row.id) : null), [confirm, def, row.type, row.id]);
   const t = def.objectTypes.find((x) => x.id === row.type);
   const feeds = feedsOf(def, row.type);
   const own = row.origins.filter((o) => o.mapping);
@@ -236,6 +241,66 @@ function Detail({ row, now }: { row: ObjectRow; now: number }) {
           Its look in Vision
         </Button>
       </div>
+      {row.state === 'removed' ? (
+        <div className="mt-4 rounded-lg border border-alarm/30 bg-alarm/5 p-2.5 text-[12px]">
+          Removed in the draft. Publish to make it final, or bring it back.
+          <div className="mt-2 flex gap-1.5">
+            <Button kind="primary" icon="check" onClick={() => openDialog('publish')}>
+              Publish
+            </Button>
+            <Button kind="outline" icon="undo" onClick={() => undo()}>
+              Undo
+            </Button>
+          </div>
+        </div>
+      ) : !confirm ? (
+        <div className="mt-4 border-t border-ink-800 pt-3">
+          <Button kind="danger" icon="trash" onClick={() => setConfirm(true)}>
+            Remove {row.id}…
+          </Button>
+        </div>
+      ) : (
+        plan && (
+          <div className="mt-4 rounded-lg border border-alarm/40 p-2.5 text-[12px]" role="alertdialog" aria-label={`Remove ${row.id}`}>
+            {plan.blocked ? (
+              <>
+                <div className="font-medium">{row.id} cannot be removed here</div>
+                <p className="mt-1 text-ink-300">{plan.blocked}</p>
+                <div className="mt-2">
+                  <Button kind="outline" onClick={() => setConfirm(false)}>
+                    OK
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-medium">Remove {row.id}? This changes:</div>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-300">
+                  {plan.changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex gap-1.5">
+                  <Button
+                    kind="danger"
+                    icon="trash"
+                    onClick={() => {
+                      edit(plan.apply);
+                      setConfirm(false);
+                      notify(`${row.id} removed in the draft: publish to make it final.`);
+                    }}
+                  >
+                    Remove
+                  </Button>
+                  <Button kind="outline" onClick={() => setConfirm(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        )
+      )}
       {row.state === 'waiting' && (
         <p className="mt-3 text-[11.5px] text-ink-400">
           <Chip tone="muted">Tip</Chip> Nothing arrived yet. Check the source on the Sources page: its state and last error say whether the device is reachable.

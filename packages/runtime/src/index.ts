@@ -31,3 +31,4 @@ export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEM
 export { startBrowserOpsService, sendBrowserOp, type BrowserOp } from './ops';
 export { ObjectEdits, BrowserEditsStorage, MemoryEditsStorage, type EditsState, type EditsStorage, type ObjectEdit, type AreaRename } from './edits';
 export { ObjectTree, slugOf, type TreeNode, type TreeKind, type NodeInfo } from './tree';
+export { namedObjects, lookupIds, dropFromLookup, type NamedObject } from './named';

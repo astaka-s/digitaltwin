@@ -213,6 +213,13 @@ export class SceneData {
       vec(q.direction, v.dir);
       v.status = (q.status as VehicleView['status']) ?? 'ok';
     }
+    // A truck the twin no longer has (removed in the Studio) leaves the scene.
+    if (out.length !== twin.list(type).length)
+      for (let i = out.length - 1; i >= 0; i--)
+        if (!twin.get(out[i].id)) {
+          this.byId.delete(out[i].id);
+          out.splice(i, 1);
+        }
   }
 
   /** World position of a thermal hotspot on a stockpile cone. */

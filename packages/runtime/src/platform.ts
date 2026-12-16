@@ -5,6 +5,7 @@ import { ObjectTree } from './tree';
 import { ConnectorHost, noEnv, type Connector, type ConnectorEnv } from './connectors';
 import { Registry, type RegistryStorage } from './registry';
 import { lineageOf, type Lineage } from './lineage';
+import { namedObjects } from './named';
 import { VideoAnalytics } from './video';
 import { GeofenceMonitor } from './geofences';
 import { AgentHub } from './agents';
@@ -159,7 +160,12 @@ export class Platform {
   private applyDefinitions() {
     const cur = this.registry.current;
     if (cur.version === this.applied) return;
+    // Objects the last version named and this one does not (a truck removed in the Studio) go.
+    const before = this.appliedDef ? namedObjects(this.appliedDef) : [];
+    const now = new Set(namedObjects(cur.definition).map((o) => `${o.type}/${o.id}`));
+    const gone = before.filter((o) => !now.has(`${o.type}/${o.id}`) && this.objects.get(o.id)?.type === o.type);
     this.applied = cur.version;
+    this.appliedDef = cur.definition;
     this.mapping.site = siteFn(cur.definition.site?.crs);
     this.mapping.load(cur.definition.mappings, cur.definition.objectTypes, cur.definition.interfaces, cur.definition.sources);
     this.video.load(cur.definition);
@@ -169,9 +175,11 @@ export class Platform {
     this.objects.holdFlush = true;
     this.sources.sync(resolveErpSources(cur.definition));
     this.agents.load(cur.definition);
+    for (const o of gone) this.objects.remove(o.id);
     this.objects.holdFlush = false;
     this.objects.flush();
   }
+  private appliedDef: PackageDef | null = null;
 
   get definition() {
     return this.registry.definition;

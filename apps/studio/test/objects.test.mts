@@ -4,7 +4,8 @@
  */
 import { coalMining } from '@platform/coal-mining';
 import { applyTrackerKit, type TrackerKitOptions } from '@platform/connectors';
-import { definedObjects, listObjects, lookupIds } from '../src/lib/objects.ts';
+import { definedObjects, listObjects, lookupIds, removalPlan } from '../src/lib/objects.ts';
+import { MemoryRegistryStorage, Platform, namedObjects } from '@platform/runtime';
 import { search } from '../src/lib/search.ts';
 
 let failed = 0;
@@ -49,6 +50,53 @@ for (const o of listObjects(def, def, null, false, now)) (ids[o.type] ??= []).pu
 for (const q of ['DT-ABL089', 'dt-abl089', 'ABL089']) {
   const f = search(def, q, { ids }).found[0];
   ok(f?.run.kind === 'object' && f.run.id === 'DT-ABL089', `search "${q}" finds the truck`, f);
+}
+
+// Removing: two trackers, take one out.
+{
+  const two: TrackerKitOptions = { ...opts, devices: [opts.devices[0], { imei: '352094089999999', truckId: 'DT-ABL090', follow: 'DT-06' }] };
+  const base = applyTrackerKit(coalMining, two).def;
+  const plan = removalPlan(base, 'coal-tipper', 'DT-ABL089');
+  ok(!plan.blocked && plan.changes.some((c) => c.includes('352094081234567')), 'the plan says which IMEI stops', plan.changes);
+  const d = structuredClone(base);
+  plan.apply(d);
+  const names = namedObjects(d).map((n) => n.id);
+  ok(!names.includes('DT-ABL089') && names.includes('DT-ABL090'), 'one truck goes, the other stays', names);
+  const src = d.sources.find((s) => s.id === 'truck-trackers')!;
+  ok(src.settings.devices === '352094089999999' && src.settings.follow === 'DT-06', 'the demo tracker stops simulating it', src.settings);
+  ok(listObjects(d, base, null, false).find((r) => r.id === 'DT-ABL089')?.state === 'removed', 'shown as removed in the draft');
+  // The last one: the tracker source goes too.
+  const last = removalPlan(d, 'coal-tipper', 'DT-ABL090');
+  const d2 = structuredClone(d);
+  last.apply(d2);
+  ok(!d2.sources.some((s) => s.id === 'truck-trackers') && !d2.mappings.some((m) => m.source === 'truck-trackers'), 'the last truck takes the tracker source with it', last.changes);
+  // A simulator truck cannot be removed here.
+  ok(removalPlan(base, 'coal-tipper', 'DT-05').blocked, 'a truck a source sends under its own id is blocked, with why');
+  // A wizard object with its own source goes with it.
+  const w = structuredClone(coalMining);
+  w.sources.push({ id: 'plc-1', label: 'Crusher PLC 1', connector: 'opcua', runsOn: 'browser', settings: { subject: 'PLC-1' }, streams: [{ id: 'health', label: 'Health' }] } as never);
+  w.mappings.push({ id: 'plc-1-health', source: 'plc-1', stream: 'health', objectType: 'crusher', key: { from: 'subject' }, mode: 'upsert', fields: [] } as never);
+  const wp = removalPlan(w, 'crusher', 'PLC-1');
+  wp.apply(w);
+  ok(!w.sources.some((s) => s.id === 'plc-1') && !w.mappings.some((m) => m.id === 'plc-1-health'), 'an object with its own source goes with its source', wp.changes);
+}
+
+// The runtime drops an object a new version stops naming.
+{
+  const two: TrackerKitOptions = { ...opts, devices: [opts.devices[0], { imei: '352094089999999', truckId: 'DT-ABL090', follow: 'DT-06' }] };
+  const v1 = applyTrackerKit(coalMining, two).def;
+  const p = new Platform({ seed: v1, storage: new MemoryRegistryStorage(), connectors: [], functions: {} });
+  p.objects.upsert('coal-tipper', 'DT-ABL089', { speed: 1 });
+  p.objects.upsert('coal-tipper', 'DT-ABL090', { speed: 1 });
+  p.objects.upsert('coal-tipper', 'DT-05', { speed: 1 });
+  p.objects.flush();
+  let removed: string[] = [];
+  p.objects.subscribe((c) => (removed = c.removed ?? []));
+  const v2 = structuredClone(p.registry.current.definition);
+  removalPlan(v2, 'coal-tipper', 'DT-ABL089').apply(v2);
+  p.registry.publish(v2, 'remove DT-ABL089', 'test');
+  ok(!p.objects.get('DT-ABL089') && p.objects.get('DT-ABL090') && p.objects.get('DT-05'), 'after publishing only the removed truck is gone', p.objects.list('coal-tipper').map((o) => o.id));
+  ok(removed.includes('DT-ABL089'), 'listeners hear it was removed', removed);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

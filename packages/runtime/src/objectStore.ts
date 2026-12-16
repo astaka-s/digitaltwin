@@ -3,6 +3,8 @@ import type { ObjectRecord } from '@platform/contracts';
 export interface ChangeSet {
   created: string[];
   updated: string[];
+  /** Objects taken out (a new version no longer names them). */
+  removed?: string[];
 }
 
 /**
@@ -16,6 +18,7 @@ export class ObjectStore {
   private byType = new Map<string, ObjectRecord[]>();
   private created = new Set<string>();
   private updated = new Set<string>();
+  private removed = new Set<string>();
   private listeners = new Set<(c: ChangeSet) => void>();
   private flushQueued = false;
   /** When true, flush waits for an explicit flush() (the runtime batches per tick). */
@@ -49,6 +52,21 @@ export class ObjectStore {
     return this.upsert(rec.type, id, props, time);
   }
 
+  /** Take an object out. Returns whether it was there. */
+  remove(id: string): boolean {
+    const rec = this.byId.get(id);
+    if (!rec) return false;
+    this.byId.delete(id);
+    const list = this.byType.get(rec.type);
+    const i = list?.indexOf(rec) ?? -1;
+    if (list && i >= 0) list.splice(i, 1);
+    this.created.delete(id);
+    this.updated.delete(id);
+    this.removed.add(id);
+    this.queue();
+    return true;
+  }
+
   get(id: string): ObjectRecord | undefined {
     return this.byId.get(id);
   }
@@ -73,10 +91,11 @@ export class ObjectStore {
 
   flush() {
     this.flushQueued = false;
-    if (!this.created.size && !this.updated.size) return;
-    const c: ChangeSet = { created: [...this.created], updated: [...this.updated] };
+    if (!this.created.size && !this.updated.size && !this.removed.size) return;
+    const c: ChangeSet = { created: [...this.created], updated: [...this.updated], ...(this.removed.size ? { removed: [...this.removed] } : {}) };
     this.created.clear();
     this.updated.clear();
+    this.removed.clear();
     this.version++;
     for (const l of this.listeners) l(c);
   }

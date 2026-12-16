@@ -1,4 +1,4 @@
-import { exprProblem } from '@platform/runtime';
+import { attributeState, exprProblem, propertyKind, Relations } from '@platform/runtime';
 import { drivenTypes } from './industry';
 import { isSecretRef, type ConnectorManifest, type MappingDef, type ObjectTypeDef, type PackageDef, type PropertyDef } from '@platform/contracts';
 
@@ -83,7 +83,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout' | 'Alert rule' | 'Historian' | 'Object place';
+  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout' | 'Alert rule' | 'Historian' | 'Object place' | 'Object' | 'Kit';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -151,6 +151,8 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Source', pub.sources, draft.sources);
   coll('Action', pub.actionTypes, draft.actionTypes);
   coll('Link', pub.linkTypes, draft.linkTypes);
+  coll('Object', (pub.objects ?? []).map((o) => ({ ...o, label: o.name ? `${o.name} (${o.id})` : o.id })), (draft.objects ?? []).map((o) => ({ ...o, label: o.name ? `${o.name} (${o.id})` : o.id })));
+  coll('Kit', pub.kits ?? [], draft.kits ?? []);
   coll('API client', pub.integrations?.apiClients ?? [], draft.integrations?.apiClients ?? []);
   coll('Webhook', pub.integrations?.webhooks ?? [], draft.integrations?.webhooks ?? []);
   coll('ERP system', pub.integrations?.erpSystems ?? [], draft.integrations?.erpSystems ?? []);
@@ -547,6 +549,24 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     }
   for (const w of def.integrations?.webhooks ?? [])
     for (const r of w.rules ?? []) if (!def.rules.some((x) => x.id === r)) out.push({ level: 'warning', where: `Webhook ${w.label}`, message: `Sends alerts from the rule "${r}", which does not exist.` });
+  // The object register.
+  const regIds = new Set<string>();
+  for (const o of def.objects ?? []) {
+    const where = `Object ${o.name ? `${o.name} (${o.id})` : o.id}`;
+    if (regIds.has(o.id)) out.push({ level: 'error', where, message: `Registered twice under the id "${o.id}".` });
+    regIds.add(o.id);
+    const t = def.objectTypes.find((x) => x.id === o.type);
+    if (!t) {
+      out.push({ level: 'error', where, message: `Its twin type "${o.type}" does not exist.` });
+      continue;
+    }
+    const missing = t.properties.filter((p) => propertyKind(p) === 'attribute' && attributeState(p, p.id === 'name' ? (o.name ?? o.attributes?.name) : o.attributes?.[p.id]) === 'missing');
+    if (missing.length) out.push({ level: 'warning', where, message: `Not complete: ${missing.map((p) => p.label).join(', ')} not set (Atlas › Objects).` });
+    for (const l of o.links ?? []) if (l.to === o.id) out.push({ level: 'error', where, message: `Is related to itself (${l.kind}).` });
+  }
+  for (const o of def.objects ?? []) for (const l of o.links ?? []) if (!regIds.has(l.to)) out.push({ level: 'warning', where: `Object ${o.id}`, message: `Related to ${l.to}, which is not in the register: the relation holds once ${l.to} is registered.` });
+  if (def.objects?.length)
+    for (const [k, ids] of new Relations(def).identityConflicts) out.push({ level: 'error', where: 'Register', message: `${ids.join(' and ')} share the identifier "${k}": data naming it cannot be placed.` });
   if (def.historian?.enabled) {
     for (const t of def.historian.objectTypes) if (!def.objectTypes.some((x) => x.id === t)) out.push({ level: 'warning', where: 'Historian', message: `Keeps "${t}", which is not a twin type.` });
     if (!def.historian.objectTypes.length) out.push({ level: 'warning', where: 'Historian', message: 'It is on but keeps no twin type.' });

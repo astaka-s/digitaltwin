@@ -1,10 +1,12 @@
 import { check } from '../lib/check';
 import { useMemo, useState } from 'react';
-import type { ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SystemOfRecord } from '@platform/contracts';
+import type { ObjectFamily, ObjectTypeDef, PackageDef, PropertyDef, PropertyKind, PropertyType, SystemOfRecord } from '@platform/contracts';
+import { KIND_LABELS, propertyKind } from '@platform/runtime';
 import { Icon } from '@platform/ui';
 import { Button, Card, Chip, Empty, sampleText } from '../components/common';
 import { NumIn, Row, Select, TextIn } from '../components/fields';
 import { feedsOf, unfed, usesOf } from '../lib/model';
+import { FAMILY_LABEL, kitsFor } from '../lib/register';
 import { useStudio, useWorking } from '../state/studio';
 
 /**
@@ -13,7 +15,14 @@ import { useStudio, useWorking } from '../state/studio';
  * interfaces. Edits go into the draft; Publish makes them live.
  */
 
-type View = 'types' | 'links' | 'actions' | 'kpis' | 'interfaces';
+type View = 'types' | 'links' | 'kits' | 'actions' | 'kpis' | 'interfaces';
+
+const KINDS: PropertyKind[] = ['attribute', 'telemetry', 'calculated'];
+const KIND_ABOUT: Record<PropertyKind, string> = {
+  attribute: 'Fixed details: name, serial, model, capacity. Set once in the register or by a business system.',
+  telemetry: 'Readings that change: position, speed, temperature, status. A source feeds them.',
+  calculated: 'Worked out by the twin from other values.',
+};
 
 const PROP_TYPES: PropertyType[] = ['string', 'number', 'integer', 'boolean', 'enum', 'timestamp', 'vec3', 'geopoint', 'json'];
 const SOR: { value: SystemOfRecord; label: string }[] = [
@@ -61,6 +70,7 @@ export function OntologyTab() {
   const VIEWS: [View, string, number][] = [
     ['types', 'Twin types', def.objectTypes.length],
     ['links', 'Links', def.linkTypes.length],
+    ['kits', 'Kits', def.kits?.length ?? 0],
     ['actions', 'Actions', def.actionTypes.length],
     ['kpis', 'KPIs', def.kpis.length],
     ['interfaces', 'Interfaces', def.interfaces.length],
@@ -115,6 +125,7 @@ export function OntologyTab() {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scroll-thin">
           {view === 'links' && <LinksView />}
+          {view === 'kits' && <KitsView />}
           {view === 'actions' && <ActionsView />}
           {view === 'kpis' && <KpisView />}
           {view === 'interfaces' && <InterfacesView />}
@@ -129,7 +140,6 @@ export function OntologyTab() {
 function TypeEditor({ type }: { type: ObjectTypeDef }) {
   const def = useWorking();
   const sel = useStudio((s) => s.sel);
-  const select = useStudio((s) => s.select);
   const report = useStudio((s) => s.report);
   const editType = useEditType(type.id);
   const published = useStudio((s) => s.published.definition.objectTypes.find((t) => t.id === type.id));
@@ -137,20 +147,6 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
   const sample = report?.samples[type.id];
   const feeds = feedsOf(def, type.id);
   const notFed = new Set(unfed(def, type).map((p) => p.id));
-  const cardProps = [...type.properties].filter((p) => p.cardOrder !== undefined).sort((a, b) => a.cardOrder! - b.cardOrder!);
-  const [adding, setAdding] = useState('');
-
-  const addProperty = () => {
-    const label = adding.trim();
-    if (!label) return;
-    let id = label.replace(/[^a-zA-Z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : '')).replace(/^./, (c) => c.toLowerCase());
-    while (type.properties.some((p) => p.id === id)) id += '2';
-    // New properties go on the card (last); clear the position to hide one.
-    editType((t) => t.properties.push({ id, label, type: 'number', systemOfRecord: 'sensor', cardOrder: Math.max(0, ...t.properties.map((p) => p.cardOrder ?? 0)) + 1 }));
-    setAdding('');
-    select({ kind: 'property', type: type.id, id });
-  };
-
   return (
     <div className="grid min-h-0 grid-cols-[1fr_340px]">
       <div className="min-h-0 overflow-y-auto p-4 scroll-thin">
@@ -176,6 +172,14 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
               onChange={(e) => editType((t) => (t.description = e.target.value || undefined))}
             />
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="w-[120px]">
+                <Select
+                  label="Family"
+                  value={type.family ?? 'asset'}
+                  options={(Object.keys(FAMILY_LABEL) as ObjectFamily[]).map((f) => ({ value: f, label: FAMILY_LABEL[f] }))}
+                  onChange={(v) => editType((t) => (t.family = v === 'asset' ? undefined : v))}
+                />
+              </span>
               <Chip tone={report?.counts[type.id] ? 'ok' : 'muted'}>{(report?.counts[type.id] ?? 0).toLocaleString()} live</Chip>
               <Chip tone={feeds.length ? 'info' : 'muted'}>
                 {feeds.length ? `fed by ${[...new Set(feeds.map((f) => f.mapping.stream))].length} stream(s)` : 'no data source yet'}
@@ -229,45 +233,9 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
           </div>
         </Card>
 
-        <Card
-          title="Properties"
-          icon="graph"
-          right={<span className="text-[11px] text-ink-400">{cardProps.length} on the card · click a row for details</span>}
-        >
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="border-b border-ink-700/70 text-left text-[10.5px] uppercase tracking-[0.1em] text-ink-400">
-                <th className="py-2 pl-3.5 font-medium">Label</th>
-                <th className="px-2 font-medium">Type</th>
-                <th className="px-2 font-medium">Unit</th>
-                <th className="px-2 font-medium" title="Position on the object card; empty = not on the card">
-                  Card
-                </th>
-                <th className="px-2 font-medium">Source</th>
-                <th className="pr-3.5 text-right font-medium">Live sample</th>
-              </tr>
-            </thead>
-            <tbody>
-              {type.properties.map((p) => (
-                <PropRow key={p.id} type={type} p={p} active={p.id === propId} notFed={notFed.has(p.id)} sample={sample?.props[p.id]} />
-              ))}
-            </tbody>
-          </table>
-          <div className="flex items-center gap-2 border-t border-ink-700/70 px-3.5 py-2">
-            <input
-              aria-label="New property name"
-              className="field field-sm max-w-[260px]"
-              placeholder="New property, e.g. Tyre pressure"
-              value={adding}
-              onChange={(e) => setAdding(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addProperty()}
-            />
-            <Button kind="outline" icon="plus" onClick={addProperty} disabled={!adding.trim()}>
-              Add property
-            </Button>
-            <span className="text-[11px] text-ink-400">It shows as “not fed” until a source is mapped to it.</span>
-          </div>
-        </Card>
+        {KINDS.map((k) => (
+          <KindCard key={k} type={type} kind={k} propId={propId} notFed={notFed} sample={sample?.props} />
+        ))}
       </div>
       <aside className="min-h-0 overflow-y-auto border-l border-ink-800 bg-ink-900/40 scroll-thin">
         {propId && type.properties.some((p) => p.id === propId) ? (
@@ -280,13 +248,87 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
   );
 }
 
-function PropRow({ type, p, active, notFed, sample }: { type: ObjectTypeDef; p: PropertyDef; active: boolean; notFed: boolean; sample: unknown }) {
+/** One kind's properties as a table: attributes, telemetry or calculated. */
+function KindCard({ type, kind, propId, notFed, sample }: { type: ObjectTypeDef; kind: PropertyKind; propId: string | null; notFed: Set<string>; sample?: Record<string, unknown> }) {
+  const select = useStudio((s) => s.select);
+  const editType = useEditType(type.id);
+  const [adding, setAdding] = useState('');
+  const props = type.properties.filter((p) => propertyKind(p) === kind);
+  const add = () => {
+    const label = adding.trim();
+    if (!label) return;
+    let id = label.replace(/[^a-zA-Z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : '')).replace(/^./, (c) => c.toLowerCase());
+    while (type.properties.some((p) => p.id === id)) id += '2';
+    const p: PropertyDef =
+      kind === 'attribute'
+        ? { id, label, type: 'string', kind, systemOfRecord: 'static' }
+        : kind === 'telemetry'
+          ? // New readings go on the card (last); clear the position to hide one.
+            { id, label, type: 'number', kind, systemOfRecord: 'sensor', cardOrder: Math.max(0, ...type.properties.map((x) => x.cardOrder ?? 0)) + 1 }
+          : { id, label, type: 'number', kind, systemOfRecord: 'derived' };
+    editType((t) => t.properties.push(p));
+    setAdding('');
+    select({ kind: 'property', type: type.id, id });
+  };
+  const head =
+    kind === 'attribute' ? ['Label', 'Type', 'Unit', 'Required', 'Identifier', 'Set by'] : kind === 'telemetry' ? ['Label', 'Type', 'Unit', 'Card', 'Expected every', 'Fed by', 'Live sample'] : ['Label', 'Type', 'Unit', 'Card', 'Worked out by', 'Live sample'];
+  return (
+    <Card
+      title={`${KIND_LABELS[kind]} (${props.length})`}
+      icon={kind === 'attribute' ? 'file' : kind === 'telemetry' ? 'wave' : 'graph'}
+      className="mb-4"
+      right={<span className="max-w-[420px] text-right text-[11px] text-ink-400">{KIND_ABOUT[kind]}</span>}
+    >
+      <table className="w-full text-[12px]" aria-label={KIND_LABELS[kind]}>
+        <thead>
+          <tr className="border-b border-ink-700/70 text-left text-[10.5px] uppercase tracking-[0.1em] text-ink-400">
+            {head.map((h, i) => (
+              <th key={h} className={`py-2 font-medium ${i === 0 ? 'pl-3.5' : i === head.length - 1 ? 'pr-3.5' : 'px-2'} ${h === 'Live sample' ? 'text-right' : ''}`}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {props.map((p) => (
+            <PropRow key={p.id} type={type} p={p} kind={kind} active={p.id === propId} notFed={notFed.has(p.id)} sample={sample?.[p.id]} />
+          ))}
+          {!props.length && (
+            <tr>
+              <td colSpan={head.length} className="px-3.5 py-2 text-ink-500">
+                None yet.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <div className="flex items-center gap-2 border-t border-ink-700/70 px-3.5 py-2">
+        <input
+          aria-label={`New ${kind}`}
+          className="field field-sm max-w-[260px]"
+          placeholder={kind === 'attribute' ? 'New attribute, e.g. Serial number' : kind === 'telemetry' ? 'New reading, e.g. Tyre pressure' : 'New calculated value'}
+          value={adding}
+          onChange={(e) => setAdding(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+        />
+        <Button kind="outline" icon="plus" onClick={add} disabled={!adding.trim()}>
+          Add
+        </Button>
+        {kind === 'telemetry' && <span className="text-[11px] text-ink-400">It shows as “not fed” until a source is mapped to it.</span>}
+      </div>
+    </Card>
+  );
+}
+
+function PropRow({ type, p, kind, active, notFed, sample }: { type: ObjectTypeDef; p: PropertyDef; kind: PropertyKind; active: boolean; notFed: boolean; sample: unknown }) {
   const select = useStudio((s) => s.select);
   const editProp = useEditProp(type.id, p.id);
   const pick = () => select({ kind: 'property', type: type.id, id: p.id });
+  const stop = (e: React.MouseEvent) => e.stopPropagation();
+  const live = <td className="tabular pr-3.5 text-right font-mono text-[11px] text-ink-200">{sampleText(p.displayScale && typeof sample === 'number' ? sample * p.displayScale : sample)}</td>;
   return (
-    <tr onClick={pick} className={`cursor-pointer border-b border-ink-800/80 last:border-0 ${active ? 'bg-cctv/[0.07]' : 'hover:bg-ink-800/50'}`}>
-      <td className="py-1 pl-3.5" onClick={(e) => e.stopPropagation()}>
+    <tr onClick={pick} aria-selected={active} className={`cursor-pointer border-b border-ink-800/80 last:border-0 ${active ? 'bg-cctv/[0.07]' : 'hover:bg-ink-800/50'}`}>
+      <td className="py-1 pl-3.5" onClick={stop}>
         <input
           aria-label={`Label of ${p.id}`}
           onFocus={pick}
@@ -297,7 +339,7 @@ function PropRow({ type, p, active, notFed, sample }: { type: ObjectTypeDef; p: 
         <div className="px-1 font-mono text-[10px] text-ink-500">{p.id}</div>
       </td>
       <td className="px-2 text-ink-300">{p.type}</td>
-      <td className="w-[80px] px-2" onClick={(e) => e.stopPropagation()}>
+      <td className="w-[72px] px-2" onClick={stop}>
         <input
           aria-label={`Unit of ${p.id}`}
           onFocus={pick}
@@ -307,15 +349,39 @@ function PropRow({ type, p, active, notFed, sample }: { type: ObjectTypeDef; p: 
           onChange={(e) => editProp((x) => (x.unit = e.target.value || undefined))}
         />
       </td>
-      <td className="w-[64px] px-2" onClick={(e) => e.stopPropagation()}>
-        <NumIn label={`Card position of ${p.id}`} value={p.cardOrder} placeholder="—" className="w-[48px]" onChange={(v) => editProp((x) => (x.cardOrder = v))} />
-      </td>
-      <td className="px-2">
-        {p.derive ? <Chip tone="amber">calculated</Chip> : notFed ? <Chip>not fed</Chip> : <Chip tone="info">{p.systemOfRecord ?? 'sensor'}</Chip>}
-      </td>
-      <td className="tabular pr-3.5 text-right font-mono text-[11px] text-ink-200">
-        {p.derive ? <span className="text-ink-500">computed</span> : sampleText(p.displayScale && typeof sample === 'number' ? sample * p.displayScale : sample)}
-      </td>
+      {kind === 'attribute' ? (
+        <>
+          <td className="px-2" onClick={stop}>
+            <input type="checkbox" aria-label={`${p.label} is required`} checked={!p.optional} onChange={(e) => editProp((x) => (x.optional = e.target.checked ? undefined : true))} />
+          </td>
+          <td className="px-2" onClick={stop} title="A value that names this object in incoming data: IMEI, serial, MAC, IP">
+            <input type="checkbox" aria-label={`${p.label} is an identifier`} checked={!!p.identifier} onChange={(e) => editProp((x) => (x.identifier = e.target.checked || undefined))} />
+          </td>
+          <td className="pr-3.5">
+            <Chip tone={p.systemOfRecord === 'erp' ? 'info' : 'muted'}>{SOR.find((o) => o.value === (p.systemOfRecord ?? 'static'))?.label ?? p.systemOfRecord}</Chip>
+          </td>
+        </>
+      ) : (
+        <>
+          <td className="w-[60px] px-2" onClick={stop}>
+            <NumIn label={`Card position of ${p.id}`} value={p.cardOrder} placeholder="—" className="w-[48px]" onChange={(v) => editProp((x) => (x.cardOrder = v))} />
+          </td>
+          {kind === 'telemetry' ? (
+            <>
+              <td className="w-[96px] px-2" onClick={stop} title="How often a reading should arrive. Late by three times this and it counts as stale (default: 2 min).">
+                <NumIn label={`Expected every (s) for ${p.id}`} value={p.expectEverySec} placeholder="2 min" className="w-[64px]" onChange={(v) => editProp((x) => (x.expectEverySec = v))} />
+              </td>
+              <td className="px-2">{notFed ? <Chip>not fed</Chip> : <Chip tone="info">{p.systemOfRecord ?? 'sensor'}</Chip>}</td>
+              {live}
+            </>
+          ) : (
+            <>
+              <td className="px-2">{p.derive ? <span className="font-mono text-[11px] text-amber">{p.derive}</span> : <Chip tone={notFed ? 'muted' : 'info'}>{notFed ? 'not set up' : 'a pipeline'}</Chip>}</td>
+              {live}
+            </>
+          )}
+        </>
+      )}
     </tr>
   );
 }
@@ -359,6 +425,7 @@ function TypeLineage({ type }: { type: ObjectTypeDef }) {
           <p className="text-[12px] leading-relaxed text-ink-400">No source feeds this type yet. Vision still runs; twins of this type appear once a source is mapped in Pipelines.</p>
         )}
       </Section>
+      <TypeKits type={type} />
       <Section title="Where it shows">
         <ul className="space-y-1">
           {uses.map((u, i) => (
@@ -425,6 +492,26 @@ function PropertyPanel({ type, propId }: { type: ObjectTypeDef; propId: string }
         <Row label="Type">
           <Select label="Type" value={p.type} options={PROP_TYPES} onChange={(v) => editProp((x) => (x.type = v))} />
         </Row>
+        <Row label="Kind" hint="Attribute: fixed detail. Telemetry: a reading that changes. Calculated: worked out by the twin.">
+          <Select label="Kind" value={propertyKind(p)} options={KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))} onChange={(v) => editProp((x) => (x.kind = v))} />
+        </Row>
+        {propertyKind(p) === 'attribute' && (
+          <Row label="Rules">
+            <div className="flex flex-col gap-1 text-[11.5px] text-ink-300">
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={!p.optional} onChange={(e) => editProp((x) => (x.optional = e.target.checked ? undefined : true))} /> Required: the object is not complete without it
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={!!p.identifier} onChange={(e) => editProp((x) => (x.identifier = e.target.checked || undefined))} /> Identifier: data naming this value lands on this object
+              </label>
+            </div>
+          </Row>
+        )}
+        {propertyKind(p) === 'telemetry' && (
+          <Row label="Expected every" hint="Seconds between readings. Late by 3× and it counts as stale (default 2 min).">
+            <NumIn label="Expected every" value={p.expectEverySec} placeholder="2 min" onChange={(v) => editProp((x) => (x.expectEverySec = v))} />
+          </Row>
+        )}
         <Row label="Owned by" hint="Which system is allowed to set this value">
           <Select label="Owned by" value={p.systemOfRecord ?? 'sensor'} options={SOR} onChange={(v) => editProp((x) => (x.systemOfRecord = v))} />
         </Row>
@@ -712,6 +799,64 @@ function InterfacesView() {
             .join(', ') || '—',
         ])}
       />
+    </>
+  );
+}
+
+function TypeKits({ type }: { type: ObjectTypeDef }) {
+  const def = useWorking();
+  const kits = kitsFor(def, type.id);
+  const inKits = (def.kits ?? []).filter((k) => k.parts.some((p) => p.type === type.id));
+  if (!kits.length && !inKits.length) return null;
+  return (
+    <Section title="Kits">
+      <ul className="space-y-1.5 text-[12px]">
+        {kits.map((k) => (
+          <li key={k.id}>
+            <span className="text-ink-100">{k.label}</span>
+            <span className="text-ink-400"> · {k.parts.map((p) => p.label).join(', ')}</span>
+          </li>
+        ))}
+        {inKits.map((k) => (
+          <li key={`in-${k.id}`} className="text-ink-400">
+            A part of the {k.label.toLowerCase()}
+          </li>
+        ))}
+      </ul>
+      {kits.length > 0 && <p className="mt-1.5 text-[11px] text-ink-400">Register an object of this type with a kit on Atlas › Objects: its parts and their relations come with it.</p>}
+    </Section>
+  );
+}
+
+function KitsView() {
+  const def = useWorking();
+  const label = (id: string) => def.objectTypes.find((t) => t.id === id)?.label ?? def.interfaces.find((i) => i.id === id)?.label ?? id;
+  const slot = (k: { parts: { slot: string; label: string }[] }, s: string) => (s === 'host' ? 'the host' : (k.parts.find((p) => p.slot === s)?.label ?? s));
+  return (
+    <>
+      <Note>Templates of parts with their relations already set. Registering an object with a kit adds its parts in one go; each part only needs its id. Kits fit types or interfaces, so every vehicle shares one.</Note>
+      {(def.kits ?? []).map((k) => (
+        <div key={k.id} className="mb-4">
+          <h3 className="mb-1 text-[13px] font-semibold">
+            {k.label} <span className="font-normal text-ink-400">· for {k.appliesTo.map(label).join(', ')}</span>
+          </h3>
+          {k.description && <p className="mb-2 text-[12px] text-ink-400">{k.description}</p>}
+          <Table
+            head={['Part', 'Twin type', 'Required', 'Relations']}
+            rows={k.parts.map((p) => [
+              p.label,
+              label(p.type),
+              p.required ? 'yes' : '—',
+              <span className="text-[11.5px] text-ink-300">
+                {['Installed in the host', ...(p.links ?? []).map((l) => `${l.kind === 'depends-on' ? `Needs ${slot(k, l.to)}` : l.kind === 'runs-on' ? `Runs on ${slot(k, l.to)}` : `${l.kind} ${slot(k, l.to)}`}${l.medium || l.via ? ` (${[l.medium, l.via].filter(Boolean).join(', ')})` : ''}`)]
+                  .filter((_, i) => i > 0 || !(p.links ?? []).some((l) => l.kind === 'runs-on' || l.kind === 'installed-in'))
+                  .join(' · ')}
+              </span>,
+            ])}
+          />
+        </div>
+      ))}
+      {!def.kits?.length && <p className="text-[12px] text-ink-400">No kits in these definitions.</p>}
     </>
   );
 }

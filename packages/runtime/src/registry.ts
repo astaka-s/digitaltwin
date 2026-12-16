@@ -222,6 +222,11 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
   if (out.objectTypes.some((t) => t.category === undefined && seed.objectTypes.some((x) => x.id === t.id && x.category)))
     out = { ...out, objectTypes: out.objectTypes.map((t) => (t.category === undefined ? { ...t, category: seed.objectTypes.find((x) => x.id === t.id)?.category } : t)) };
   out = withSection(out, seed, 'Network', ['uplink', 'netOnline', 'netRssi']);
+  // Kits and the part types they use, for definitions saved before kits existed.
+  if (seed.kits?.length && !out.kits) {
+    const need = new Set(seed.kits.flatMap((k) => [...k.parts.map((p) => p.type), ...k.appliesTo]));
+    out = { ...out, kits: seed.kits, objectTypes: byId(out.objectTypes, seed.objectTypes.filter((t) => need.has(t.id))) };
+  }
   // KPI cards: how a KPI shows (sub-line, gauge, roles…), for KPIs saved before cards were described in the definition.
   const SHOW = ['valueExpr', 'sub', 'about', 'planGauge', 'warnWhen', 'alarmWhen', 'roles'] as const;
   if (out.kpis.length && out.kpis.every((k) => SHOW.every((f) => k[f] === undefined)) && seed.kpis.some((k) => SHOW.some((f) => k[f] !== undefined)))

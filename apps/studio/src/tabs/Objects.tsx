@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Relations, watchObjects } from '@platform/runtime';
 import { Icon } from '@platform/ui';
-import { Button, Chip, Dot, Empty, sampleText } from '../components/common';
+import { Button, Chip, Dot, Empty } from '../components/common';
 import { consoleUrl } from '../components/Journey';
 import { exampleType } from '../lib/industry';
 import { feedsOf } from '../lib/model';
 import { ago, listObjects, removalPlan, STATE_ABOUT, STATE_LABEL, type ObjectRow, type ObjectState } from '../lib/objects';
-import { isLive, useStudio, useWorking } from '../state/studio';
+import { flatParts, kitsFor, partTree, registered } from '../lib/register';
+import { isLive, useStudio, useWorking, WORKSPACE } from '../state/studio';
+import { KindTables, PartsTree, readyLine, ReadyBox, RelationsTable } from '../components/ObjectTables';
+import { RegisterPanel } from '../components/RegisterPanel';
 
 /**
  * Objects: every vehicle, pump, PLC or camera the twin knows, one row each.
@@ -39,9 +43,21 @@ export function ObjectsTab() {
   const counts = Object.fromEntries(STATES.map((s) => [s, rows.filter((r) => (!type || r.type === type) && r.state === s).length])) as Record<ObjectState, number>;
   const types = [...new Set(rows.map((r) => r.type))].sort((a, b) => typeLabel(a).localeCompare(typeLabel(b)));
   const picked = rows.find((r) => r.id === focus) ?? null;
+  const rel = useMemo(() => new Relations(def), [def]);
+  const [registering, setRegistering] = useState(false);
+  // Ask the running twin for the shown object in full: it, its parts, its host and what it needs.
+  const watch = useMemo(() => (picked ? [picked.id, ...flatParts(partTree(rel, picked.id)).map((n) => n.id), ...(rel.hostOf(picked.id) ? [rel.hostOf(picked.id)!] : []), ...rel.links(picked.id).map((l) => l.to)] : []), [picked, rel]);
+  const watchKey = watch.join('|');
+  useEffect(() => {
+    if (!watchKey) return;
+    const ids = watchKey.split('|');
+    watchObjects(WORKSPACE, ids);
+    const t = setInterval(() => watchObjects(WORKSPACE, ids), 120_000);
+    return () => clearInterval(t);
+  }, [watchKey]);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[1fr_360px]">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_460px]">
       <div className="flex min-h-0 flex-col">
         <div className="shrink-0 border-b border-ink-800 px-4 py-3">
           <h2 className="text-[15px] font-semibold">Objects</h2>
@@ -64,6 +80,9 @@ export function ObjectsTab() {
               ))}
             </select>
             </div>
+            <Button kind="outline" icon="plus" onClick={() => setRegistering(true)} title="Name an object and its fixed details, alone or with a kit of parts">
+              Register object
+            </Button>
             <a
               href={`../?table=${encodeURIComponent(type || picked?.type || exampleType(def)?.id || '')}`}
               target="twin-console"
@@ -98,6 +117,7 @@ export function ObjectsTab() {
                   <th className="px-4 py-2 font-medium">Object</th>
                   <th className="px-2 py-2 font-medium">Type</th>
                   <th className="px-2 py-2 font-medium">State</th>
+                  <th className="px-2 py-2 font-medium">Part of</th>
                   <th className="px-2 py-2 font-medium">Named by</th>
                   <th className="px-4 py-2 text-right font-medium">Last data</th>
                 </tr>
@@ -118,7 +138,8 @@ export function ObjectsTab() {
                         <span className={r.state === 'live' ? 'text-ink-200' : 'text-ink-400'}>{STATE_LABEL[r.state]}</span>
                       </span>
                     </td>
-                    <td className="max-w-[340px] truncate px-2 py-1.5 text-ink-400">{r.origins[0]?.text ?? 'Its own records'}</td>
+                    <td className="px-2 py-1.5 text-ink-400">{rel.hostOf(r.id) ?? ''}</td>
+                    <td className="max-w-[300px] truncate px-2 py-1.5 text-ink-400">{r.origins[0]?.text ?? 'Its own records'}</td>
                     <td className="tabular px-4 py-1.5 text-right text-ink-400">{r.seen ? ago(r.seen, now) : '—'}</td>
                   </tr>
                 ))}
@@ -133,12 +154,20 @@ export function ObjectsTab() {
           )}
         </div>
       </div>
-      <aside className="min-h-0 overflow-y-auto border-l border-ink-800 scroll-thin">{picked ? <Detail key={`${picked.type}/${picked.id}`} row={picked} now={now} /> : <p className="p-4 text-[12px] text-ink-400">Pick an object to see how it is named, where its data comes from and how to open it.</p>}</aside>
+      <aside className="min-h-0 overflow-y-auto border-l border-ink-800 scroll-thin">
+        {registering ? (
+          <RegisterPanel initialType={type || undefined} onClose={() => setRegistering(false)} />
+        ) : picked ? (
+          <Detail key={`${picked.type}/${picked.id}`} row={picked} now={now} rel={rel} known={rows.map((r) => r.id)} />
+        ) : (
+          <p className="p-4 text-[12px] text-ink-400">Pick an object to see its attributes, telemetry, calculated values and relations, and whether it is complete and live. Or register a new one.</p>
+        )}
+      </aside>
     </div>
   );
 }
 
-function Detail({ row, now }: { row: ObjectRow; now: number }) {
+function Detail({ row, now, rel, known }: { row: ObjectRow; now: number; rel: Relations; known: string[] }) {
   const def = useWorking();
   const report = useStudio((s) => s.report);
   const select = useStudio((s) => s.select);
@@ -148,23 +177,37 @@ function Detail({ row, now }: { row: ObjectRow; now: number }) {
   const undo = useStudio((s) => s.undo);
   const notify = useStudio((s) => s.notify);
   const [confirm, setConfirm] = useState(false);
+  const [fitting, setFitting] = useState(false);
+  const live = isLive(report);
+  const reg = registered(def, row.id);
+  const w = live ? report?.objects?.[row.id] : undefined;
+  const objects = live ? report?.objects : undefined;
+  const typeLabel = (id: string) => def.objectTypes.find((x) => x.id === id)?.label ?? id;
+  const kits = kitsFor(def, row.type);
+  const hasParts = partTree(rel, row.id).length > 0;
   const plan = useMemo(() => (confirm ? removalPlan(def, row.type, row.id) : null), [confirm, def, row.type, row.id]);
   const t = def.objectTypes.find((x) => x.id === row.type);
   const feeds = feedsOf(def, row.type);
   const own = row.origins.filter((o) => o.mapping);
   // Pipelines that name this object come first; the type's other feeds may update it too.
   const via = own.length ? feeds.filter((f) => own.some((o) => o.mapping === f.mapping.id)) : feeds;
-  const sample = report?.samples[row.type]?.id === row.id ? report.samples[row.type].props : null;
   const card = (t?.properties ?? []).filter((p) => p.cardOrder !== undefined).sort((a, b) => a.cardOrder! - b.cardOrder!);
   const look = t?.display ? 'Shown in 3D (set in Show in Vision)' : t?.render3d?.kind === 'builtin' ? `Shown in 3D as “${t.render3d.ref}”` : t?.render3d ? 'Shown in 3D' : 'Card and data browser only';
+
+  if (fitting) return <RegisterPanel fixed={{ id: row.id, type: row.type }} onClose={() => setFitting(false)} />;
+  const ready = t ? readyLine(def, t, row.id, objects, rel, live, now) : null;
 
   return (
     <div className="p-4">
       <div className="flex items-start gap-2">
         <Icon name={t?.icon ?? 'cube'} className="mt-0.5 h-4 w-4 text-amber" />
         <div className="min-w-0">
-          <h3 className="truncate text-[15px] font-semibold">{row.id}</h3>
-          <div className="text-[12px] text-ink-400">{t?.label ?? row.type}</div>
+          <h3 className="truncate text-[15px] font-semibold">{reg?.name ? `${reg.name}` : row.id}</h3>
+          <div className="text-[12px] text-ink-400">
+            {reg?.name ? `${row.id} · ` : ''}
+            {t?.label ?? row.type}
+            {reg ? ' · in the register' : ''}
+          </div>
         </div>
       </div>
       <div className="mt-3 rounded-lg border border-ink-700 p-2.5 text-[12px]">
@@ -175,6 +218,37 @@ function Detail({ row, now }: { row: ObjectRow; now: number }) {
         </div>
         <p className="mt-1 text-ink-400">{STATE_ABOUT[row.state]}</p>
       </div>
+      {ready && (
+        <div className="mt-2">
+          <ReadyBox ready={ready} />
+        </div>
+      )}
+      {!reg && row.state !== 'removed' && (
+        <div className="mt-2 rounded-lg border border-ink-700 p-2.5 text-[12px] text-ink-300">
+          Not in the register: its attributes and relations come only from its data.
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <Button kind="outline" icon="plus" onClick={() => edit((d) => void (d.objects = [...(d.objects ?? []), { id: row.id, type: row.type }]))}>
+              Add to the register
+            </Button>
+            {kits.length > 0 && (
+              <Button kind="outline" icon="layers" onClick={() => setFitting(true)}>
+                Fit a kit…
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {reg && kits.length > 0 && !hasParts && (
+        <div className="mt-2">
+          <Button kind="outline" icon="layers" onClick={() => setFitting(true)}>
+            Fit a kit ({kits.map((k) => k.label).join(', ')})…
+          </Button>
+        </div>
+      )}
+
+      {t && <KindTables def={def} t={t} id={row.id} w={w} live={live} now={now} editable={!!reg} />}
+      <PartsTree rel={rel} id={row.id} objects={objects} live={live} typeLabel={typeLabel} />
+      <RelationsTable def={def} id={row.id} rel={rel} known={known} editable={!!reg} objects={objects} />
 
       <Section title="How it is named">
         {row.origins.length ? (
@@ -217,22 +291,6 @@ function Detail({ row, now }: { row: ObjectRow; now: number }) {
         <div>{look}</div>
         <div className="text-ink-400">Card: {card.length ? card.slice(0, 5).map((p) => p.label).join(', ') : 'no values chosen'}</div>
       </Section>
-
-      {sample && (
-        <Section title="Latest values">
-          <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5">
-            {(card.length ? card : (t?.properties ?? []).slice(0, 8)).slice(0, 8).map((p) => (
-              <div key={p.id} className="contents">
-                <dt className="text-ink-400">{p.label}</dt>
-                <dd className="tabular text-right">
-                  {sampleText(sample[p.id])}
-                  {p.unit && sample[p.id] !== undefined ? ` ${p.unit}` : ''}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Section>
-      )}
 
       <div className="mt-4 flex flex-wrap gap-1.5">
         {row.state === 'draft' ? (

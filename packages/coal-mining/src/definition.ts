@@ -1,4 +1,5 @@
 import type { CameraDef, DataPackageDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SiteDef, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
+import { KITS, PART_TYPES } from './parts';
 import { NET_DATA_PACKAGES, NET_DEVICE_PROPS, NET_INTERFACES, NET_LINK_TYPES, NET_OBJECT_TYPES, NET_RULES, NET_STREAMS, NET_VEHICLE_PROPS } from './network';
 
 /**
@@ -890,7 +891,8 @@ export const coalMining: PackageDef = {
     { id: 'vehicle', label: 'Vehicle', description: 'A moving asset with a position from GNSS.', properties: ['position', 'direction', 'speedKmh', 'lat', 'lon', 'heading'] },
     ...NET_INTERFACES,
   ],
-  objectTypes: [...objectTypes.map((t) => ({ ...t, category: CATEGORY[t.id] ?? t.category })), ...NET_OBJECT_TYPES],
+  objectTypes: [...objectTypes.map((t) => ({ ...t, category: CATEGORY[t.id] ?? t.category })), ...NET_OBJECT_TYPES, ...PART_TYPES],
+  kits: KITS,
   dataPackages: [...DATA_PACKAGES, ...NET_DATA_PACKAGES],
   linkTypes: [
     { id: 'truck-loaded-by', label: 'Loaded by', from: 'haul-truck', to: 'excavator', cardinality: 'many-to-one', resolve: { by: 'property', property: 'loader' } },

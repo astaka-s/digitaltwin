@@ -1,5 +1,6 @@
 import type { PackageDef } from '@platform/contracts';
 import { dropFromLookup, lookupIds, namedObjects } from '@platform/runtime';
+import { unregister } from './register';
 
 export { lookupIds };
 
@@ -166,6 +167,12 @@ export function removalPlan(def: PackageDef, type: string, id: string): Removal 
   for (const n of own) if (!ownSources.includes(n.source)) changes.push(`Pipeline “${def.mappings.find((m) => m.id === n.mapping)?.label ?? n.mapping}”: removed (it only fed ${id}).`);
   for (const sid of ownSources) changes.push(`${label(sid)}: removed with its pipelines (it only fed ${id}).`);
   if (pins.length) changes.push(`Its place on the site: removed.`);
+  const inRegister = named.some((n) => n.kind === 'register');
+  if (inRegister) {
+    const parts = (def.objects ?? []).filter((o) => o.links?.some((l) => l.to === id && (l.kind === 'installed-in' || l.kind === 'runs-on')));
+    const others = (def.objects ?? []).filter((o) => o.id !== id && o.links?.some((l) => l.to === id)).length;
+    changes.push(`Out of the register${parts.length ? `. Its ${parts.length} part(s) stay registered, no longer fitted to it: ${parts.map((o) => o.id).join(', ')}` : ''}${others > parts.length ? `. ${others - parts.length} other relation(s) to it end` : ''}.`);
+  }
   changes.push('After publishing, Vision drops it. Until then it all sits in the draft: undo or discard keeps it.');
 
   return {
@@ -194,6 +201,7 @@ export function removalPlan(def: PackageDef, type: string, id: string): Removal 
       d.mappings = d.mappings.filter((m) => !gone.has(m.source) && !ownMappings.has(m.id));
       d.sources = d.sources.filter((s) => !gone.has(s.id));
       if (d.site?.pins) d.site.pins = d.site.pins.filter((p) => !(p.objectId === id && (!p.type || p.type === type)));
+      if (inRegister) unregister(d, id);
     },
   };
 }

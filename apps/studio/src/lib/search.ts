@@ -1,11 +1,12 @@
 import type { ObjectTypeDef, PackageDef } from '@platform/contracts';
 import { familyOf, OPTIONS, type Option } from './families';
+import { VOCABULARY, vehicleTypes } from './industry';
 import { feedsOf, usesOf } from './model';
 
 /**
  * The Studio's search: people type what they want in their own words
- * ("integrate a dump truck OBD", "OBD + dump truck", "where does truck speed
- * come from", "show pumps on the map") and get, in order of use: things to
+ * ("integrate a vehicle tracker", "OBD + truck", "where does speed come
+ * from", "show pumps on the map"; the industry adds its own words) and get, in order of use: things to
  * do, answers about what exists (how it is defined, where its data comes
  * from, how it shows), what was found, and short guides. Pure: no React.
  */
@@ -71,7 +72,7 @@ export type Result = DoResult | AnswerResult | FoundResult | GuideResult;
 
 export interface SearchOutcome {
   intent: Intent;
-  /** What we understood, in words ("add · dump truck · OBD"). */
+  /** What we understood, in words ("add · vehicle · OBD"). */
   understood: string[];
   do: DoResult[];
   answers: AnswerResult[];
@@ -81,23 +82,21 @@ export interface SearchOutcome {
 
 // ───────────────────────── understanding the words ─────────────────────────
 
-/** Words people use for the same thing. The first of each group names it. */
-export const SYNONYMS: string[][] = [
-  ['dump truck', 'dump trucks', 'haul truck', 'hauler', 'rigid truck', 'rigid dump', 'dumper', 'tipper', 'coal tipper', 'truck', 'trucks', 'haul trucks', 'dump'],
+/** Words people use for the same thing, in any industry. The first of each group names it. */
+const GENERAL_SYNONYMS: string[][] = [
+  ['vehicle', 'vehicles', 'truck', 'trucks', 'car', 'cars', 'van', 'vans', 'bus', 'forklift', 'fleet'],
   ['obd', 'obd-ii', 'obd2', 'obdii', 'j1939', 'engine data', 'can bus', 'canbus', 'telematics', 'engine', 'diagnostic', 'diagnostics', 'fuel', 'coolant', 'fault codes', 'dtc'],
   ['gps', 'tracker', 'tracking', 'location', 'position', 'positions', 'coordinates', 'latitude', 'longitude'],
   ['plc', 'plcs', 'controller', 'scada', 'opc ua', 'opc', 'opcua', 'modbus'],
   ['camera', 'cameras', 'cctv', 'video', 'rtsp', 'onvif', 'nvr'],
   ['alert', 'alerts', 'alarm', 'alarms', 'rule', 'rules', 'notification', 'notify', 'threshold'],
   ['map', '3d', 'site map', 'marker', 'model', 'place', 'placed'],
-  ['pump', 'pumps', 'dewatering', 'sump', 'sumps'],
+  ['pump', 'pumps'],
   ['weather', 'rain', 'wind', 'temperature', 'humidity'],
   ['network', 'router', 'switch', 'radio', 'modem', 'access point', 'snmp', 'ping', 'tr-069', 'cwmp', 'acs'],
   ['form', 'forms', 'manual', 'user input', 'checklist', 'inspection'],
   ['driver', 'drivers', 'operator', 'operators', 'fatigue', 'drowsy', 'dms'],
   ['conveyor', 'conveyors', 'belt'],
-  ['excavator', 'excavators', 'shovel', 'digger'],
-  ['stockpile', 'stockpiles', 'pile'],
   ['weighbridge', 'scale', 'weight', 'tonnage'],
   ['database', 'sql', 'db', 'postgres', 'mysql', 'sql server'],
   ['api', 'rest', 'json', 'http', 'webhook'],
@@ -105,6 +104,17 @@ export const SYNONYMS: string[][] = [
   ['speed', 'velocity', 'km/h', 'kmh'],
   ['payload', 'load', 'tonnes', 'tons'],
 ];
+
+/** The general groups with the industry's words merged in (a group with the same first word is joined). */
+export const SYNONYMS: string[][] = (() => {
+  const out = GENERAL_SYNONYMS.map((g) => [...g]);
+  for (const g of VOCABULARY.synonyms) {
+    const same = out.find((x) => x[0] === g[0]);
+    if (same) same.push(...g.filter((w) => !same.includes(w)));
+    else out.unshift([...g]);
+  }
+  return out;
+})();
 
 const INTENT_WORDS: Record<Exclude<Intent, null>, string[]> = {
   add: ['integrate', 'integration', 'add', 'connect', 'onboard', 'install', 'hook up', 'attach', 'new', 'set up', 'setup', 'bring in', 'import', 'register', 'link'],
@@ -149,7 +159,7 @@ export function parse(q: string): Parsed {
     }
   }
   const terms: Term[] = [];
-  // Phrases first (dump truck, engine data), then single words.
+  // Phrases first (engine data, site map), then single words.
   const phrases = SYNONYMS.flat()
     .filter((w) => w.includes(' '))
     .sort((a, b) => b.length - a.length);
@@ -239,12 +249,12 @@ export const GUIDES: Guide[] = [
     run: { kind: 'wizard' },
   },
   {
-    id: 'g-truck',
-    title: 'How to connect a truck’s GPS and engine data (OBD-II / J1939)',
-    keywords: 'dump truck haul truck tipper obd j1939 gps tracker telematics engine fuel fleet',
+    id: 'g-vehicle',
+    title: 'How to connect a vehicle’s GPS and engine data (OBD-II / J1939)',
+    keywords: 'vehicle truck car van obd j1939 gps tracker telematics engine fuel fleet',
     icon: 'truck',
     intents: ['add', 'explain'],
-    steps: ['Install a tracker on the truck’s diagnostics port (OBD-II on light trucks, J1939 on heavy ones).', 'Point the tracker at your MQTT broker (or use the demo feed).', 'Tell the guide which truck it is in and its IMEI.', 'Check what each value means, choose the alerts, then publish: the truck moves in Vision.'],
+    steps: ['Install a tracker on the vehicle’s diagnostics port (OBD-II on cars and light trucks, J1939 on heavy ones).', 'Point the tracker at your MQTT broker (or use the demo feed).', 'Tell the guide which vehicle it is in and its IMEI.', 'Check what each value means, choose the alerts, then publish: the vehicle moves in Vision.'],
     run: { kind: 'dialog', dialog: 'tracker' },
   },
   {
@@ -321,8 +331,6 @@ export interface SearchContext {
   states?: Record<string, string>;
 }
 
-const TRUCKS = ['coal-tipper', 'haul-truck'];
-
 export function search(def: PackageDef, q: string, ctx: SearchContext = {}): SearchOutcome {
   const { intent, terms } = parse(q);
   const out: SearchOutcome = { intent, understood: understood(intent, terms), do: [], answers: [], found: [], guides: [] };
@@ -346,7 +354,7 @@ export function search(def: PackageDef, q: string, ctx: SearchContext = {}): Sea
       .sort((a, b) => b.matched - a.matched || b.score - a.score);
     const opts = optsAll.filter((x) => x.score >= optsAll[0]?.score * 0.6).slice(0, 3);
     for (const { o, score: s, matched } of opts) {
-      const forTypes = o.id === 'tracker' ? topTypes.filter((x) => TRUCKS.includes(x.t.id)).map((x) => x.t) : [];
+      const forTypes = o.id === 'tracker' ? topTypes.filter((x) => vehicleTypes(def).some((v) => v.id === x.t.id)).map((x) => x.t) : [];
       out.do.push({
         kind: 'do',
         id: `do-${o.id}`,
@@ -366,7 +374,7 @@ export function search(def: PackageDef, q: string, ctx: SearchContext = {}): Sea
 
   // ── answers: what a type is, where its data comes from, how it shows
   for (const { t, score: s } of topTypes) out.answers.push(answerFor(def, t, ctx, s + (intent === 'explain' ? 10 : intent === 'find' ? 2 : 0)));
-  // Values: "truck speed" → Speed of Haul truck, with where it comes from.
+  // Values: "vehicle speed" → Speed of each vehicle type, with where it comes from.
   const plain = terms.map((t) => ({ word: t.word, alts: [] }));
   const props = def.objectTypes
     .filter((t) => t.id !== 'alert')
@@ -519,4 +527,4 @@ function understood(intent: Intent, terms: Term[]): string[] {
 const titleCase = (s: string) => s.replace(/\b(obd|gps|plc|api|sql|erp|cctv|j1939|opc ua|tr-069|snmp|ip)\b/gi, (m) => m.toUpperCase()).replace(/^\w/, (c) => c.toUpperCase());
 
 /** Examples shown before anything is typed. */
-export const EXAMPLES = ['integrate a dump truck OBD', 'OBD + dump truck', 'where does truck speed come from', 'how is the crusher defined', 'show pumps on the map', 'alert when a PLC is offline', 'connect a camera', 'weather station'];
+export const EXAMPLES = [...VOCABULARY.examples, 'show pumps on the map', 'alert when a PLC is offline', 'connect a camera', 'weather station'];

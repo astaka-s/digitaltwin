@@ -756,7 +756,7 @@ function ObjectStep(p: { name: string; setName: (v: string) => void; many: boole
   return (
     <div className="max-w-2xl">
       <StepTitle title="What are you adding?" sub="Name the thing as people on site call it. It becomes a twin in the Atlas, with the data its device or system sends." />
-      <input autoFocus className="field mb-1 text-[14px]" value={p.name} onChange={(e) => p.setName(e.target.value)} placeholder="e.g. Dewatering pump, Haul truck tracker, Site weather, Core switch" aria-label="What are you adding" />
+      <input autoFocus className="field mb-1 text-[14px]" value={p.name} onChange={(e) => p.setName(e.target.value)} placeholder="e.g. Transfer pump, Vehicle tracker, Site weather, Core switch" aria-label="What are you adding" />
       {hits.length > 0 && (
         <div className="mb-5 mt-2">
           <div className="mb-1.5 text-[11px] text-ink-400">Sounds like:</div>

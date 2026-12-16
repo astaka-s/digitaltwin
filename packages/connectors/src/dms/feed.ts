@@ -8,7 +8,7 @@ import { num, str } from '../common';
  * seatbelt), the vehicle's engine data over OBD-II or J1939 (speed, RPM, load,
  * temperatures, oil pressure, fault codes), and the driver roster with fatigue
  * scores. It follows the vehicles of the twin (their speed and activity), so
- * events happen where trucks drive.
+ * events happen where vehicles drive.
  *
  * The four streams use the payloads a real gateway is expected to send (the
  * kit's MQTT and webhook options read the same JSON), documented in DMS_STREAMS.
@@ -154,11 +154,12 @@ const pick = <T extends { w: number }>(xs: T[]) => {
   return xs[0];
 };
 
-const typesOf = (s: Record<string, unknown>) =>
-  str(s.objectTypes, 'haul-truck, coal-tipper, excavator, wheel-loader')
+const list = (v: unknown) =>
+  str(v, '')
     .split(',')
     .map((t) => t.trim())
     .filter(Boolean);
+const typesOf = (s: Record<string, unknown>) => list(s.objectTypes);
 
 /** The vehicles with an in-cab unit: the twin's objects of the chosen types, or stand-ins when none are visible (Studio previews). */
 function unitIds(s: Record<string, unknown>, objects?: ObjectsView): { id: string; type: string }[] {
@@ -166,7 +167,7 @@ function unitIds(s: Record<string, unknown>, objects?: ObjectsView): { id: strin
   for (const t of typesOf(s)) for (const o of objects?.list(t) ?? []) out.push({ id: o.id, type: t });
   if (out.length) return out;
   const n = Math.max(1, Math.min(60, num(s.standInUnits, 6)));
-  return Array.from({ length: n }, (_, i) => ({ id: `HT-${String(i + 1).padStart(2, '0')}`, type: 'haul-truck' }));
+  return Array.from({ length: n }, (_, i) => ({ id: `VH-${String(i + 1).padStart(2, '0')}`, type: typesOf(s)[0] ?? 'vehicle' }));
 }
 
 export class DmsFeed {
@@ -192,7 +193,7 @@ export class DmsFeed {
       this.units.set(id, {
         id,
         type,
-        j1939: type !== 'coal-tipper',
+        j1939: !list(this.s.obdTypes).includes(type),
         driver: {
           id: `OP-${1001 + k}`,
           name: NAMES[k % NAMES.length],
@@ -257,7 +258,7 @@ export class DmsFeed {
       }
       const target = u.episode?.type === 'sleeping' ? 70 : u.episode?.type === 'drowsy' ? 34 : rand(3, 8);
       u.perclos += (target - u.perclos) * Math.min(1, dt * 0.8);
-      // Engine faults: one truck slowly overheats and cools again, one has a fault lamp on.
+      // Engine faults: one vehicle slowly overheats and cools again, one has a fault lamp on.
       u.faultT += dt;
       if (u.fault === 'overheat') {
         // About a minute to overheat, two minutes hot, then it cools down for two.
@@ -334,7 +335,7 @@ export class DmsFeed {
       coolantTempC: glitch ? 255 : Math.round(u.coolant * 10) / 10,
       oilTempC: Math.round((u.coolant + 7 + load * 0.05) * 10) / 10,
       oilPressureKpa: Math.round(speed > 1 || load > 30 ? rand(310, 430) : rand(180, 240)),
-      fuelRateLph: Math.round((u.type === 'coal-tipper' ? 6 + load * 0.28 : 14 + load * 0.85) * 10) / 10,
+      fuelRateLph: Math.round((!u.j1939 ? 6 + load * 0.28 : 14 + load * 0.85) * 10) / 10,
       batteryV: Math.round(rand(27.2, 28.0) * 10) / 10,
       mil: dtc.length > 0,
       dtc,
@@ -391,13 +392,14 @@ export const dmsDemoConnector: Connector = {
     icon: 'eye',
     protocol: 'Built in · same JSON as the MQTT / webhook gateway',
     category: 'demo',
-    description: 'In-cab camera analytics (drowsiness, microsleep, distraction, phone, smoking, seatbelt) and engine data over OBD-II / J1939 for the twin’s trucks and machines, with a driver roster and fatigue scores.',
+    description: 'In-cab camera analytics (drowsiness, microsleep, distraction, phone, smoking, seatbelt) and engine data over OBD-II / J1939 for the twin’s vehicles and machines, with a driver roster and fatigue scores.',
     settingsSchema: {
       type: 'object',
       properties: {
-        objectTypes: { type: 'string', title: 'Vehicles with an in-cab unit', description: 'Twin types, separated by commas', default: 'haul-truck, coal-tipper, excavator, wheel-loader' },
+        objectTypes: { type: 'string', title: 'Vehicles with an in-cab unit', description: 'Twin types, separated by commas', default: '' },
+        obdTypes: { type: 'string', title: 'Read over OBD-II', description: 'Of those, the types with an OBD-II port (road vehicles); the others are read over J1939', default: '' },
         eventsPerHour: { type: 'number', title: 'Unsafe events per vehicle per hour', description: 'Busy for a demo; real fleets see far fewer', default: 8, minimum: 0, maximum: 120 },
-        faults: { type: 'number', title: 'Engine faults', description: '1: one truck overheats now and then, one has a fault lamp on. 0: none.', default: 1, minimum: 0, maximum: 1 },
+        faults: { type: 'number', title: 'Engine faults', description: '1: one vehicle overheats now and then, one has a fault lamp on. 0: none.', default: 1, minimum: 0, maximum: 1 },
         standInUnits: { type: 'number', title: 'Stand-in vehicles', description: 'Used when no twin objects of those types exist (previews)', default: 6, minimum: 1, maximum: 60, 'x-advanced': true },
       },
     },

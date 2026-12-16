@@ -28,7 +28,7 @@ export function RelaySection() {
   return (
     <div className="max-w-3xl space-y-4">
       <p className="text-[12.5px] leading-relaxed text-ink-300">
-        Agents and the platform both connect <b className="font-medium text-ink-100">out</b> to the relay, so the mine network needs no inbound ports and no VPN. The relay passes messages and camera video, and trusts nothing by itself: an agent is let in only after the platform has checked its paired key.
+        Agents and the platform both connect <b className="font-medium text-ink-100">out</b> to the relay, so the site network needs no inbound ports and no VPN. The relay passes messages and camera video, and trusts nothing by itself: an agent is let in only after the platform has checked its paired key.
       </p>
       <Card title="Relay" icon="link" right={live && url ? <Chip tone={relay?.state === 'connected' ? 'ok' : relay?.state === 'error' ? 'alarm' : 'warn'}>{relay?.state ?? 'publish to connect'}</Chip> : undefined}>
         <div className="space-y-3 p-3.5 text-[12px]">

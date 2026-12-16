@@ -14,7 +14,7 @@ export const agentStateText = (l: AgentLive | undefined, live: boolean, paired: 
   !live ? 'Vision not open' : !l ? 'publish to start' : l.state === 'online' ? 'online' : l.state === 'pending' ? 'waiting for approval' : l.state === 'rejected' ? 'refused' : paired ? 'offline' : 'not installed yet';
 
 /**
- * On-site agents: small programs inside the mine network that read the plant
+ * On-site agents: small programs inside the site network that read the plant
  * and site systems, buffer through outages and dial out to the relay. Here
  * they are added, paired, watched and given their sources and cameras.
  */
@@ -84,7 +84,7 @@ export function AgentsTab() {
               </button>
             );
           })}
-          {!agents.length && <p className="px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-400">None yet. An agent runs at the mine or port and reads PLCs, site databases and cameras the cloud cannot reach.</p>}
+          {!agents.length && <p className="px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-400">None yet. An agent runs on the site and reads PLCs, site databases and cameras the cloud cannot reach.</p>}
         </div>
         <div className="border-t border-ink-800 pt-2">
           <Button kind="outline" icon="plus" onClick={() => void add()}>

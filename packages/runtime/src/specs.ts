@@ -177,7 +177,7 @@ export class TwinClient {
     return res.json() as Promise<T>;
   }
 
-  /** List objects, e.g. list('haul-truck', { filter: 'fuel < 20', fields: ['fuel'] }). */
+  /** List objects, e.g. list('pump', { filter: 'flow < 20', fields: ['flow'] }). */
   list<K extends keyof ObjectTypes>(type: K, o: { filter?: string; fields?: string[]; limit?: number; offset?: number } = {}) {
     const q = new URLSearchParams();
     if (o.filter) q.set('filter', o.filter);

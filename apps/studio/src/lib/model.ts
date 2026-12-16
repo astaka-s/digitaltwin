@@ -1,4 +1,5 @@
 import { exprProblem } from '@platform/runtime';
+import { drivenTypes } from './industry';
 import { isSecretRef, type ConnectorManifest, type MappingDef, type ObjectTypeDef, type PackageDef, type PropertyDef } from '@platform/contracts';
 
 /**
@@ -40,15 +41,13 @@ export interface Use {
   detail: string;
 }
 
-const VEHICLE_TAGS = ['haul-truck', 'coal-tipper', 'excavator', 'wheel-loader'];
-
 /** Where Vision (and other consumers) use a type or a property. */
 export function usesOf(def: PackageDef, t: ObjectTypeDef, prop?: string): Use[] {
   const out: Use[] = [];
   const p = prop ? t.properties.find((x) => x.id === prop) : undefined;
   const onCard = prop ? p?.cardOrder !== undefined : t.properties.some((x) => x.cardOrder !== undefined);
   if (onCard) out.push({ where: 'Object card', detail: 'Vision inspector when the object is selected' });
-  if (VEHICLE_TAGS.includes(t.id) && (!prop || p?.cardOrder !== undefined || ['speedKmh', 'phase', 'status'].includes(prop))) {
+  if (drivenTypes(def).some((x) => x.id === t.id) && (!prop || p?.cardOrder !== undefined || ['speedKmh', 'phase', 'status'].includes(prop))) {
     out.push({ where: 'Vehicle tags', detail: 'Floating tags above machines in 3D' });
   }
   if (t.render3d && t.render3d.kind !== 'none' && (!prop || ['position', 'direction', 'bedTilt', 'status', 'boom', 'tonnes', 'draft', 'trim', 'hotspots', 'throughput', 'amps'].includes(prop))) {
@@ -401,7 +400,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
       if (p) out.push({ level: 'error', where, message: `Condition: ${p}` });
     }
     if (w.events.includes('object.changed') && !w.throttleSeconds && !w.condition?.trim())
-      out.push({ level: 'warning', where, message: '"Object changed" fires many times a second for moving trucks. Add a condition or a throttle.' });
+      out.push({ level: 'warning', where, message: '"Object changed" fires many times a second for moving vehicles. Add a condition or a throttle.' });
     if (w.secret && venv.hasSecret && !venv.hasSecret(w.secret.secret)) out.push({ level: 'warning', where, message: 'Its signing secret is not stored in this browser.' });
   }
   const camIds = new Set<string>();
@@ -502,7 +501,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
       for (const t of f.objectTypes ?? []) if (!types.has(t)) out.push({ level: 'error', where, message: `Applies to "${t}", which is not a twin type.` });
     }
     if (!(sd.crs.zone >= 1 && sd.crs.zone <= 60)) out.push({ level: 'error', where: 'Site coordinates', message: 'The UTM zone must be between 1 and 60.' });
-    if (sd.crs.localGrid && !(sd.crs.localGrid.scale > 0)) out.push({ level: 'error', where: 'Site coordinates', message: 'The mine grid scale must be more than 0.' });
+    if (sd.crs.localGrid && !(sd.crs.localGrid.scale > 0)) out.push({ level: 'error', where: 'Site coordinates', message: 'The site grid scale must be more than 0.' });
   }
   // On-site agents and the relay they meet the platform through.
   const agents = new Map((def.agents ?? []).map((a) => [a.id, a]));

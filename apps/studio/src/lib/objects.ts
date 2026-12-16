@@ -5,10 +5,10 @@ export { lookupIds };
 
 /**
  * Every object the twin knows about, one row each: the ones the definitions
- * name (a tracker's truck, "always one object", one source per device, a
+ * name (a tracker's vehicle, "always one object", one source per device, a
  * placed pin) and the ones the running twin holds. Objects are not stored
  * in the definitions as such: this pulls them together so people can find
- * a truck they just added before its first message arrives.
+ * a vehicle they just added before its first message arrives.
  */
 
 export type ObjectState = 'live' | 'quiet' | 'waiting' | 'draft' | 'unknown' | 'removed';
@@ -136,7 +136,7 @@ export interface Removal {
 /**
  * Take an object out of the definitions: its IMEI out of the tracker
  * lookups (and the demo tracker's list), its "always this object" pipeline,
- * its own source, its pin. A tracker source left with no truck goes too.
+ * its own source, its pin. A tracker source left with no vehicle goes too.
  */
 export function removalPlan(def: PackageDef, type: string, id: string): Removal {
   const named = namedObjects(def).filter((n) => n.type === type && n.id === id);
@@ -180,7 +180,7 @@ export function removalPlan(def: PackageDef, type: string, id: string): Removal 
             imeis.set(m.source, [...new Set([...(imeis.get(m.source) ?? []), ...r.values])]);
           }
         }
-      // The demo tracker: its devices and the trucks they follow are lists in the same order.
+      // The demo tracker: its devices and the vehicles they follow are lists in the same order.
       for (const [sid, vals] of imeis) {
         const s = d.sources.find((x) => x.id === sid);
         if (!s || typeof s.settings.devices !== 'string') continue;

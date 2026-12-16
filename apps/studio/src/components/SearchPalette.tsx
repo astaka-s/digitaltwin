@@ -3,11 +3,12 @@ import { Icon } from '@platform/ui';
 import { isLive, useStudio, useWorking } from '../state/studio';
 import { listObjects, STATE_LABEL } from '../lib/objects';
 import { EXAMPLES, search, type Result, type Run } from '../lib/search';
+import { VOCABULARY } from '../lib/industry';
 import { consoleUrl } from './Journey';
 
 /**
- * ⌘K: search or ask. "integrate a dump truck OBD" offers the way to do it;
- * "where does truck speed come from" answers from the model; a name finds
+ * ⌘K: search or ask. "integrate a vehicle tracker" offers the way to do it;
+ * "where does vehicle speed come from" answers from the model; a name finds
  * the type, source, stream, rule, pipeline or live object.
  */
 export function SearchPalette({ onClose }: { onClose: () => void }) {
@@ -20,7 +21,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   useEffect(() => input.current?.focus(), []);
 
   const published = useStudio((s) => s.published.definition);
-  // Objects named in the definitions count too, so a truck just added is found before its data arrives.
+  // Objects named in the definitions count too, so an asset just added is found before its data arrives.
   const objects = useMemo(() => listObjects(def, published, report, isLive(report)), [def, published, report]);
   const out = useMemo(() => {
     const ids: Record<string, string[]> = {};
@@ -83,7 +84,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
               if (e.key === 'Enter' && active) run(primary(active));
               if (e.key === 'Escape') onClose();
             }}
-            placeholder="Search or ask: integrate a dump truck OBD, where does truck speed come from…"
+            placeholder={`Search or ask: ${VOCABULARY.searchHint}, where does a value come from…`}
             aria-label="Search or ask"
             className="h-12 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-500"
           />

@@ -193,7 +193,7 @@ function Catalog({ onPick }: { onPick: (m: ConnectorManifest) => void }) {
         </section>
       ))}
       <p className="text-[11px] text-ink-400">
-        “Ready” connectors run here and can be tested now. “Agent” connectors run on an on-site agent inside the mine network and are tested through it (Source › Site agents). “Server” connectors start once the server runtime is connected.
+        “Ready” connectors run here and can be tested now. “Agent” connectors run on an on-site agent inside the site network and are tested through it (Source › Site agents). “Server” connectors start once the server runtime is connected.
       </p>
     </div>
   );

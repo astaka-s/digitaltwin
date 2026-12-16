@@ -2,24 +2,25 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ConnectionTest, Envelope } from '@platform/contracts';
 import { Icon } from '@platform/ui';
 import { previewPipeline } from '@platform/runtime';
-import { applyTrackerKit, trackerKitBlocked, trackerMapping, trackerRules, trackerSource, TRACKER_EXAMPLE, TRACKER_FIELDS, TRACKER_SOURCE, TRACKER_TOPIC, type TrackerKitOptions } from '@platform/connectors';
+import { applyTrackerKit, LEGACY_TRACKER_SOURCE, trackerKitBlocked, trackerMapping, trackerRules, trackerSource, TRACKER_EXAMPLE, TRACKER_FIELDS, TRACKER_SOURCE, TRACKER_TOPIC, type TrackerKitOptions } from '@platform/connectors';
 import { Button, sampleText } from '../components/common';
 import { SchemaForm } from '../components/SchemaForm';
 import { consoleUrl, StagePills } from '../components/Journey';
 import { check } from '../lib/check';
+import { VOCABULARY, vehicleTypes } from '../lib/industry';
 import { discoverSource, manifestOf, testSource } from '../lib/sources';
 import { isLive, useStudio, useWorking } from '../state/studio';
 
 /**
- * Guide: a GPS tracker with engine data (OBD-II / J1939) in a truck, from
- * installing the tracker to watching the truck move in the twin. Each step
+ * Guide: a GPS tracker with engine data (OBD-II / J1939) in a vehicle, from
+ * installing the tracker to watching the vehicle move in the twin. Each step
  * says in plain words what it does; nothing changes until "Add and publish".
  */
 
 const STEPS = [
   { id: 'start', label: 'Before you start' },
   { id: 'connect', label: 'Connect the tracker' },
-  { id: 'truck', label: 'Which truck' },
+  { id: 'vehicle', label: 'Which vehicle' },
   { id: 'values', label: 'What the values mean' },
   { id: 'alerts', label: 'Alerts' },
   { id: 'publish', label: 'Check and publish' },
@@ -29,20 +30,29 @@ type StepId = (typeof STEPS)[number]['id'];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
+/** The id prefix of a vehicle type: from the ids it has (DT-05 → DT), the industry's habit, else the initials of its label (Forklift → FO). */
+function prefixOf(type: string, ids: string[] | undefined, label?: string): string {
+  if (VOCABULARY.idPrefixes[type]) return VOCABULARY.idPrefixes[type];
+  const seen = ids?.map((x) => /^([A-Za-z]+)-\d+$/.exec(x)?.[1]).find(Boolean);
+  if (seen) return seen.toUpperCase();
+  const words = (label ?? type).split(/[\s-]+/).filter(Boolean);
+  return (words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 3) : words[0]?.slice(0, 2) ?? 'VH').toUpperCase();
+}
+
 export function TrackerWizard({ onClose }: { onClose: () => void }) {
   const working = useWorking();
   const edit = useStudio((s) => s.edit);
   const publish = useStudio((s) => s.publish);
   const notify = useStudio((s) => s.notify);
   const report = useStudio((s) => s.report);
-  const existing = working.sources.some((s) => s.id === TRACKER_SOURCE);
+  const existing = working.sources.some((s) => s.id === TRACKER_SOURCE || s.id === LEGACY_TRACKER_SOURCE);
   const [step, setStep] = useState<StepId>('start');
   const [published, setPublished] = useState<number | null>(null);
   const [samples, setSamples] = useState<Envelope[]>([]);
-  const trucks = working.objectTypes.filter((t) => t.id === 'coal-tipper' || t.id === 'haul-truck');
-  // The next free id after the trucks the running twin has (DT-37 when DT-01…DT-36 exist).
+  const vehicles = vehicleTypes(working);
+  // The next free id after the vehicles the running twin has (DT-37 when DT-01…DT-36 exist).
   const next = (type: string) => {
-    const pre = type === 'haul-truck' ? 'HT' : 'DT';
+    const pre = prefixOf(type, report?.ids?.[type], working.objectTypes.find((t) => t.id === type)?.label);
     const taken = new Set(Object.values(report?.ids ?? {}).flat());
     const nums = [...taken].filter((x) => x.startsWith(`${pre}-`)).map((x) => Number(x.slice(pre.length + 1)) || 0);
     // Without a running twin the ids are unknown: start well past the demo fleet.
@@ -50,17 +60,24 @@ export function TrackerWizard({ onClose }: { onClose: () => void }) {
     while (taken.has(`${pre}-${pad(n)}`)) n++;
     return `${pre}-${pad(n)}`;
   };
-  // Opened from search for one kind of truck: start with it.
+  // Demo: the simulated vehicle of that type the demo tracker drives behind (the fifth, or the first there is).
+  // Without a running twin, the fifth by the industry's id habit (DT-05); with neither, a loop round the site.
+  const followOf = (type: string) => {
+    const ids = report?.ids?.[type] ?? [];
+    const pre = VOCABULARY.idPrefixes[type];
+    return ids[4] ?? ids[0] ?? (pre ? `${pre}-05` : '');
+  };
+  // Opened from search for one kind of vehicle: start with it (else the first road vehicle, else the first vehicle type).
   const [startType] = useState(() => {
     const t = useStudio.getState().seed?.objectType;
     useStudio.setState({ seed: null });
-    return t === 'haul-truck' ? 'haul-truck' : 'coal-tipper';
+    return vehicles.find((v) => v.id === t)?.id ?? vehicles.find((v) => VOCABULARY.obdTypes.includes(v.id))?.id ?? vehicles[0]?.id ?? '';
   });
   const [opts, setOpts] = useState<TrackerKitOptions>({
     feed: 'demo',
     settings: {},
     objectType: startType,
-    devices: [{ imei: '352094081234567', truckId: next(startType), follow: startType === 'haul-truck' ? 'HT-05' : 'DT-05' }],
+    devices: [{ imei: '352094081234567', vehicleId: next(startType), follow: followOf(startType) }],
     speedLimitKmh: 40,
     rules: Object.fromEntries(trackerRules(40).map((r) => [r.id, true])),
   });
@@ -69,36 +86,36 @@ export function TrackerWizard({ onClose }: { onClose: () => void }) {
   const blocked = trackerKitBlocked(working, opts);
   const preview = useMemo(() => applyTrackerKit(working, opts), [working, opts]);
   const problems = useMemo(() => check(preview.def).filter((x) => x.level === 'error'), [preview]);
-  const truck = opts.devices[0];
+  const first = opts.devices[0];
 
   const addAndPublish = () => {
     edit((d) => Object.assign(d, applyTrackerKit(d, opts).def));
-    const v = publish(`GPS tracker in ${opts.devices.map((d) => d.truckId).join(', ')}`);
+    const v = publish(`GPS tracker in ${opts.devices.map((d) => d.vehicleId).join(', ')}`);
     setPublished(v.version);
-    notify(`Version ${v.version} is live: ${truck.truckId} appears in the twin once its tracker reports.`);
+    notify(`Version ${v.version} is live: ${first.vehicleId} appears in the twin once its tracker reports.`);
     setStep('live');
   };
 
   const canNext: Partial<Record<StepId, string | null>> = {
     connect: samples.length ? null : 'Test the connection first, to see a message from the tracker.',
-    truck: opts.devices.some((d) => !d.truckId.trim() || !d.imei.trim())
-      ? 'Give the truck an id and its tracker IMEI.'
-      : opts.feed === 'demo' && opts.devices.some((d) => Object.values(report?.ids ?? {}).some((l) => l.includes(d.truckId.trim())))
-        ? 'Choose a new truck id for the demo tracker.'
+    vehicle: opts.devices.some((d) => !d.vehicleId.trim() || !d.imei.trim())
+      ? 'Give the vehicle an id and its tracker IMEI.'
+      : opts.feed === 'demo' && opts.devices.some((d) => Object.values(report?.ids ?? {}).some((l) => l.includes(d.vehicleId.trim())))
+        ? 'Choose a new vehicle id for the demo tracker.'
         : null,
   };
   const why = canNext[step];
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink-950/70 pt-[4vh] backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-label="Connect a truck GPS tracker" className="panel flex h-[88vh] w-[1000px] max-w-[96vw] flex-col rounded-xl" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-label="Connect a vehicle GPS tracker" className="panel flex h-[88vh] w-[1000px] max-w-[96vw] flex-col rounded-xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex items-center gap-3 border-b border-ink-700 px-4 py-3">
           <div className="grid h-8 w-8 place-items-center rounded-md bg-amber/15 text-amber">
             <Icon name="truck" className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-[14px] font-semibold">Connect a truck GPS tracker</h2>
-            <p className="text-[11.5px] text-ink-400">A tracker on the truck’s diagnostics port sends where the truck is and how its engine is doing. At the end, the truck moves in the twin with its engine values and alerts.</p>
+            <h2 className="text-[14px] font-semibold">Connect a vehicle GPS tracker</h2>
+            <p className="text-[11.5px] text-ink-400">A tracker on the vehicle’s diagnostics port sends where the vehicle is and how its engine is doing. At the end, the vehicle moves in the twin with its engine values and alerts.</p>
           </div>
           <button onClick={onClose} className="ml-auto self-start text-ink-400 hover:text-ink-100" aria-label="Close">
             <Icon name="close" />
@@ -132,7 +149,7 @@ export function TrackerWizard({ onClose }: { onClose: () => void }) {
           <div className="min-h-0 overflow-y-auto p-5 scroll-thin">
             {step === 'start' && <StartStep />}
             {step === 'connect' && <ConnectStep opts={opts} set={set} samples={samples} setSamples={setSamples} />}
-            {step === 'truck' && <TruckStep opts={opts} set={set} trucks={trucks} next={next} samples={samples} />}
+            {step === 'vehicle' && <VehicleStep opts={opts} set={set} vehicles={vehicles} next={next} followOf={followOf} samples={samples} />}
             {step === 'values' && <ValuesStep opts={opts} set={set} samples={samples} />}
             {step === 'alerts' && <AlertsStep opts={opts} set={set} />}
             {step === 'publish' && (
@@ -152,7 +169,7 @@ export function TrackerWizard({ onClose }: { onClose: () => void }) {
                 <p className="text-[12px] text-ink-400">Everything stays editable afterwards: the source under Source, the mapping under Atlas, the alerts under Intelligence.</p>
               </section>
             )}
-            {step === 'live' && <LiveStep version={published} truckId={truck.truckId} onClose={onClose} />}
+            {step === 'live' && <LiveStep version={published} vehicleId={first.vehicleId} onClose={onClose} />}
           </div>
         </div>
         <footer className="flex items-center gap-2 border-t border-ink-700 px-4 py-3">
@@ -199,14 +216,14 @@ type StepProps = { opts: TrackerKitOptions; set: (p: Partial<TrackerKitOptions>)
 
 function StartStep() {
   const items: [string, string][] = [
-    ['Fit the tracker in the cab', 'Plug it into the diagnostics port: OBD-II (under the dashboard) on road trucks, or the 9-pin J1939 connector on heavy trucks, with the cable the vendor supplies. Put the GPS antenna where it sees the sky.'],
+    ['Fit the tracker in the cab', 'Plug it into the diagnostics port: OBD-II (under the dashboard) on cars and road vehicles, or the 9-pin J1939 connector on heavy vehicles, with the cable the vendor supplies. Put the GPS antenna where it sees the sky.'],
     ['Give it mobile data', 'A SIM card with a data plan, or the site’s private LTE. The tracker sends a small message every few seconds.'],
     ['Tell it where to send', 'In the tracker’s settings (or the vendor’s web portal), send JSON messages to your MQTT broker on a topic like trackers/<IMEI>/telemetry. Many vendors’ platforms can forward to MQTT too.'],
-    ['Note its IMEI', 'The 15-digit number on the tracker’s label. It tells the twin which truck the messages are about.'],
+    ['Note its IMEI', 'The 15-digit number on the tracker’s label. It tells the twin which vehicle the messages are about.'],
   ];
   return (
     <section>
-      <H title="Before you start" sub="These steps happen at the truck and in the tracker’s own settings. If you don’t have a tracker yet, skip them: the next step offers a demo tracker that behaves like a real one." />
+      <H title="Before you start" sub="These steps happen at the vehicle and in the tracker’s own settings. If you don’t have a tracker yet, skip them: the next step offers a demo tracker that behaves like a real one." />
       <ol className="mb-5 space-y-2.5">
         {items.map(([t, d], n) => (
           <li key={t} className="flex gap-3 rounded-lg border border-ink-700 px-3 py-2.5">
@@ -221,7 +238,7 @@ function StartStep() {
       <div className="rounded-lg border border-ink-700 bg-ink-900/50 p-3">
         <div className="mb-1.5 text-[12px] font-medium">What you’ll have at the end</div>
         <ul className="space-y-1 text-[12px] text-ink-300">
-          <li>• The truck moving on the 3D site, where its GPS says it is.</li>
+          <li>• The vehicle moving on the 3D site, where its GPS says it is.</li>
           <li>• Its card with speed, fuel, coolant, engine speed and load, and fault codes.</li>
           <li>• Alerts for speeding, overheating, engine faults and low fuel.</li>
         </ul>
@@ -251,7 +268,7 @@ function ConnectStep({ opts, set, samples, setSamples }: StepProps & { samples: 
   };
   const sample = samples[0]?.data ?? null;
   const feeds = [
-    { id: 'demo' as const, label: 'Demo tracker', sub: 'Try it now: a simulated tracker in a truck driving the site’s roads, with real-looking engine data and an overheat now and then.' },
+    { id: 'demo' as const, label: 'Demo tracker', sub: 'Try it now: a simulated tracker in a vehicle driving the site’s roads, with real-looking engine data and an overheat now and then.' },
     { id: 'mqtt' as const, label: 'My tracker (MQTT)', sub: 'Your tracker, or its vendor’s platform, publishes to an MQTT broker. You need the broker address and a login.' },
   ];
   return (
@@ -295,7 +312,7 @@ function ConnectStep({ opts, set, samples, setSamples }: StepProps & { samples: 
   );
 }
 
-function TruckStep({ opts, set, trucks, next, samples }: StepProps & { trucks: { id: string; label: string }[]; next: (t: string) => string; samples: Envelope[] }) {
+function VehicleStep({ opts, set, vehicles, next, followOf, samples }: StepProps & { vehicles: { id: string; label: string; description?: string }[]; next: (t: string) => string; followOf: (t: string) => string; samples: Envelope[] }) {
   const d = opts.devices[0];
   const ident = String((samples[0]?.data as { ident?: unknown } | undefined)?.ident ?? '');
   useEffect(() => {
@@ -303,31 +320,31 @@ function TruckStep({ opts, set, trucks, next, samples }: StepProps & { trucks: {
   }, [ident]);
   const put = (p: Partial<typeof d>) => set({ devices: [{ ...d, ...p }] });
   const report = useStudio((s) => s.report);
-  const taken = Object.values(report?.ids ?? {}).some((l) => l.includes(d.truckId.trim()));
+  const taken = Object.values(report?.ids ?? {}).some((l) => l.includes(d.vehicleId.trim()));
   const field = 'field max-w-[320px]';
   return (
     <section>
-      <H title="Which truck is the tracker in?" sub="The twin keeps one object per truck. Messages from this tracker (matched by its IMEI) update that truck." />
+      <H title="Which vehicle is the tracker in?" sub="The twin keeps one object per vehicle. Messages from this tracker (matched by its IMEI) update that vehicle." />
       <div className="mb-4">
-        <div className="mb-1.5 text-[12px] text-ink-300">Kind of truck</div>
+        <div className="mb-1.5 text-[12px] text-ink-300">Kind of vehicle</div>
         <div className="flex gap-2">
-          {trucks.map((t) => (
+          {vehicles.map((t) => (
             <button
               key={t.id}
-              onClick={() => set({ objectType: t.id, devices: [{ ...d, truckId: next(t.id), follow: t.id === 'haul-truck' ? 'HT-05' : 'DT-05' }] })}
+              onClick={() => set({ objectType: t.id, devices: [{ ...d, vehicleId: next(t.id), follow: followOf(t.id) }] })}
               aria-pressed={opts.objectType === t.id}
               className={`rounded-lg border px-3 py-2 text-[12.5px] ${opts.objectType === t.id ? 'border-amber/60 bg-amber/[0.07]' : 'border-ink-700 hover:border-ink-500'}`}
             >
               {t.label}
-              <span className="ml-1.5 text-[11px] text-ink-400">{t.id === 'coal-tipper' ? 'road truck, OBD-II' : 'mining truck, J1939'}</span>
+              <span className="ml-1.5 text-[11px] text-ink-400">{VOCABULARY.obdTypes.includes(t.id) ? 'OBD-II' : 'J1939'}</span>
             </button>
           ))}
         </div>
       </div>
       <label className="mb-3 block">
-        <span className="mb-1 block text-[12px] text-ink-300">Truck id in the twin</span>
-        <input className={field} value={d.truckId} onChange={(e) => put({ truckId: e.target.value.toUpperCase() })} aria-label="Truck id" />
-        <span className="mt-1 block text-[11.5px] text-ink-400">A new id adds a new truck. The id of a truck already in the twin adds the tracker to it{opts.feed === 'demo' ? ' (for the demo, keep a new id: the simulated trucks already move by themselves)' : ''}.</span>
+        <span className="mb-1 block text-[12px] text-ink-300">Vehicle id in the twin</span>
+        <input className={field} value={d.vehicleId} onChange={(e) => put({ vehicleId: e.target.value.toUpperCase() })} aria-label="Vehicle id" />
+        <span className="mt-1 block text-[11.5px] text-ink-400">A new id adds a new vehicle. The id of a vehicle already in the twin adds the tracker to it{opts.feed === 'demo' ? ' (for the demo, keep a new id: the simulated vehicles already move by themselves)' : ''}.</span>
       </label>
       <label className="mb-3 block">
         <span className="mb-1 block text-[12px] text-ink-300">Tracker IMEI</span>
@@ -336,9 +353,9 @@ function TruckStep({ opts, set, trucks, next, samples }: StepProps & { trucks: {
       </label>
       {taken && (
         <Note tone={opts.feed === 'demo' ? 'warn' : 'info'}>
-          {d.truckId} is already in the twin
-          {opts.feed === 'demo' ? ': it is one of the simulated trucks, and the simulator and the demo tracker would both move it. Use a new id, such as ' : '. The tracker will update that truck. For a new truck, use a new id, such as '}
-          <button className="font-mono text-cctv hover:underline" onClick={() => put({ truckId: next(opts.objectType) })}>
+          {d.vehicleId} is already in the twin
+          {opts.feed === 'demo' ? ': it is one of the simulated vehicles, and the simulator and the demo tracker would both move it. Use a new id, such as ' : '. The tracker will update that vehicle. For a new vehicle, use a new id, such as '}
+          <button className="font-mono text-cctv hover:underline" onClick={() => put({ vehicleId: next(opts.objectType) })}>
             {next(opts.objectType)}
           </button>
           .
@@ -346,7 +363,7 @@ function TruckStep({ opts, set, trucks, next, samples }: StepProps & { trucks: {
       )}
       {opts.feed === 'demo' && (
         <Note tone="info">
-          The demo tracker drives the route of {d.follow ?? 'DT-05'}, 40 s behind it, so {d.truckId || 'the new truck'} uses the site’s real roads.
+          The demo tracker drives the route of {d.follow || 'a loop round the site'}, 40 s behind it, so {d.vehicleId || 'the new vehicle'} uses the site’s real roads.
         </Note>
       )}
     </section>
@@ -363,7 +380,7 @@ function ValuesStep({ opts, set, samples }: StepProps & { samples: Envelope[] })
   const skip = opts.skip ?? {};
   return (
     <section>
-      <H title="What the values mean" sub={<>Each value in the tracker’s message goes to a property of the {type?.label.toLowerCase() ?? 'truck'}. These are matched for you; untick any you don’t want. The GPS position is turned into a place on the 3D site using the site’s coordinates.</>} />
+      <H title="What the values mean" sub={<>Each value in the tracker’s message goes to a property of the {type?.label.toLowerCase() ?? 'vehicle'}. These are matched for you; untick any you don’t want. The GPS position is turned into a place on the 3D site using the site’s coordinates.</>} />
       {groups.map((g) => (
         <div key={g} className="mb-4">
           <div className="mb-1.5 text-[11px] uppercase tracking-[0.12em] text-ink-400">{g}</div>
@@ -401,7 +418,7 @@ function AlertsStep({ opts, set }: StepProps) {
   const rules = trackerRules(opts.speedLimitKmh);
   return (
     <section>
-      <H title="When should the twin raise an alert?" sub="Alerts appear in the twin’s alert list and on the truck. Each one closes by itself when the problem ends." />
+      <H title="When should the twin raise an alert?" sub="Alerts appear in the twin’s alert list and on the vehicle. Each one closes by itself when the problem ends." />
       <div className="space-y-2">
         {rules.map((r) => (
           <label key={r.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-ink-700 px-3 py-2.5">
@@ -427,7 +444,7 @@ function AlertsStep({ opts, set }: StepProps) {
   );
 }
 
-function LiveStep({ version, truckId, onClose }: { version: number | null; truckId: string; onClose: () => void }) {
+function LiveStep({ version, vehicleId, onClose }: { version: number | null; vehicleId: string; onClose: () => void }) {
   const report = useStudio((s) => s.report);
   const pub = useStudio((s) => s.published);
   const live = isLive(report);
@@ -445,7 +462,7 @@ function LiveStep({ version, truckId, onClose }: { version: number | null; truck
   const checks = [
     { ok: running, label: 'The twin runs this version', note: running ? `v${pub.version}` : live ? `loading v${pub.version}…` : 'Open the twin: the tracker connects there' },
     { ok: !!st && st.in > 0, label: 'Tracker messages arrive', note: st ? `${st.in.toLocaleString()} received` : 'waiting for the first message' },
-    { ok: !!st && st.written > 0, label: `${truckId} is updated`, note: st ? `${st.written.toLocaleString()} updates${st.dropped ? ` · ${st.dropped} ignored (unknown tracker)` : ''}` : '—' },
+    { ok: !!st && st.written > 0, label: `${vehicleId} is updated`, note: st ? `${st.written.toLocaleString()} updates${st.dropped ? ` · ${st.dropped} ignored (unknown tracker)` : ''}` : '—' },
     { ok: rules.length > 0, label: 'Alerts are watching', note: rules.length ? `${rules.length} rules${opened ? ` · ${opened} raised so far` : ''}` : '—' },
   ];
   return (
@@ -463,14 +480,14 @@ function LiveStep({ version, truckId, onClose }: { version: number | null; truck
           </li>
         ))}
       </ul>
-      <a href={consoleUrl(truckId)} target="twin-console" className="inline-flex items-center gap-1.5 rounded-md bg-amber px-4 py-2 text-[13px] font-medium text-ink-950 hover:bg-amber/90">
-        See {truckId} in the twin <Icon name="external" className="h-3.5 w-3.5" />
+      <a href={consoleUrl(vehicleId)} target="twin-console" className="inline-flex items-center gap-1.5 rounded-md bg-amber px-4 py-2 text-[13px] font-medium text-ink-950 hover:bg-amber/90">
+        See {vehicleId} in the twin <Icon name="external" className="h-3.5 w-3.5" />
       </a>
-      <button onClick={() => (onClose(), useStudio.getState().openObject(truckId))} className="ml-2 inline-flex items-center gap-1.5 rounded-md border border-ink-600 px-4 py-2 text-[13px] text-ink-200 hover:border-ink-500">
+      <button onClick={() => (onClose(), useStudio.getState().openObject(vehicleId))} className="ml-2 inline-flex items-center gap-1.5 rounded-md border border-ink-600 px-4 py-2 text-[13px] text-ink-200 hover:border-ink-500">
         <Icon name="cube" className="h-3.5 w-3.5" /> Find it in Studio: Atlas › Objects
       </button>
       <p className="mt-3 max-w-[640px] text-[12px] leading-relaxed text-ink-400">
-        The twin flies to the truck and opens its card: speed, fuel, coolant, engine speed and load, fault codes and its tracker. If it isn’t there yet, give it a few seconds: the first position arrives with the first message.
+        The twin flies to the vehicle and opens its card: speed, fuel, coolant, engine speed and load, fault codes and its tracker. If it isn’t there yet, give it a few seconds: the first position arrives with the first message.
       </p>
     </section>
   );

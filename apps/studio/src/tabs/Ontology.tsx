@@ -8,8 +8,8 @@ import { feedsOf, unfed, usesOf } from '../lib/model';
 import { useStudio, useWorking } from '../state/studio';
 
 /**
- * Ontology: the business objects the twin knows (trucks, crushers, stockpiles,
- * barges…), their properties and how they show, plus links, actions, KPIs and
+ * Ontology: the business objects the twin knows (vehicles, machines, tanks,
+ * sensors…), their properties and how they show, plus links, actions, KPIs and
  * interfaces. Edits go into the draft; Publish makes them live.
  */
 
@@ -607,7 +607,7 @@ function LinksView() {
   const def = useWorking();
   return (
     <>
-      <Note>How twins relate: which crusher a truck dumps at, which barge a tug tows. Vision and analyses follow these links. Editing arrives with the Pipelines phase.</Note>
+      <Note>How twins relate: which machine feeds which, which vehicle a tracker is in. Vision and analyses follow these links. Editing arrives with the Pipelines phase.</Note>
       <Table
         head={['Link', 'From', 'To', 'Cardinality', 'Found by']}
         rows={def.linkTypes.map((l) => [l.label, typeLabel(def, l.from), typeLabel(def, l.to), l.cardinality, l.resolve.by === 'property' ? <span className="font-mono text-[11px]">{l.resolve.property}</span> : <span className="font-mono text-[11px]">fn {l.resolve.fn}</span>])}
@@ -696,7 +696,7 @@ function InterfacesView() {
   return (
     <>
       <Note>
-        Shared shapes, so one screen or rule works for every type that has them. A rule written for “Located” works for trucks, tugs and barges alike, and for any vehicle type a client adds later.
+        Shared shapes, so one screen or rule works for every type that has them. A rule written for “Located” works for every type that has a position, and for any vehicle type a client adds later.
       </Note>
       <Table
         head={['Interface', 'Requires', 'Implemented by']}

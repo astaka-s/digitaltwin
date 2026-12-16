@@ -843,7 +843,7 @@ function NewTypeForm({ domains, onCancel, onSave }: { domains: string[]; onCance
         <p className="mt-0.5 text-[11.5px] text-ink-400">A kind of asset in the Atlas. It starts with a name and an area; a pipeline adds the rest.</p>
         <label className="mt-3 block">
           <span className="mb-1 block text-[10.5px] uppercase tracking-[0.1em] text-ink-400">Name</span>
-          <input autoFocus className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Water truck" />
+          <input autoFocus className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Water tank" />
         </label>
         <label className="mt-3 block">
           <span className="mb-1 block text-[10.5px] uppercase tracking-[0.1em] text-ink-400">Domain</span>

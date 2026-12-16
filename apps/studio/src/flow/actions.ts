@@ -301,7 +301,7 @@ export function addMenu(): NextStep[] {
     { id: 'type', label: 'Twin type', icon: 'cube', hint: 'a kind of asset in the Atlas', run: { kind: 'new-type' } },
     { id: 'agent', label: 'Site agent', icon: 'server', hint: 'on the Site agents page', run: { kind: 'tab', tab: 'agents' } },
     { id: 'api', label: 'API client', icon: 'plug', hint: 'on the API page', run: { kind: 'tab', tab: 'integrations' } },
-    { id: 'tpl-tracker', label: 'Template: truck GPS tracker', icon: 'gps', hint: 'source, mappings, alerts; step by step', run: { kind: 'dialog', dialog: 'tracker' } },
+    { id: 'tpl-tracker', label: 'Template: vehicle GPS tracker', icon: 'gps', hint: 'source, mappings, alerts; step by step', run: { kind: 'dialog', dialog: 'tracker' } },
     { id: 'tpl-dms', label: 'Template: driver monitoring', icon: 'cctv', hint: 'in-cab camera, operators, fatigue alerts', run: { kind: 'dialog', dialog: 'kit' } },
   ];
 }

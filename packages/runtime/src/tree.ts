@@ -6,7 +6,7 @@ import type { Platform } from './platform';
  * The twin as a file system: every node is an object with properties, and
  * folders hold more nodes.
  *
- *   Vehicles / Haul trucks / HT-15 / GPS Tracker / Location / Position
+ *   Vehicles / Forklifts / FL-15 / GPS Tracker / Location / Position
  *   category   type          asset   device        folder     value
  *
  * Categories and types come from the Atlas; assets and devices are objects;
@@ -15,7 +15,7 @@ import type { Platform } from './platform';
  * property of the asset, with its own properties (unit, limits, source).
  * Values stay on the asset they describe; the package only says where they
  * are filed. Paths use ids, so renaming a label never breaks a link:
- *   vehicles/haul-truck/HT-15/gps-tracker/location/position
+ *   vehicles/forklift/FL-15/gps-tracker/location/position
  */
 
 export type TreeKind = 'root' | 'category' | 'type' | 'object' | 'device' | 'package' | 'folder' | 'point';
@@ -39,7 +39,7 @@ export interface TreeNode {
   /** For a value: shown text and unit. */
   value?: string;
   unit?: string;
-  /** In search results: the folders it is in, by label (Vehicles › Haul trucks › HT-01 › GPS). */
+  /** In search results: the folders it is in, by label (Vehicles › Forklifts › FL-01 › GPS). */
   trail?: string;
 }
 

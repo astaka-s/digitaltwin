@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card } from '../../components/common';
 import { Select } from '../../components/fields';
+import { exampleType } from '../../lib/industry';
 import { useStudio, useWorking } from '../../state/studio';
 
 type Kind = 'card' | 'kpis' | 'table';
@@ -11,9 +12,9 @@ export function EmbedsSection() {
   const report = useStudio((s) => s.report);
   const notify = useStudio((s) => s.notify);
   const [kind, setKind] = useState<Kind>('card');
-  const [type, setType] = useState('haul-truck');
+  const [type, setType] = useState(() => exampleType(def)?.id ?? '');
   const t = def.objectTypes.find((x) => x.id === type);
-  const [id, setId] = useState(report?.samples[type]?.id ?? 'HT-01');
+  const [id, setId] = useState(report?.samples[type]?.id ?? `${type.slice(0, 2).toUpperCase()}-01`);
   const [fields, setFields] = useState<string[]>([]);
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(240);
@@ -43,7 +44,7 @@ export function EmbedsSection() {
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-[12.5px] leading-relaxed text-ink-300">
-        Put a live piece of the twin on another page: one truck's card on the maintenance intranet, the site KPIs on a lobby screen, a table of all pumps in a report. The widget updates itself and needs no code beyond the
+        Put a live piece of the twin on another page: one machine's card on the maintenance intranet, the site KPIs on a lobby screen, a table of all pumps in a report. The widget updates itself and needs no code beyond the
         snippet.
       </p>
       <div className="grid gap-4 lg:grid-cols-[340px_1fr]">

@@ -15,7 +15,7 @@ export const SYSTEMS: { value: CoordSystem; label: string; a: string; b: string 
   { value: 'site', label: 'Site metres', a: 'East', b: 'South' },
   { value: 'utm', label: 'UTM', a: 'Easting', b: 'Northing' },
   { value: 'latlon', label: 'Latitude / longitude', a: 'Lat', b: 'Lon' },
-  { value: 'grid', label: 'Mine grid', a: 'Grid E', b: 'Grid N' },
+  { value: 'grid', label: 'Site grid', a: 'Grid E', b: 'Grid N' },
 ];
 
 /** A coordinate pair in the chosen system, for display and typing. */

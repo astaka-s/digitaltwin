@@ -72,7 +72,7 @@ export interface SpecDims {
 
 export type Render3d =
   | { kind: 'builtin'; ref: string; spec?: SpecDims }
-  /** A model from the Site & 3D library, shared by every object of the type (moving fleets). */
+  /** A model from the Site & 3D library, shared by every object of the type (moving vehicles). */
   | { kind: 'model'; assetId: string; builtin?: string; spec?: SpecDims; scale?: number }
   /** A simple 3D shape standing for each object: a pin, a cabinet, a mast… in a colour. */
   | { kind: 'marker'; shape?: MarkerShape; color?: string; size?: number }
@@ -101,7 +101,7 @@ export interface ObjectTypeDef {
   description?: string;
   icon?: string;
   interfaces?: string[];
-  /** Card title, e.g. "Haul Truck {id}" or "{name}". */
+  /** Card title, e.g. "Pump {id}" or "{name}". */
   titleTemplate: string;
   /** Property holding the model / kind line, the area, the status and the health. */
   kindProperty?: string;
@@ -119,7 +119,7 @@ export interface ObjectTypeDef {
 /**
  * A folder inside an object in the data browser, usually named after the device
  * that measures the values (GPS Tracker, OBD, Driver Camera). Values stay on the
- * object they describe (a truck's coolant is the truck's); the package only says
+ * object they describe (a vehicle's coolant is the vehicle's); the package only says
  * where they are filed. When `device` is set, the folder is that device's object
  * (its IMEI, firmware, last seen) for the object it is installed in.
  */
@@ -654,7 +654,7 @@ export interface VaDetection {
 /**
  * The site's coordinate reference. Scene coordinates are metres from `origin`:
  * x east, z south, y up. Every coordinate typed or imported (lat/lon, UTM, a
- * local mine grid) is converted through it.
+ * local site grid) is converted through it.
  */
 export interface SiteCrsDef {
   datum: 'WGS 84';
@@ -663,8 +663,8 @@ export interface SiteCrsDef {
   hemisphere: 'N' | 'S';
   origin: { easting: number; northing: number; elevation: number };
   /**
-   * A local mine grid, if the site uses one: grid = offset + scale × rotate(utm − anchor).
-   * rotation: degrees from UTM grid north to mine grid north, clockwise.
+   * A local site grid, if the site uses one: grid = offset + scale × rotate(utm − anchor).
+   * rotation: degrees from UTM grid north to site grid north, clockwise.
    */
   localGrid?: { label: string; anchorEasting: number; anchorNorthing: number; gridEasting: number; gridNorthing: number; rotation: number; scale: number };
 }
@@ -831,7 +831,7 @@ export interface Envelope<T = Record<string, unknown>> {
   source: string;
   /** Stream id within the source. */
   type: string;
-  /** Entity the record is about, if any (truck id, sensor tag…). */
+  /** Entity the record is about, if any (asset id, sensor tag…). */
   subject?: string;
   /** Device / event time, ms since epoch. */
   time: number;
@@ -917,7 +917,7 @@ export interface ConnectorManifest {
 export const AGENT_VERSION = '0.7.0';
 
 /**
- * A program installed on the mine or port network (Docker) that reads local
+ * A program installed on the site network (Docker) that reads local
  * systems: PLCs over OPC UA and Modbus, plant databases, cameras. It only
  * dials out, to the relay; nothing on site has to accept connections.
  */
@@ -1015,4 +1015,93 @@ export interface FoundCamera {
   name?: string;
   hardware?: string;
   location?: string;
+}
+
+// ───────────────────────── industry vocabulary ─────────────────────────
+
+/** Where a recipe sits in the Add catalogue. */
+export type RecipeGroup = 'Vehicles' | 'Equipment' | 'Sensors' | 'IT & network' | 'Safety' | 'People';
+
+/** How the twin hears from what is being added, in the user's words. */
+export type RecipeConnect =
+  /** Paste one line on the machine (servers). */
+  | { kind: 'line'; what: string }
+  /** Type the gateway's address into the device (trackers, sensors, AI boxes). */
+  | { kind: 'device'; ask: { label: string; placeholder: string; hint: string }; settings: [string, string][]; where: string }
+  /** The site gateway reads it on the site network: only its address is asked. */
+  | { kind: 'read'; ask: { label: string; placeholder: string; hint: string }; found: string }
+  /** People enter it. */
+  | { kind: 'people'; how: 'list' | 'form'; ask: string };
+
+/** A value on a recipe's card (the preview simulates it around `base`). */
+export interface RecipeValue {
+  label: string;
+  unit?: string;
+  base: number;
+  jitter: number;
+  decimals?: number;
+  warn?: number;
+}
+
+/**
+ * A ready-made kind of thing to add: everything the twin needs (connection,
+ * type, card, alerts, 3D look), so the user answers only what, where and how
+ * we hear from it.
+ */
+export interface AddRecipe {
+  id: string;
+  group: RecipeGroup;
+  label: string;
+  icon: string;
+  about: string;
+  keywords: string[];
+  /** Id prefix for the suggested asset id. */
+  prefix: string;
+  /** Moves with its GPS (else: a fixed place on the map). */
+  moves: boolean;
+  connect: RecipeConnect;
+  values: RecipeValue[];
+  alerts: string[];
+  look: string;
+  /** What an engineer finds under Customize. */
+  makes: string[];
+  /** The usual reason it does not show up, and the fix, in one sentence. */
+  trouble: string;
+}
+
+/** A named place on the site to put an asset near (site metres). */
+export interface Landmark {
+  label: string;
+  x: number;
+  z: number;
+}
+
+/**
+ * The words of one industry. Studio itself speaks in general terms (asset,
+ * vehicle, equipment, site); an industry package adds its own words here, so
+ * the same Studio serves a mine, a port, a factory or a farm.
+ */
+export interface IndustryVocabulary {
+  /** The industry, as shown to people ("Coal mining"). */
+  industry: string;
+  /** Extra search synonyms; the first word of each group names it. */
+  synonyms: string[][];
+  /** Search examples shown before anything is typed. */
+  examples: string[];
+  /** The search box's hint, e.g. "integrate a dump truck OBD". */
+  searchHint: string;
+  /** A few of its things, for help text: "trucks, crushers, barges". */
+  thingsExample: string;
+  /** Recipes for this industry's own things, added to the general ones. */
+  recipes: AddRecipe[];
+  /** Named places on the site. */
+  landmarks: Landmark[];
+  /** Areas of the site that cameras and assets are filed under (id is what a camera's `zone` holds). */
+  areas: { id: string; label: string }[];
+  /** Types people drive or operate besides those with the vehicle interface (excavators, loaders). */
+  drivenTypes: string[];
+  /** How this industry prefixes asset ids, per type (haul-truck → HT gives HT-01). */
+  idPrefixes: Record<string, string>;
+  /** Vehicle types with an OBD-II port (road vehicles); the others are read over J1939. */
+  obdTypes: string[];
 }

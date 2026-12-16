@@ -5,6 +5,7 @@ import { deliver, EVENT_TYPES, eventMatches, type RuntimeReport } from '@platfor
 import { Icon } from '@platform/ui';
 import { ago, Button, Card, Chip, Dot, Empty } from '../../components/common';
 import { NumIn } from '../../components/fields';
+import { exampleType } from '../../lib/industry';
 import { env, secrets } from '../../lib/sources';
 import { useStudio, useWorking, WORKSPACE } from '../../state/studio';
 import { ExprInput } from '../pipelines/editors';
@@ -14,7 +15,7 @@ import { integrationsOf } from './ApiSection';
 export function sampleEvent(type: EventType, def: PackageDef, report: RuntimeReport | null, objectType?: string): PlatformEvent {
   const pick = (t: string) => report?.samples[t];
   const alert = pick('alert');
-  const tt = objectType ?? (type.startsWith('alert') ? 'alert' : 'haul-truck');
+  const tt = objectType ?? (type.startsWith('alert') ? 'alert' : (exampleType(def)?.id ?? 'alert'));
   const s = pick(tt) ?? { id: `${tt.toUpperCase().slice(0, 2)}-01`, props: {} };
   const t = def.objectTypes.find((x) => x.id === tt);
   const leveled = t?.properties.find((p) => p.thresholds);

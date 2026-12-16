@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Discovery, Envelope, PackageDef, PublishedVersion } from '@platform/contracts';
 import { BrowserRegistryStorage, onRuntimeReport, readRuntimeReport, Registry, type RuntimeReport } from '@platform/runtime';
-import { coalMining, functions } from '@platform/coal-mining';
+import { INDUSTRY_FUNCTIONS, INDUSTRY_PACKAGE } from '../lib/industry';
 
 /**
  * Studio state: the workspace registry (published versions + one draft that
@@ -11,9 +11,9 @@ import { coalMining, functions } from '@platform/coal-mining';
 
 export const WORKSPACE = 'block-a';
 export const WORKSPACE_LABEL = 'Block A · Pit-to-Port';
-export const registry = new Registry(new BrowserRegistryStorage(WORKSPACE), coalMining);
+export const registry = new Registry(new BrowserRegistryStorage(WORKSPACE), INDUSTRY_PACKAGE);
 /** Function ids the installed packages provide (for derived properties and status levels). */
-export const FUNCTION_IDS = Object.keys(functions).sort();
+export const FUNCTION_IDS = Object.keys(INDUSTRY_FUNCTIONS).sort();
 
 export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'objects' | 'site3d' | 'rules' | 'integrations';
 
@@ -52,7 +52,7 @@ interface StudioState {
   /** The object picked on the Objects page (#objects/<id>). */
   objectFocus: string | null;
   openObject: (id: string | null) => void;
-  /** What a dialog opened from search starts with (a name, a kind, a truck type); read once. */
+  /** What a dialog opened from search starts with (a name, a kind, a vehicle type); read once. */
   seed: DialogSeed | null;
   /** The twin type whose look in Vision is being edited, if any. */
   displayType: string | null;

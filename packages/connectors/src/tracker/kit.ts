@@ -3,8 +3,8 @@ import { slug } from '../common';
 import { TRACKER_STREAM } from './feed';
 
 /**
- * Truck GPS tracker kit: a tracker in a truck (GPS plus OBD-II / J1939 engine
- * data) becomes a truck in the twin, moving on the 3D site with its engine
+ * Vehicle GPS tracker kit: a tracker in a vehicle (GPS plus OBD-II / J1939 engine
+ * data) becomes a vehicle in the twin, moving on the 3D site with its engine
  * values on its card and alerts when something is wrong. Applying it changes
  * the draft only; it is reviewed and published like any other change.
  */
@@ -14,9 +14,9 @@ export type TrackerFeedKind = 'demo' | 'mqtt';
 export interface TrackerDevice {
   /** Tracker IMEI (the `ident` of its messages). */
   imei: string;
-  /** The truck's id in the twin, e.g. DT-21. */
-  truckId: string;
-  /** Demo only: the simulated truck whose route it drives. */
+  /** The vehicle's id in the twin, e.g. VH-21. */
+  vehicleId: string;
+  /** Demo only: the simulated vehicle whose route it drives. */
   follow?: string;
 }
 
@@ -24,7 +24,7 @@ export interface TrackerKitOptions {
   feed: TrackerFeedKind;
   /** MQTT: url, username, password, topic. */
   settings?: Record<string, unknown>;
-  /** The truck type: coal-tipper or haul-truck. */
+  /** The vehicle type the trackers are in (a type with the vehicle interface). */
   objectType: string;
   devices: TrackerDevice[];
   speedLimitKmh: number;
@@ -34,13 +34,15 @@ export interface TrackerKitOptions {
   skip?: Record<string, boolean>;
 }
 
-export const TRACKER_SOURCE = 'truck-trackers';
+export const TRACKER_SOURCE = 'gps-trackers';
+/** The source id earlier versions used; applying the kit replaces it. */
+export const LEGACY_TRACKER_SOURCE = 'truck-trackers';
 export const TRACKER_INTERFACE = 'gps-tracked';
 export const TRACKER_TOPIC = 'trackers/+/telemetry';
 
 const p = (id: string, label: string, type: PropertyDef['type'], o: Partial<PropertyDef> = {}): PropertyDef => ({ id, label, type, systemOfRecord: 'sensor', ...o });
 
-/** Properties a tracker adds to a truck (besides position, speed, heading, fuel and coolant, which trucks have). */
+/** Properties a tracker adds to a vehicle (besides position, speed, heading, fuel and coolant, which vehicles have). */
 export const TRACKER_PROPERTIES: PropertyDef[] = [
   p('trackerId', 'Tracker IMEI', 'string'),
   p('ignition', 'Ignition', 'boolean'),
@@ -57,11 +59,11 @@ export const TRACKER_PROPERTIES: PropertyDef[] = [
 export const TRACKER_INTERFACE_DEF: InterfaceDef = {
   id: TRACKER_INTERFACE,
   label: 'GPS tracker',
-  description: 'Trucks with a GPS tracker on their diagnostics port (OBD-II / J1939).',
+  description: 'Vehicles with a GPS tracker on their diagnostics port (OBD-II / J1939).',
   properties: TRACKER_PROPERTIES.map((x) => x.id),
 };
 
-/** The tracker itself: an object of its own, installed in a truck. */
+/** The tracker itself: an object of its own, installed in a vehicle. */
 export const TRACKER_DEVICE = 'gps-tracker';
 export const TRACKER_DEVICE_DEF: ObjectTypeDef = {
   id: TRACKER_DEVICE,
@@ -90,10 +92,10 @@ export const TRACKER_PACKAGES: DataPackageDef[] = [
   { id: 'obd', label: 'OBD', description: 'Engine data from the diagnostics port, read by the tracker', appliesTo: [TRACKER_INTERFACE], presentWhen: 'trackerId', replaces: ['engine'], folders: [{ folder: '', properties: ['engineRpm', 'engineLoad', 'engineTemp', 'fuel', 'batteryV', 'odometerKm', 'ignition'] }, { folder: 'Faults', properties: ['dtcCount', 'dtcCodes'] }] },
 ];
 
-/** Tracker field → truck property, as the wizard shows them. `path` is in the message; `via` explains a conversion. */
+/** Tracker field → vehicle property, as the wizard shows them. `path` is in the message; `via` explains a conversion. */
 export const TRACKER_FIELDS: { path: string; property: string; label: string; via?: string; group: 'Location' | 'Engine' | 'Tracker' }[] = [
   { path: 'pos', property: 'position', label: 'Position on the site', via: 'site(latitude, longitude): GPS to site metres', group: 'Location' },
-  { path: 'dir', property: 'direction', label: 'Direction the truck faces', via: 'from the heading', group: 'Location' },
+  { path: 'dir', property: 'direction', label: 'Direction the vehicle faces', via: 'from the heading', group: 'Location' },
   { path: 'position.latitude', property: 'lat', label: 'Latitude', group: 'Location' },
   { path: 'position.longitude', property: 'lon', label: 'Longitude', group: 'Location' },
   { path: 'position.speed', property: 'speedKmh', label: 'Speed (km/h)', group: 'Location' },
@@ -114,15 +116,15 @@ export const TRACKER_FIELDS: { path: string; property: string; label: string; vi
   { path: 'moveState', property: 'status', label: 'Status (moving or idle)', via: 'idle under 1 km/h', group: 'Tracker' },
 ];
 
-/** Rules watch only trucks that have a tracker (the type may also hold trucks without one). */
+/** Rules watch only vehicles that have a tracker (the type may also hold vehicles without one). */
 const tracked = '!isEmpty(trackerId)';
 
 export function trackerRules(limit: number): (RuleDef & { blurb: string })[] {
   return [
-    { id: 'trk-overspeed', label: 'Truck over the speed limit', blurb: `Speed above ${limit} km/h for 5 s`, objectType: TRACKER_INTERFACE, when: `${tracked} && speedKmh > ${limit}`, forSeconds: 5, severity: 'warning', autoClear: true, enabled: true, message: `{id} is doing {speedKmh} km/h (limit ${limit} km/h).` },
+    { id: 'trk-overspeed', label: 'Over the speed limit', blurb: `Speed above ${limit} km/h for 5 s`, objectType: TRACKER_INTERFACE, when: `${tracked} && speedKmh > ${limit}`, forSeconds: 5, severity: 'warning', autoClear: true, enabled: true, message: `{id} is doing {speedKmh} km/h (limit ${limit} km/h).` },
     { id: 'trk-overheat', label: 'Engine overheating', blurb: 'Coolant 105 °C or more for 10 s', objectType: TRACKER_INTERFACE, when: `${tracked} && engineTemp >= 105`, forSeconds: 10, severity: 'critical', autoClear: true, enabled: true, message: '{id} coolant at {engineTemp} °C ({dtcCodes}). Stop safely and let the engine idle down.' },
     { id: 'trk-fault', label: 'Engine fault code', blurb: 'The engine reports a fault code', objectType: TRACKER_INTERFACE, when: `${tracked} && dtcCount > 0`, forSeconds: 10, severity: 'warning', autoClear: true, enabled: true, message: '{id} reports {dtcCodes}. Book it in with maintenance.' },
-    { id: 'trk-lowfuel', label: 'Low fuel', blurb: 'Fuel under 15 % for 30 s', objectType: TRACKER_INTERFACE, when: `${tracked} && fuel < 15`, forSeconds: 30, severity: 'info', autoClear: true, enabled: true, message: '{id} is down to {fuel} % fuel. Send it to the fuel bay.' },
+    { id: 'trk-lowfuel', label: 'Low fuel', blurb: 'Fuel under 15 % for 30 s', objectType: TRACKER_INTERFACE, when: `${tracked} && fuel < 15`, forSeconds: 30, severity: 'info', autoClear: true, enabled: true, message: '{id} is down to {fuel} % fuel. Send it to refuel.' },
   ];
 }
 
@@ -130,11 +132,11 @@ export function trackerRules(limit: number): (RuleDef & { blurb: string })[] {
 export const trackerStream = (opts: TrackerKitOptions) => (opts.feed === 'mqtt' ? slug(String(opts.settings?.topics ?? TRACKER_TOPIC)) : TRACKER_STREAM.id);
 
 export function trackerSource(opts: TrackerKitOptions, crs?: unknown): SourceDef {
-  const base = { id: TRACKER_SOURCE, owner: 'Fleet', location: 'Trackers in the trucks', system: 'sensor' as const, enabled: true };
+  const base = { id: TRACKER_SOURCE, owner: 'Fleet', location: 'Trackers in the vehicles', system: 'sensor' as const, enabled: true };
   if (opts.feed === 'mqtt')
     return {
       ...base,
-      label: 'Truck GPS trackers (MQTT)',
+      label: 'Vehicle GPS trackers (MQTT)',
       connector: 'mqtt',
       runsOn: 'browser',
       streams: [{ ...TRACKER_STREAM, id: trackerStream(opts), label: String(opts.settings?.topics ?? TRACKER_TOPIC) }],
@@ -142,38 +144,38 @@ export function trackerSource(opts: TrackerKitOptions, crs?: unknown): SourceDef
     };
   return {
     ...base,
-    label: 'Truck GPS trackers (demo)',
+    label: 'Vehicle GPS trackers (demo)',
     connector: 'gps-tracker-demo',
     runsOn: 'browser',
     streams: [TRACKER_STREAM],
-    settings: { devices: opts.devices.map((d) => d.imei).join(', '), follow: opts.devices.map((d) => d.follow ?? 'DT-05').join(', '), lagSeconds: 40, faults: 1, crs: crs ? JSON.stringify(crs) : '' },
+    settings: { devices: opts.devices.map((d) => d.imei).join(', '), follow: opts.devices.map((d) => d.follow ?? '').join(', '), lagSeconds: 40, faults: 1, crs: crs ? JSON.stringify(crs) : '' },
   };
 }
 
 const quote = (s: string) => JSON.stringify(s);
 
 export function trackerMapping(opts: TrackerKitOptions): MappingDef {
-  // IMEI → truck id, as one expression: ident == "A" ? "DT-21" : ident == "B" ? "DT-22" : ""
-  const lookup = opts.devices.reduceRight((rest, d) => `ident == ${quote(d.imei)} ? ${quote(d.truckId)} : ${rest}`, '""');
+  // IMEI → vehicle id, as one expression: ident == "A" ? "DT-21" : ident == "B" ? "DT-22" : ""
+  const lookup = opts.devices.reduceRight((rest, d) => `ident == ${quote(d.imei)} ? ${quote(d.vehicleId)} : ${rest}`, '""');
   return {
     id: `${TRACKER_SOURCE}-telemetry`,
-    label: 'Tracker messages → trucks',
+    label: 'Tracker messages → vehicles',
     source: TRACKER_SOURCE,
     stream: trackerStream(opts),
     objectType: opts.objectType,
-    key: { from: 'field', path: 'truck' },
+    key: { from: 'field', path: 'vehicle' },
     mode: 'upsert',
     computed: [
-      { path: 'truck', expr: lookup, description: 'Which truck the tracker is in (by IMEI)' },
+      { path: 'vehicle', expr: lookup, description: 'Which vehicle the tracker is in (by IMEI)' },
       { path: 'pos', expr: 'site(position.latitude, position.longitude, position.altitude)', description: 'GPS to site metres' },
-      { path: 'dir', expr: 'headingDir(position.direction)', description: 'Heading to the direction the 3D truck faces' },
+      { path: 'dir', expr: 'headingDir(position.direction)', description: 'Heading to the direction the 3D vehicle faces' },
       { path: 'speedMs', expr: 'position.speed / 3.6' },
       { path: 'dtcCount', expr: 'len(dtc)' },
       { path: 'dtcText', expr: 'if(len(dtc) > 0, join(dtc, ", "), "none")' },
       { path: 'moveState', expr: 'position.speed < 1 ? "idle" : "ok"' },
     ],
     checks: [
-      { id: 'known-tracker', label: 'Tracker is in a known truck', path: 'truck', kind: 'expr', expr: 'value != ""', onFail: 'drop' },
+      { id: 'known-tracker', label: 'Tracker is in a known vehicle', path: 'vehicle', kind: 'expr', expr: 'value != ""', onFail: 'drop' },
       { id: 'gps-fix', label: 'GPS fix is valid (0, 0 means no fix)', path: 'pos', kind: 'required', onFail: 'skip-field' },
       { id: 'lat-fix', label: 'Latitude is a real fix', path: 'position.latitude', kind: 'expr', expr: 'value != 0', onFail: 'skip-field' },
       { id: 'lon-fix', label: 'Longitude is a real fix', path: 'position.longitude', kind: 'expr', expr: 'value != 0', onFail: 'skip-field' },
@@ -186,9 +188,9 @@ export function trackerMapping(opts: TrackerKitOptions): MappingDef {
   };
 }
 
-/** Each tracker as a device object, installed in its truck. */
+/** Each tracker as a device object, installed in its vehicle. */
 export function trackerDeviceMapping(opts: TrackerKitOptions): MappingDef {
-  const truck = trackerMapping(opts).computed!.find((c) => c.path === 'truck')!;
+  const vehicle = trackerMapping(opts).computed!.find((c) => c.path === 'vehicle')!;
   return {
     id: `${TRACKER_SOURCE}-devices`,
     label: 'Tracker messages → trackers',
@@ -197,11 +199,11 @@ export function trackerDeviceMapping(opts: TrackerKitOptions): MappingDef {
     objectType: TRACKER_DEVICE,
     key: { from: 'field', path: 'device' },
     mode: 'upsert',
-    computed: [truck, { path: 'device', expr: 'concat("GPS-", ident)', description: 'The tracker’s object id' }],
-    checks: [{ id: 'known-tracker', label: 'Tracker is in a known truck', path: 'truck', kind: 'expr', expr: 'value != ""', onFail: 'drop' }],
+    computed: [vehicle, { path: 'device', expr: 'concat("GPS-", ident)', description: 'The tracker’s object id' }],
+    checks: [{ id: 'known-tracker', label: 'Tracker is in a known vehicle', path: 'vehicle', kind: 'expr', expr: 'value != ""', onFail: 'drop' }],
     fields: [
       { property: 'imei', path: 'ident' },
-      { property: 'installedIn', path: 'truck' },
+      { property: 'installedIn', path: 'vehicle' },
       { property: 'lastSeen', path: 'timestamp' },
       { property: 'satellites', path: 'position.satellites' },
       { property: 'gpsFix', path: 'position.valid' },
@@ -212,14 +214,14 @@ export function trackerDeviceMapping(opts: TrackerKitOptions): MappingDef {
 
 /** Why the kit cannot be applied, if it cannot. */
 export function trackerKitBlocked(def: PackageDef, opts: TrackerKitOptions): string | null {
-  if (!def.objectTypes.some((t) => t.id === opts.objectType)) return 'Choose the kind of truck.';
+  if (!def.objectTypes.some((t) => t.id === opts.objectType)) return 'Choose the kind of vehicle.';
   if (!opts.devices.length) return 'Add at least one tracker.';
   for (const d of opts.devices) {
-    if (!/^[A-Za-z0-9_-]{2,40}$/.test(d.truckId.trim())) return `Truck id “${d.truckId}” must be 2–40 letters, digits, - or _.`;
-    if (!d.imei.trim()) return `Enter the tracker IMEI for ${d.truckId}.`;
+    if (!/^[A-Za-z0-9_-]{2,40}$/.test(d.vehicleId.trim())) return `Vehicle id “${d.vehicleId}” must be 2–40 letters, digits, - or _.`;
+    if (!d.imei.trim()) return `Enter the tracker IMEI for ${d.vehicleId}.`;
   }
-  const dupe = opts.devices.find((d, i) => opts.devices.findIndex((x) => x.truckId === d.truckId || x.imei === d.imei) !== i);
-  if (dupe) return `${dupe.truckId} or its IMEI is used twice.`;
+  const dupe = opts.devices.find((d, i) => opts.devices.findIndex((x) => x.vehicleId === d.vehicleId || x.imei === d.imei) !== i);
+  if (dupe) return `${dupe.vehicleId} or its IMEI is used twice.`;
   if (opts.feed === 'mqtt' && !String(opts.settings?.url ?? '').trim()) return 'Enter the broker address.';
   return null;
 }
@@ -229,8 +231,14 @@ export function applyTrackerKit(input: PackageDef, opts: TrackerKitOptions): { d
   const def: PackageDef = structuredClone(input);
   const changes: string[] = [];
   const src = trackerSource(opts, def.site?.crs);
-  const had = def.sources.some((s) => s.id === TRACKER_SOURCE);
-  def.sources = had ? def.sources.map((s) => (s.id === TRACKER_SOURCE ? src : s)) : [...def.sources, src];
+  // An earlier version's tracker source (same trackers, older id) is replaced too.
+  const legacy = def.sources.some((s) => s.id === LEGACY_TRACKER_SOURCE);
+  if (legacy) {
+    def.sources = def.sources.filter((s) => s.id !== LEGACY_TRACKER_SOURCE);
+    def.mappings = def.mappings.filter((m) => m.source !== LEGACY_TRACKER_SOURCE);
+  }
+  const had = legacy || def.sources.some((s) => s.id === TRACKER_SOURCE);
+  def.sources = def.sources.some((s) => s.id === TRACKER_SOURCE) ? def.sources.map((s) => (s.id === TRACKER_SOURCE ? src : s)) : [...def.sources, src];
   changes.push(`${had ? 'Updated' : 'Added'} the data source “${src.label}”`);
 
   if (!def.interfaces.some((i) => i.id === TRACKER_INTERFACE)) def.interfaces.push(TRACKER_INTERFACE_DEF);
@@ -249,8 +257,8 @@ export function applyTrackerKit(input: PackageDef, opts: TrackerKitOptions): { d
   const m = trackerMapping(opts);
   const dm = trackerDeviceMapping(opts);
   def.mappings = [...def.mappings.filter((x) => x.id !== m.id && x.id !== dm.id), m, dm];
-  changes.push(`Messages update ${opts.devices.map((d) => d.truckId).join(', ')} (matched by tracker IMEI; GPS converted to site positions)`);
-  changes.push(`Each tracker becomes a device object installed in its truck (IMEI, last seen, GPS fix); in the data browser: ${opts.devices[0]?.truckId ?? 'the truck'} › GPS Tracker and OBD`);
+  changes.push(`Messages update ${opts.devices.map((d) => d.vehicleId).join(', ')} (matched by tracker IMEI; GPS converted to site positions)`);
+  changes.push(`Each tracker becomes a device object installed in its vehicle (IMEI, last seen, GPS fix); in the data browser: ${opts.devices[0]?.vehicleId ?? 'the vehicle'} › GPS Tracker and OBD`);
 
   const rules = trackerRules(opts.speedLimitKmh).map(({ blurb: _b, ...r }) => ({ ...r, enabled: opts.rules[r.id] ?? true }));
   def.rules = [...(def.rules ?? []).filter((r) => !rules.some((x) => x.id === r.id)), ...rules];

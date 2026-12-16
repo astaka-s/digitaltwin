@@ -78,5 +78,5 @@ export const FENCE_KINDS = [
 
 export const FENCE_COLOUR = { exclusion: '#ff453a', speed: '#ffb020', area: '#33d1ff' } as const;
 
-/** Fleet types the twin draws as moving vehicles (a library model can replace the built-in one). */
-export const FLEET_TYPES = ['haul-truck', 'coal-tipper'];
+/** Types the twin draws as moving vehicles (a library model can replace the built-in one). */
+export { vehicleTypes } from './industry';

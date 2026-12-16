@@ -3,6 +3,7 @@ import type { ApiClientDef, IntegrationsDef, PackageDef } from '@platform/contra
 import { callBrowserApi, graphqlSdl, odataMetadata, openApi, sha256Hex, typescriptClient, type ApiResponse } from '@platform/runtime';
 import { Icon } from '@platform/ui';
 import { Button, Card, Chip, when } from '../../components/common';
+import { exampleType } from '../../lib/industry';
 import { isLive, useStudio, useWorking, WORKSPACE } from '../../state/studio';
 
 export const integrationsOf = (d: PackageDef): IntegrationsDef => (d.integrations ??= { apiClients: [], webhooks: [] });
@@ -210,16 +211,30 @@ function NewClient({ onDone }: { onDone: (c: ApiClientDef | null, key: string) =
   );
 }
 
-const PRESETS = [
-  { label: 'Trucks low on fuel', method: 'GET', path: '/v1/objects/haul-truck?filter=fuel < 40&fields=fuel,speedKmh,status' },
-  { label: 'One truck', method: 'GET', path: '/v1/objects/haul-truck/HT-01' },
-  { label: 'Site KPIs', method: 'GET', path: '/v1/kpis' },
-  { label: 'Where a value comes from', method: 'GET', path: '/v1/objects/haul-truck/HT-01/lineage/payload' },
-  { label: 'Open alerts', method: 'GET', path: '/v1/objects/alert?filter=status == "open"&fields=title,severity,entityId' },
-  { label: 'Twin types', method: 'GET', path: '/v1/types' },
-] as const;
+/** Example calls, on a type of this definition and a live object of it when Vision runs. */
+function presets(def: PackageDef, sampleId?: string): { label: string; method: 'GET' | 'POST'; path: string }[] {
+  const t = exampleType(def);
+  if (!t) return [{ label: 'Twin types', method: 'GET', path: '/v1/types' }];
+  const nums = t.properties.filter((p) => p.type === 'number' || p.type === 'integer');
+  const n = nums.find((p) => p.thresholds) ?? nums[0];
+  const id = sampleId ?? `${t.id.slice(0, 2).toUpperCase()}-01`;
+  const plural = t.plural.charAt(0).toUpperCase() + t.plural.slice(1);
+  return [
+    n
+      ? { label: `${plural} by ${n.label.toLowerCase()}`, method: 'GET', path: `/v1/objects/${t.id}?filter=${n.id} < ${n.thresholds?.warn ?? 40}&fields=${nums.slice(0, 3).map((p) => p.id).join(',')}` }
+      : { label: plural, method: 'GET', path: `/v1/objects/${t.id}` },
+    { label: `One ${t.label.toLowerCase()}`, method: 'GET', path: `/v1/objects/${t.id}/${id}` },
+    { label: 'Site KPIs', method: 'GET', path: '/v1/kpis' },
+    ...(n ? [{ label: 'Where a value comes from', method: 'GET' as const, path: `/v1/objects/${t.id}/${id}/lineage/${n.id}` }] : []),
+    { label: 'Open alerts', method: 'GET', path: '/v1/objects/alert?filter=status == "open"&fields=title,severity,entityId' },
+    { label: 'Twin types', method: 'GET', path: '/v1/types' },
+  ];
+}
 
 function TryIt() {
+  const def = useWorking();
+  const report = useStudio((s) => s.report);
+  const PRESETS = useMemo(() => presets(def, report?.samples[exampleType(def)?.id ?? '']?.id), [def, report]);
   const [key, setKey] = useState(sessionKey);
   const [method, setMethod] = useState<'GET' | 'POST'>('GET');
   const [path, setPath] = useState<string>(PRESETS[0].path);

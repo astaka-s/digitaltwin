@@ -6,6 +6,7 @@ import { Button, Chip, sampleText } from '../components/common';
 import { SchemaForm } from '../components/SchemaForm';
 import { consoleUrl, StagePills } from '../components/Journey';
 import { check } from '../lib/check';
+import { drivenTypes, VOCABULARY } from '../lib/industry';
 import { discoverSource, manifestOf, testSource } from '../lib/sources';
 import { isLive, useStudio, useWorking } from '../state/studio';
 
@@ -36,11 +37,12 @@ export function DmsKitDialog({ onClose }: { onClose: () => void }) {
   const existing = working.sources.find((s) => s.id.startsWith('driver-monitoring'));
   const [step, setStep] = useState<Step>(existing ? 'Live' : 'Source');
   const [published, setPublished] = useState<number | null>(null);
-  const vehicleTypes = working.objectTypes.filter((t) => t.interfaces?.includes('vehicle') || ['excavator', 'wheel-loader', 'dozer', 'grader'].includes(t.id));
+  const vehicleTypes = drivenTypes(working);
   const [opts, setOpts] = useState<DmsKitOptions>({
     feed: 'demo',
     settings: {},
     objectTypes: vehicleTypes.map((t) => t.id),
+    obdTypes: VOCABULARY.obdTypes,
     minConfidence: 0.6,
     rules: Object.fromEntries(DMS_RULES.map((r) => [r.id, { enabled: r.enabled, severity: r.severity }])),
   });
@@ -73,7 +75,7 @@ export function DmsKitDialog({ onClose }: { onClose: () => void }) {
           </div>
           <div>
             <h2 className="text-[14px] font-semibold">Driver behaviour monitoring</h2>
-            <p className="text-[11.5px] text-ink-400">In-cab cameras (drowsiness, microsleep, phone, smoking, seatbelt) and engine data (OBD-II / J1939) for trucks and machines, with operators and alerts.</p>
+            <p className="text-[11.5px] text-ink-400">In-cab cameras (drowsiness, microsleep, phone, smoking, seatbelt) and engine data (OBD-II / J1939) for vehicles and machines, with operators and alerts.</p>
           </div>
           <button onClick={onClose} className="ml-auto self-start text-ink-400 hover:text-ink-100" aria-label="Close">
             <Icon name="close" />
@@ -439,7 +441,7 @@ function LiveStep({ version, openSource }: { version: number | null; onDone: () 
   const stat = (id: string) => report?.pipelines?.[id];
   const ruleStats = Object.entries(report?.rules ?? {}).filter(([id]) => DMS_RULES.some((r) => r.id === id));
   const opened = ruleStats.reduce((n, [, s]) => n + s.opened, 0);
-  const vehicle = (['haul-truck', 'coal-tipper', 'excavator'] as const).map((t) => report?.samples[t]).find((s) => s && s.props.driverState !== undefined);
+  const vehicle = drivenTypes(def).map((t) => report?.samples[t.id]).find((s) => s && s.props.driverState !== undefined);
   const checks: { ok: boolean; label: string; note: string }[] = [
     { ok: running, label: 'Vision runs this version', note: running ? `v${pub.version}` : live ? `loading v${pub.version}…` : 'Open Vision: the feed starts there' },
     ...maps.map((m) => {

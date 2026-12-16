@@ -1,57 +1,19 @@
+import type { AddRecipe, RecipeConnect, RecipeGroup } from '@platform/contracts';
+import { VOCABULARY } from '../lib/industry';
+
 /**
  * Mock-up of the simpler Add flow: the things people add, by what they are.
- * Each recipe holds everything the twin needs (connection, type, card,
- * alerts, 3D look), so the user answers only: what, where, how we hear
- * from it. Pure data; nothing here talks to a device.
+ * The general recipes are here; the industry package adds its own (mining
+ * adds dump trucks and crushers). Pure data; nothing here talks to a device.
  */
 
-export type Group = 'Vehicles' | 'Plant' | 'Sensors' | 'IT & network' | 'Safety' | 'People';
-export const GROUPS: Group[] = ['Vehicles', 'Plant', 'Sensors', 'IT & network', 'Safety', 'People'];
+export type Recipe = AddRecipe;
+export type Group = RecipeGroup;
+export const GROUPS: Group[] = ['Vehicles', 'Equipment', 'Sensors', 'IT & network', 'Safety', 'People'];
 
-/** How we hear from it, in the user's words. */
-export type Connect =
-  /** Paste one line on the machine (servers). */
-  | { kind: 'line'; what: string }
-  /** Type our address into the device (trackers, sensors, AI boxes). */
-  | { kind: 'device'; ask: { label: string; placeholder: string; hint: string }; settings: [string, string][]; where: string }
-  /** We read it on the site network: only its address. */
-  | { kind: 'read'; ask: { label: string; placeholder: string; hint: string }; found: string }
-  /** People enter it. */
-  | { kind: 'people'; how: 'list' | 'form'; ask: string };
-
-export interface Value {
-  label: string;
-  unit?: string;
-  base: number;
-  jitter: number;
-  decimals?: number;
-  warn?: number;
-}
-
-export interface Recipe {
-  id: string;
-  group: Group;
-  label: string;
-  icon: string;
-  about: string;
-  keywords: string[];
-  /** Id prefix for the suggested object id. */
-  prefix: string;
-  /** Moves with its GPS (else: a fixed place on the map). */
-  moves: boolean;
-  connect: Connect;
-  values: Value[];
-  alerts: string[];
-  look: string;
-  /** What the engineer finds under Customize. */
-  makes: string[];
-  /** The usual reason it does not show up, and the fix, in one sentence. */
-  trouble: string;
-}
-
-const tracker = (product: string): Connect => ({
+const tracker = (product: string): RecipeConnect => ({
   kind: 'device',
-  ask: { label: 'Its IMEI', placeholder: '15 digits, on the tracker’s label', hint: 'The tracker sends it with every message; that is how we know which truck is which.' },
+  ask: { label: 'Its IMEI', placeholder: '15 digits, on the tracker’s label', hint: 'The tracker sends it with every message; that is how we know which vehicle is which.' },
   settings: [
     ['Server', 'gw.oculus-twin.app'],
     ['Port', '5027 (TCP)'],
@@ -60,51 +22,27 @@ const tracker = (product: string): Connect => ({
   where: 'In the tracker’s setup app (Teltonika Configurator, or by SMS), under GPRS › Server settings.',
 });
 
-export const RECIPES: Recipe[] = [
+const GENERAL: Recipe[] = [
   // Vehicles
   {
-    id: 'dump-truck', group: 'Vehicles', label: 'Dump truck', icon: 'truck', about: 'Position, speed, payload, fuel and engine faults from its GPS tracker.', keywords: ['dump', 'tipper', 'truck', 'dt', 'coal', 'hauler'], prefix: 'DT', moves: true,
-    connect: tracker('Teltonika (Codec 8)'),
-    values: [{ label: 'Speed', unit: 'km/h', base: 28, jitter: 8 }, { label: 'Payload', unit: 't', base: 27.5, jitter: 2, decimals: 1 }, { label: 'Fuel', unit: '%', base: 64, jitter: 1, warn: 15 }, { label: 'Engine hours', unit: 'h', base: 8412, jitter: 0 }],
-    alerts: ['Speeding in a zone', 'Low fuel', 'Engine fault code', 'Tracker silent for 10 min'],
-    look: 'A dump truck that drives on the 3D map', makes: ['Source: GPS trackers (shared by all trucks)', 'Twin type: Dump truck (12 values)', 'Mapping: tracker fields → Dump truck', '4 alert rules'],
-    trouble: 'The tracker has not reported yet. Most often the server address or port was typed with a space; check them in its setup app, and that the SIM has data.',
-  },
-  {
-    id: 'haul-truck', group: 'Vehicles', label: 'Haul truck', icon: 'truck', about: 'Large mining truck: position, speed, payload, tyre and engine health.', keywords: ['haul', 'truck', 'ht', 'cat', 'komatsu'], prefix: 'HT', moves: true,
-    connect: tracker('Teltonika (Codec 8)'),
-    values: [{ label: 'Speed', unit: 'km/h', base: 24, jitter: 6 }, { label: 'Payload', unit: 't', base: 91, jitter: 4 }, { label: 'Fuel', unit: '%', base: 58, jitter: 1, warn: 15 }, { label: 'Tyre temp', unit: '°C', base: 61, jitter: 3, warn: 85 }],
-    alerts: ['Overspeed on ramp', 'Overload', 'Hot tyre', 'Tracker silent'],
-    look: 'A haul truck that drives on the 3D map', makes: ['Source: GPS trackers', 'Twin type: Haul truck', 'Mapping', '4 alert rules'],
-    trouble: 'The tracker has not reported yet: check the server address and port in its setup app, and that the SIM has data.',
-  },
-  {
-    id: 'excavator', group: 'Vehicles', label: 'Excavator', icon: 'truck', about: 'Where it digs, hours, fuel and swing count.', keywords: ['excavator', 'digger', 'ex', 'shovel', 'loader'], prefix: 'EX', moves: true,
-    connect: tracker('Teltonika (Codec 8)'),
-    values: [{ label: 'Engine', unit: '', base: 1, jitter: 0 }, { label: 'Fuel', unit: '%', base: 71, jitter: 1, warn: 15 }, { label: 'Swings / h', base: 118, jitter: 10 }, { label: 'Engine hours', unit: 'h', base: 12004, jitter: 0 }],
-    alerts: ['Idle for 20 min', 'Low fuel', 'Tracker silent'],
-    look: 'An excavator on the 3D map', makes: ['Source: GPS trackers', 'Twin type: Excavator', 'Mapping', '3 alert rules'],
-    trouble: 'The tracker has not reported yet: check the server address and port in its setup app.',
-  },
-  {
-    id: 'light-vehicle', group: 'Vehicles', label: 'Light vehicle', icon: 'truck', about: 'Pickups and buses: where they are and how fast they go.', keywords: ['light vehicle', 'lv', 'pickup', 'car', 'bus', 'hilux'], prefix: 'LV', moves: true,
+    id: 'vehicle', group: 'Vehicles', label: 'Vehicle', icon: 'truck', about: 'Cars, vans, trucks, buses or forklifts: where they are and how fast they go.', keywords: ['vehicle', 'lv', 'pickup', 'car', 'van', 'truck', 'bus', 'forklift'], prefix: 'VH', moves: true,
     connect: tracker('Teltonika (Codec 8)'),
     values: [{ label: 'Speed', unit: 'km/h', base: 35, jitter: 10 }, { label: 'Fuel', unit: '%', base: 80, jitter: 1 }],
-    alerts: ['Speeding in a zone', 'In the blast zone'],
-    look: 'A pickup on the 3D map', makes: ['Source: GPS trackers', 'Twin type: Light vehicle', 'Mapping', '2 alert rules'],
+    alerts: ['Speeding in a zone', 'Entered a restricted zone'],
+    look: 'A vehicle on the 3D map', makes: ['Source: GPS trackers', 'Twin type: Vehicle', 'Mapping', '2 alert rules'],
     trouble: 'The tracker has not reported yet: check the server address and port in its setup app.',
   },
-  // Plant
+  // Equipment
   {
-    id: 'pump', group: 'Plant', label: 'Pump', icon: 'wave', about: 'Dewatering or process pump: running, flow, level and motor current.', keywords: ['pump', 'sump', 'dewatering', 'water'], prefix: 'PMP', moves: false,
+    id: 'pump', group: 'Equipment', label: 'Pump', icon: 'wave', about: 'Process, transfer or dewatering pump: running, flow, level and motor current.', keywords: ['pump', 'sump', 'dewatering', 'water'], prefix: 'PMP', moves: false,
     connect: { kind: 'read', ask: { label: 'Address of its PLC or controller', placeholder: 'e.g. 10.0.4.11', hint: 'The IP address on the plant network. Ask the electrician, or read it on the panel’s screen.' }, found: 'Found a Modbus controller · 8 values (level, flow, current, running…)' },
-    values: [{ label: 'Running', base: 1, jitter: 0 }, { label: 'Flow', unit: 'm³/h', base: 212, jitter: 12 }, { label: 'Sump level', unit: '%', base: 47, jitter: 2, warn: 85 }, { label: 'Motor current', unit: 'A', base: 61, jitter: 3, warn: 90 }],
-    alerts: ['Sump level high', 'Pump stopped while level rises', 'Motor overcurrent', 'Not answering'],
+    values: [{ label: 'Running', base: 1, jitter: 0 }, { label: 'Flow', unit: 'm³/h', base: 212, jitter: 12 }, { label: 'Tank level', unit: '%', base: 47, jitter: 2, warn: 85 }, { label: 'Motor current', unit: 'A', base: 61, jitter: 3, warn: 90 }],
+    alerts: ['Level high', 'Pump stopped while level rises', 'Motor overcurrent', 'Not answering'],
     look: 'A pump on the site, its light shows its status', makes: ['Source: Modbus TCP (read by the site gateway)', 'Twin type: Pump', 'Mapping', '4 alert rules'],
     trouble: 'The site gateway cannot reach that address. Check the IP, and that the controller allows Modbus on port 502.',
   },
   {
-    id: 'conveyor', group: 'Plant', label: 'Conveyor', icon: 'layers', about: 'Belt speed, tonnes per hour, motor current and trips.', keywords: ['conveyor', 'belt', 'cv', 'tph'], prefix: 'CV', moves: false,
+    id: 'conveyor', group: 'Equipment', label: 'Conveyor', icon: 'layers', about: 'Belt speed, tonnes per hour, motor current and trips.', keywords: ['conveyor', 'belt', 'cv', 'tph'], prefix: 'CV', moves: false,
     connect: { kind: 'read', ask: { label: 'Address of the plant PLC', placeholder: 'e.g. 10.0.4.20', hint: 'The PLC that runs the belt. We find its tags by ourselves.' }, found: 'Found an OPC UA server (Siemens S7-1500) · 24 tags for this belt' },
     values: [{ label: 'Belt speed', unit: 'm/s', base: 3.2, jitter: 0.1, decimals: 1 }, { label: 'Throughput', unit: 't/h', base: 1180, jitter: 60 }, { label: 'Motor current', unit: 'A', base: 207, jitter: 8, warn: 260 }],
     alerts: ['Belt tripped', 'Motor overcurrent', 'Not answering'],
@@ -112,23 +50,15 @@ export const RECIPES: Recipe[] = [
     trouble: 'The site gateway cannot reach the PLC. Check the address, and that OPC UA is switched on in the PLC (port 4840).',
   },
   {
-    id: 'crusher', group: 'Plant', label: 'Crusher', icon: 'plant', about: 'Throughput, motor current, bearing temperature and chokes.', keywords: ['crusher', 'cr', 'sizer'], prefix: 'CR', moves: false,
-    connect: { kind: 'read', ask: { label: 'Address of the plant PLC', placeholder: 'e.g. 10.0.4.21', hint: 'The PLC that runs the crusher.' }, found: 'Found an OPC UA server · 16 tags for this crusher' },
-    values: [{ label: 'Throughput', unit: 't/h', base: 1450, jitter: 50 }, { label: 'Motor current', unit: 'A', base: 207, jitter: 6, warn: 250 }, { label: 'Bearing temp', unit: '°C', base: 68, jitter: 2, warn: 85 }],
-    alerts: ['Choke', 'Bearing hot', 'Not answering'],
-    look: 'Its crusher lights up on the site', makes: ['Source: OPC UA', 'Twin type: Crusher', 'Mapping', '3 alert rules'],
-    trouble: 'The site gateway cannot reach the PLC: check the address and that OPC UA is on.',
-  },
-  {
-    id: 'weighbridge', group: 'Plant', label: 'Weighbridge', icon: 'truck', about: 'Live weight and each weighing ticket.', keywords: ['weighbridge', 'scale', 'weight', 'ticket', 'wb'], prefix: 'WB', moves: false,
+    id: 'weighbridge', group: 'Equipment', label: 'Weighbridge', icon: 'truck', about: 'Live weight and each weighing ticket.', keywords: ['weighbridge', 'scale', 'weight', 'ticket', 'wb'], prefix: 'WB', moves: false,
     connect: { kind: 'read', ask: { label: 'Address of the weight indicator', placeholder: 'e.g. 10.0.5.3', hint: 'The box next to the scale that shows the weight; its IP is in its menu.' }, found: 'Found a weight indicator · live weight and stable flag' },
     values: [{ label: 'Weight', unit: 't', base: 41.2, jitter: 0.4, decimals: 1 }, { label: 'Tickets today', base: 212, jitter: 0 }],
-    alerts: ['Overloaded truck', 'Not answering'],
-    look: 'The weighbridge on the site shows each truck’s weight', makes: ['Source: Modbus TCP', 'Twin type: Weighbridge', 'Mapping', '2 alert rules'],
+    alerts: ['Overloaded', 'Not answering'],
+    look: 'The weighbridge on the site shows each vehicle’s weight', makes: ['Source: Modbus TCP', 'Twin type: Weighbridge', 'Mapping', '2 alert rules'],
     trouble: 'The site gateway cannot reach the indicator: check its address.',
   },
   {
-    id: 'power-meter', group: 'Plant', label: 'Power meter', icon: 'bolt', about: 'Power, energy and voltage of a feeder, genset or substation.', keywords: ['power', 'meter', 'energy', 'kwh', 'genset', 'generator', 'substation'], prefix: 'PM', moves: false,
+    id: 'power-meter', group: 'Equipment', label: 'Power meter', icon: 'bolt', about: 'Power, energy and voltage of a feeder, genset or substation.', keywords: ['power', 'meter', 'energy', 'kwh', 'genset', 'generator', 'substation'], prefix: 'PM', moves: false,
     connect: { kind: 'read', ask: { label: 'Address of the meter', placeholder: 'e.g. 10.0.6.8', hint: 'On the meter’s screen under Communication.' }, found: 'Found a power meter · 12 values' },
     values: [{ label: 'Power', unit: 'kW', base: 846, jitter: 30 }, { label: 'Voltage', unit: 'V', base: 398, jitter: 2 }, { label: 'Power factor', base: 0.93, jitter: 0.01, decimals: 2 }],
     alerts: ['Voltage out of range', 'Not answering'],
@@ -137,15 +67,15 @@ export const RECIPES: Recipe[] = [
   },
   // Sensors
   {
-    id: 'weather', group: 'Sensors', label: 'Weather station', icon: 'wave', about: 'Rain, wind and temperature, for blasting and haul-road decisions.', keywords: ['weather', 'rain', 'wind', 'temperature', 'station'], prefix: 'WX', moves: false,
+    id: 'weather', group: 'Sensors', label: 'Weather station', icon: 'wave', about: 'Rain, wind and temperature on the site.', keywords: ['weather', 'rain', 'wind', 'temperature', 'station'], prefix: 'WX', moves: false,
     connect: { kind: 'device', ask: { label: 'Its serial number', placeholder: 'on the station’s label', hint: 'So we know which station is which.' }, settings: [['Broker', 'mqtt.oculus-twin.app:8883'], ['Topic', 'site/weather/<serial>'], ['User / password', 'shown once you press Next']], where: 'In the station’s web page, under Upload or MQTT.' },
     values: [{ label: 'Rain', unit: 'mm/h', base: 2.4, jitter: 0.8, decimals: 1, warn: 20 }, { label: 'Wind', unit: 'm/s', base: 6.1, jitter: 1.2, decimals: 1, warn: 15 }, { label: 'Temperature', unit: '°C', base: 29, jitter: 0.4, decimals: 1 }],
-    alerts: ['Heavy rain: stop the haul road', 'Strong wind: stop blasting', 'Silent for 30 min'],
+    alerts: ['Heavy rain', 'Strong wind', 'Silent for 30 min'],
     look: 'A mast on the site', makes: ['Source: MQTT (our broker)', 'Twin type: Weather station', 'Mapping', '3 alert rules'],
     trouble: 'Nothing has arrived on its topic. Check the broker address and that the station has internet.',
   },
   {
-    id: 'water-level', group: 'Sensors', label: 'Water level sensor', icon: 'wave', about: 'Pit sump or river level from a wireless sensor.', keywords: ['water', 'level', 'sump', 'river', 'lora', 'lorawan', 'flood'], prefix: 'WL', moves: false,
+    id: 'water-level', group: 'Sensors', label: 'Water level sensor', icon: 'wave', about: 'Tank, sump or river level from a wireless sensor.', keywords: ['water', 'level', 'sump', 'river', 'lora', 'lorawan', 'flood'], prefix: 'WL', moves: false,
     connect: { kind: 'device', ask: { label: 'Its DevEUI', placeholder: '16 hex characters, on the sensor', hint: 'The wireless id on the sensor’s label.' }, settings: [['Network', 'our LoRaWAN gateway at the site'], ['Join', 'OTAA, keys shown once you press Next']], where: 'Scan its QR code with the sensor maker’s app.' },
     values: [{ label: 'Level', unit: 'm', base: 2.4, jitter: 0.05, decimals: 2, warn: 4 }, { label: 'Battery', unit: '%', base: 88, jitter: 0 }],
     alerts: ['Level rising fast', 'Battery low', 'Silent for 1 h'],
@@ -153,10 +83,10 @@ export const RECIPES: Recipe[] = [
     trouble: 'The sensor has not joined yet. It joins within a few minutes when it is in range of the site gateway.',
   },
   {
-    id: 'dust', group: 'Sensors', label: 'Dust monitor', icon: 'wave', about: 'PM10 and PM2.5 near roads, plant or villages.', keywords: ['dust', 'pm10', 'pm2.5', 'air', 'quality', 'environment'], prefix: 'DM', moves: false,
+    id: 'dust', group: 'Sensors', label: 'Dust monitor', icon: 'wave', about: 'PM10 and PM2.5 near roads, plants or neighbours.', keywords: ['dust', 'pm10', 'pm2.5', 'air', 'quality', 'environment'], prefix: 'DM', moves: false,
     connect: { kind: 'device', ask: { label: 'Its serial number', placeholder: 'on the monitor', hint: 'So we know which monitor is which.' }, settings: [['Send to', 'https://gw.oculus-twin.app/in/<token>'], ['Every', '1 minute']], where: 'In the monitor’s cloud or web page, under Data forwarding.' },
     values: [{ label: 'PM10', unit: 'µg/m³', base: 64, jitter: 8, warn: 150 }, { label: 'PM2.5', unit: 'µg/m³', base: 21, jitter: 3, warn: 55 }],
-    alerts: ['Dust above the limit near the village', 'Silent for 30 min'],
+    alerts: ['Dust above the limit', 'Silent for 30 min'],
     look: 'A mast on the site', makes: ['Source: Webhook (our address)', 'Twin type: Dust monitor', 'Mapping', '2 alert rules'],
     trouble: 'Nothing has arrived at its address yet. Check the address was copied whole.',
   },
@@ -204,11 +134,11 @@ export const RECIPES: Recipe[] = [
   },
   // People
   {
-    id: 'crew', group: 'People', label: 'Crew list', icon: 'user', about: 'Operators and drivers, with their licences and shifts.', keywords: ['crew', 'operator', 'driver', 'roster', 'employee', 'people', 'staff'], prefix: 'CREW', moves: false,
+    id: 'crew', group: 'People', label: 'Crew list', icon: 'user', about: 'Operators, drivers and staff, with their licences and shifts.', keywords: ['crew', 'operator', 'driver', 'roster', 'employee', 'people', 'staff'], prefix: 'CREW', moves: false,
     connect: { kind: 'people', how: 'list', ask: 'Upload the spreadsheet you already keep (Excel or CSV). We match the columns ourselves; you check them.' },
     values: [{ label: 'People', base: 146, jitter: 0 }, { label: 'On shift', base: 52, jitter: 0 }],
     alerts: ['Licence expires within 30 days'],
-    look: 'Names on trucks and machines in Vision', makes: ['Source: File upload', 'Twin type: Crew member', 'Mapping', '1 alert rule'],
+    look: 'Names on vehicles and machines in Vision', makes: ['Source: File upload', 'Twin type: Crew member', 'Mapping', '1 alert rule'],
     trouble: 'Some rows have no id: give each person a staff number in the sheet.',
   },
   {
@@ -220,6 +150,9 @@ export const RECIPES: Recipe[] = [
     trouble: 'Nobody has filled it in yet this shift.',
   },
 ];
+
+/** Every recipe: the general ones and the industry's, in catalogue order. */
+export const RECIPES: Recipe[] = GROUPS.flatMap((g) => [...GENERAL, ...VOCABULARY.recipes].filter((r) => r.group === g));
 
 /** Recipes matching what someone typed, best first. */
 export function findRecipes(q: string): Recipe[] {
@@ -240,11 +173,4 @@ export function findRecipes(q: string): Recipe[] {
 }
 
 /** Places a user can pick without hunting on the map (site metres). */
-export const LANDMARKS: { label: string; x: number; z: number }[] = [
-  { label: 'In the pit', x: 0, z: -200 },
-  { label: 'Next to the CPP', x: 2500, z: 1580 },
-  { label: 'At Pos Martani', x: 3146, z: 1630 },
-  { label: 'At Simpang Telkom', x: 2200, z: 7462 },
-  { label: 'At the north stockpile', x: 2274, z: 11491 },
-  { label: 'At Bunati port', x: 2641, z: 14116 },
-];
+export const LANDMARKS = VOCABULARY.landmarks;

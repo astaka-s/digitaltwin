@@ -95,7 +95,7 @@ export const serverManifests: ConnectorManifest[] = [
     icon: 'plant',
     protocol: 'OPC UA (IEC 62541)',
     category: 'sensors',
-    description: 'PLCs and SCADA in the plant: crusher, conveyors, CPP. Browse the address space, subscribe to the tags you need, and monitor the PLC itself (online, response time, server state, clock).',
+    description: 'PLCs and SCADA in the plant: pumps, conveyors, process lines. Browse the address space, subscribe to the tags you need, and monitor the PLC itself (online, response time, server state, clock).',
     settingsSchema: {
       type: 'object',
       required: ['endpoint'],

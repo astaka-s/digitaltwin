@@ -20,7 +20,7 @@ export interface Family {
 }
 
 export const FAMILIES: Family[] = [
-  { id: 'field', label: 'Industrial & field devices', icon: 'plant', about: 'PLCs, SCADA, sensors wired to the plant: pumps, conveyors, crushers, meters, weighbridges.', category: 'Plant' },
+  { id: 'field', label: 'Industrial & field devices', icon: 'plant', about: 'PLCs, SCADA, sensors wired to the plant: pumps, conveyors, motors, meters, weighbridges.', category: 'Plant' },
   { id: 'iot', label: 'IoT & telemetry', icon: 'wave', about: 'Wireless sensors, gateways and vehicle units that publish their readings: MQTT, LoRaWAN, GPS and engine trackers.', category: 'Sensors' },
   { id: 'network', label: 'Network devices', icon: 'globe', about: 'Routers, switches, radios, modems and access points: reachability, health and remote management (ping, SNMP, NETCONF, TR-069).', category: 'Network' },
   { id: 'apps', label: 'Applications & data', icon: 'database', about: 'Other software and its data: APIs, databases, files, the ERP, webhooks.', category: 'Business' },
@@ -84,7 +84,7 @@ export const WAITS_LABEL: Record<Extract<Route, { kind: 'planned' }>['waits'], s
 
 export const OPTIONS: Option[] = [
   // ── Industrial & field devices
-  { id: 'opcua', family: 'field', label: 'PLC or SCADA', protocol: 'OPC UA', icon: 'plant', about: 'Browse the address space of a PLC or SCADA server and pick the tags.', keywords: ['plc', 'scada', 'opc', 'opc ua', 'siemens', 'rockwell', 'allen bradley', 'schneider', 'tag', 'crusher', 'cpp', 'plant'], route: { kind: 'connect', connector: 'opcua', perObject: ['endpoint'] } },
+  { id: 'opcua', family: 'field', label: 'PLC or SCADA', protocol: 'OPC UA', icon: 'plant', about: 'Browse the address space of a PLC or SCADA server and pick the tags.', keywords: ['plc', 'scada', 'opc', 'opc ua', 'siemens', 'rockwell', 'allen bradley', 'schneider', 'tag', 'plant', 'line', 'machine'], route: { kind: 'connect', connector: 'opcua', perObject: ['endpoint'] } },
   {
     id: 'plc-opcua',
     family: 'field',
@@ -166,7 +166,7 @@ export const OPTIONS: Option[] = [
     template: true,
     route: { kind: 'connect', connector: 'mqtt', preset: { topics: 'application/+/device/+/event/up', subjectTopicLevel: 4 } },
   },
-  { id: 'tracker', family: 'iot', label: 'Truck GPS and engine data', protocol: 'OBD-II / J1939 tracker · guided', icon: 'truck', about: 'A tracker in a truck: position, speed, fuel, engine hours and fault codes, until the truck moves in the twin.', keywords: ['truck', 'obd', 'j1939', 'gps', 'tracker', 'telematics', 'vehicle', 'fleet', 'engine', 'fuel', 'teltonika', 'can'], route: { kind: 'guide', dialog: 'tracker' } },
+  { id: 'tracker', family: 'iot', label: 'Vehicle GPS and engine data', protocol: 'OBD-II / J1939 tracker · guided', icon: 'truck', about: 'A tracker in a vehicle: position, speed, fuel, engine hours and fault codes, until the vehicle moves in the twin.', keywords: ['truck', 'car', 'van', 'forklift', 'obd', 'j1939', 'gps', 'tracker', 'telematics', 'vehicle', 'fleet', 'engine', 'fuel', 'teltonika', 'can'], route: { kind: 'guide', dialog: 'tracker' } },
   { id: 'dms', family: 'iot', label: 'Driver monitoring', protocol: 'In-cab camera + engine data · guided', icon: 'eye', about: 'Drowsiness, phone, seatbelt and engine data for the fleet, with the driver twins and alerts.', keywords: ['driver', 'fatigue', 'drowsy', 'dms', 'seatbelt', 'in-cab', 'operator'], route: { kind: 'guide', dialog: 'kit' } },
 
   // ── Network devices (incl. TR-069)

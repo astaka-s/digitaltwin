@@ -661,7 +661,7 @@ function WebhookSettings({ w }: { w: WebhookDef }) {
             <div className="space-y-3.5 p-3.5">
               <label className="block">
                 <span className={lblCls}>URL</span>
-                <input className={`field font-mono ${w.url && !urlOk ? '!border-alarm/60' : ''}`} value={w.url} placeholder="https://hooks.example.com/mine-alerts" onChange={(e) => put((x) => ((x.url = e.target.value.trim()), !/^https?:\/\/\S+$/.test(x.url) && (x.enabled = false)))} aria-label="URL" />
+                <input className={`field font-mono ${w.url && !urlOk ? '!border-alarm/60' : ''}`} value={w.url} placeholder="https://hooks.example.com/site-alerts" onChange={(e) => put((x) => ((x.url = e.target.value.trim()), !/^https?:\/\/\S+$/.test(x.url) && (x.enabled = false)))} aria-label="URL" />
                 {!w.url && <span className="text-[11px] text-ink-500">It stays off until it has a URL.</span>}
                 {w.url && !urlOk && <span className="text-[11px] text-alarm">Starts with https:// (or http://)</span>}
               </label>

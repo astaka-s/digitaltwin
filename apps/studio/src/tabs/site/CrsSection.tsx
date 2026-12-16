@@ -9,7 +9,7 @@ import { SYSTEMS } from './PlacementsSection';
 
 /**
  * The site's coordinate system: UTM zone, the origin of the 3D scene, and an
- * optional local mine grid. A converter shows any point in every system.
+ * optional local site grid. A converter shows any point in every system.
  */
 export function CrsSection() {
   const def = useWorking();
@@ -83,13 +83,13 @@ export function CrsSection() {
           </div>
         </Card>
         <Card
-          title="Mine grid"
+          title="Site grid"
           icon="target"
           right={
             g ? (
-              <Button kind="ghost" icon="trash" onClick={() => set((c) => delete c.localGrid)} title="Remove the mine grid" />
+              <Button kind="ghost" icon="trash" onClick={() => set((c) => delete c.localGrid)} title="Remove the site grid" />
             ) : (
-              <Button kind="outline" icon="plus" onClick={() => set((c) => (c.localGrid = { label: 'Mine grid', anchorEasting: c.origin.easting, anchorNorthing: c.origin.northing, gridEasting: 10000, gridNorthing: 50000, rotation: 0, scale: 1 }))}>
+              <Button kind="outline" icon="plus" onClick={() => set((c) => (c.localGrid = { label: 'Site grid', anchorEasting: c.origin.easting, anchorNorthing: c.origin.northing, gridEasting: 10000, gridNorthing: 50000, rotation: 0, scale: 1 }))}>
                 Add
               </Button>
             )
@@ -100,7 +100,7 @@ export function CrsSection() {
               <Row label="Name">
                 <TextIn label="Grid name" value={g.label} onChange={(v) => set((c) => (c.localGrid!.label = v))} />
               </Row>
-              <Row label="Tie point (UTM)" hint="A surveyed point known in both UTM and the mine grid.">
+              <Row label="Tie point (UTM)" hint="A surveyed point known in both UTM and the site grid.">
                 <div className="flex gap-1">
                   <NumIn label="Tie point easting" value={g.anchorEasting} onChange={(v) => v !== undefined && set((c) => (c.localGrid!.anchorEasting = v))} />
                   <NumIn label="Tie point northing" value={g.anchorNorthing} onChange={(v) => v !== undefined && set((c) => (c.localGrid!.anchorNorthing = v))} />
@@ -112,7 +112,7 @@ export function CrsSection() {
                   <NumIn label="Tie point grid north" value={g.gridNorthing} onChange={(v) => v !== undefined && set((c) => (c.localGrid!.gridNorthing = v))} />
                 </div>
               </Row>
-              <Row label="Rotation" hint="Degrees from UTM grid north to mine grid north, clockwise.">
+              <Row label="Rotation" hint="Degrees from UTM grid north to site grid north, clockwise.">
                 <div className="flex items-center gap-1.5">
                   <NumIn label="Grid rotation" className="!w-[80px]" value={g.rotation} onChange={(v) => v !== undefined && set((c) => (c.localGrid!.rotation = v))} />
                   <span className="text-ink-500">°</span>
@@ -122,7 +122,7 @@ export function CrsSection() {
               </Row>
             </div>
           ) : (
-            <p className="p-3.5 text-[12px] text-ink-400">Many mines survey in their own grid (a shifted, sometimes rotated copy of UTM). Add it to type and import coordinates in it.</p>
+            <p className="p-3.5 text-[12px] text-ink-400">Many sites survey in their own grid (a shifted, sometimes rotated copy of UTM). Add it to type and import coordinates in it.</p>
           )}
         </Card>
       </div>

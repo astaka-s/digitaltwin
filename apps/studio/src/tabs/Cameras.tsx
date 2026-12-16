@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CameraDef } from '@platform/contracts';
 import { Button, Card, Dot, Empty } from '../components/common';
-import { camerasOf, ZONES } from '../lib/cameras';
+import { cameraAreas, camerasOf } from '../lib/cameras';
 import { useStudio, useWorking } from '../state/studio';
 import { CameraEditor } from './cameras/CameraEditor';
 import { CameraMap } from './cameras/CameraMap';
@@ -81,7 +81,7 @@ function CamerasSection({ selected, select }: { selected: string | null; select:
           Place each camera where it stands and aim it: the cone on the map is what it sees. The 3D twin, the camera wall and alert positions follow after you publish.
         </p>
         <div className="flex rounded-md border border-ink-700 p-0.5 text-[11.5px]" role="group" aria-label="Area">
-          {[{ id: 'all', label: 'All' }, ...ZONES].map((z) => (
+          {[{ id: 'all', label: 'All' }, ...cameraAreas(def)].map((z) => (
             <button key={z.id} onClick={() => setZone(z.id)} aria-pressed={zone === z.id} className={`rounded px-2 py-0.5 ${zone === z.id ? 'bg-ink-700 text-ink-100' : 'text-ink-300 hover:text-ink-100'}`}>
               {z.label}
             </button>

@@ -18,6 +18,8 @@ export interface DmsKitOptions {
   settings?: Record<string, unknown>;
   /** Twin types that carry an in-cab unit. */
   objectTypes: string[];
+  /** Demo feed: types read over OBD-II (road vehicles); the others over J1939. */
+  obdTypes?: string[];
   /** Rule id → on/off and severity (defaults from DMS_RULES). */
   rules?: Record<string, { enabled: boolean; severity?: RuleDef['severity'] }>;
   /** Detections under this confidence are dropped as likely false alarms (0–1). */
@@ -221,7 +223,7 @@ export function dmsSource(id: string, opts: DmsKitOptions): SourceDef {
       settings: { url: '', topics: 'dms/state, dms/events, obd/telemetry, dms/drivers', subjectTopicLevel: 0, subjectField: 'vehicleId', ...opts.settings },
     };
   if (opts.feed === 'webhook') return { ...base, label: 'Driver monitoring (vendor webhook)', connector: 'webhook', runsOn: 'cloud', settings: { subjectField: 'vehicleId', ...opts.settings } };
-  return { ...base, label: 'Driver monitoring (demo feed)', connector: 'dms-demo', runsOn: 'browser', settings: { objectTypes: opts.objectTypes.join(', '), eventsPerHour: 8, faults: 1, standInUnits: 6, ...opts.settings } };
+  return { ...base, label: 'Driver monitoring (demo feed)', connector: 'dms-demo', runsOn: 'browser', settings: { objectTypes: opts.objectTypes.join(', '), obdTypes: (opts.obdTypes ?? []).join(', '), eventsPerHour: 8, faults: 1, standInUnits: 6, ...opts.settings } };
 }
 
 /** Why the kit cannot be applied, if it cannot. */

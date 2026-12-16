@@ -1,23 +1,23 @@
 import type { ObjectTypeDef, SpecDims } from '@platform/contracts';
 import { Button, Card, Chip } from '../../components/common';
 import { NumIn, Row, Select } from '../../components/fields';
-import { FLEET_TYPES } from '../../lib/site';
+import { vehicleTypes } from '../../lib/industry';
 import { useStudio, useWorking } from '../../state/studio';
 import { useStoredModel } from './ModelImport';
 import { ModelViewer } from './ModelViewer';
 
 /**
  * Which model draws every object of a moving type. The built-in models stay
- * as the default; a library model replaces them for the whole fleet, sized to
+ * as the default; a library model replaces them for every object of the type, sized to
  * the type's real dimensions.
  */
-export function FleetModelsSection() {
+export function VehicleModelsSection() {
   const def = useWorking();
-  const types = def.objectTypes.filter((t) => FLEET_TYPES.includes(t.id));
+  const types = vehicleTypes(def);
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-[12.5px] leading-relaxed text-ink-300">
-        Choose the model each vehicle type is drawn with. The real size of the type is the yellow box; fit the model to it so trucks look right next to the benches, roads and other machines. One model is shared by every vehicle of the type, so it is drawn once per material for the whole fleet.
+        Choose the model each vehicle type is drawn with. The real size of the type is the yellow box; fit the model to it so vehicles look right next to the roads, buildings and other machines. One model is shared by every vehicle of the type, so it is drawn once per material for the whole fleet.
       </p>
       {types.map((t) => (
         <TypeModel key={t.id} t={t} />

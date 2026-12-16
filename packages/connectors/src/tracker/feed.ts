@@ -3,14 +3,14 @@ import { siteToLatLon, type Connector, type ConnectorContext, type ObjectsView }
 import { num, str } from '../common';
 
 /**
- * A GPS tracker with an engine-diagnostics link (OBD-II on road trucks, J1939
- * on heavy trucks), demo feed. What a typical tracker sends every few seconds:
+ * A GPS tracker with an engine-diagnostics link (OBD-II on cars and road vehicles,
+ * J1939 on heavy vehicles), demo feed. What a typical tracker sends every few seconds:
  * its IMEI, a GPS fix (latitude, longitude, altitude, speed, heading,
  * satellites) and engine values read from the diagnostics port (ignition,
  * RPM, load, coolant, fuel level, battery, fault codes).
  *
- * The demo trucks drive the site's real roads: each one replays the path of a
- * simulated truck a little later (it "follows" that truck), converted to GPS
+ * The demo vehicles drive the site's real roads: each one replays the path of a
+ * simulated vehicle a little later (it "follows" that vehicle), converted to GPS
  * with the site's coordinates. One of them overheats now and then and raises a
  * fault code; about 1 in 100 fixes is invalid (0, 0), as real trackers do.
  */
@@ -95,7 +95,7 @@ export class TrackerFeed {
   ) {
     const imeis = list(settings.devices);
     const follow = list(settings.follow);
-    this.units = (imeis.length ? imeis : ['352094081234567']).map((imei, i) => ({ imei, follow: follow[i] ?? follow[0] ?? 'DT-05', trail: [], fuel: 62 - i * 9, odo: 184_000 + i * 23_517, sinceSend: i * 0.4, phase: i * 97 }));
+    this.units = (imeis.length ? imeis : ['352094081234567']).map((imei, i) => ({ imei, follow: follow[i] ?? follow[0] ?? '', trail: [], fuel: 62 - i * 9, odo: 184_000 + i * 23_517, sinceSend: i * 0.4, phase: i * 97 }));
     this.crs = crsOf(settings);
     this.lag = num(settings.lagSeconds, 40);
     this.faults = num(settings.faults, 1) > 0;
@@ -122,7 +122,7 @@ export class TrackerFeed {
     return { source: this.sourceId, type: TRACKER_STREAM.id, subject: u.imei, time: Date.now(), data };
   }
 
-  /** Breadcrumbs of the followed truck (or a loop round the site origin when there is none). */
+  /** Breadcrumbs of the followed vehicle (or a loop round the site origin when there is none). */
   private record(u: Unit) {
     const o = this.objects?.get(u.follow);
     const p = o?.props.position;
@@ -139,7 +139,7 @@ export class TrackerFeed {
 
   private message(u: Unit, dt: number, preview = false): Record<string, unknown> | null {
     if (!u.trail.length) this.record(u);
-    // Where the followed truck was `lag` seconds ago (the start of its trail until then).
+    // Where the followed vehicle was `lag` seconds ago (the start of its trail until then).
     const at = this.clock - this.lag;
     const c = u.trail.find((x) => x.t >= at) ?? u.trail[u.trail.length - 1];
     const kmh = Math.max(0, c.kmh);
@@ -191,14 +191,14 @@ export const trackerDemoConnector: Connector = {
     icon: 'truck',
     protocol: 'Built in · same JSON as a tracker sending over MQTT',
     category: 'demo',
-    description: 'A GPS tracker plugged into a truck’s diagnostics port (OBD-II / J1939): position, speed, heading and engine values every 2 s. The demo trucks drive the site’s roads behind simulated trucks.',
+    description: 'A GPS tracker plugged into a vehicle’s diagnostics port (OBD-II / J1939): position, speed, heading and engine values every 2 s. The demo vehicles drive the site’s roads behind simulated vehicles.',
     settingsSchema: {
       type: 'object',
       properties: {
-        devices: { type: 'string', title: 'Tracker IMEIs', description: 'One per truck, separated by commas', default: '352094081234567' },
-        follow: { type: 'string', title: 'Drive behind', description: 'Simulated trucks whose route each demo tracker drives, in the same order', default: 'DT-05' },
+        devices: { type: 'string', title: 'Tracker IMEIs', description: 'One per vehicle, separated by commas', default: '352094081234567' },
+        follow: { type: 'string', title: 'Drive behind', description: 'Simulated vehicles whose route each demo tracker drives, in the same order (none: a loop round the site origin)', default: '' },
         lagSeconds: { type: 'number', title: 'Seconds behind', default: 40, minimum: 5, maximum: 600, 'x-advanced': true },
-        faults: { type: 'number', title: 'Engine faults', description: '1: the first truck overheats now and then. 0: none.', default: 1, minimum: 0, maximum: 1 },
+        faults: { type: 'number', title: 'Engine faults', description: '1: the first vehicle overheats now and then. 0: none.', default: 1, minimum: 0, maximum: 1 },
         crs: { type: 'string', title: 'Site coordinates (JSON)', description: 'Set by the setup guide from the site settings', 'x-advanced': true },
       },
     },
@@ -211,7 +211,7 @@ export const trackerDemoConnector: Connector = {
   },
   async test(settings): Promise<ConnectionTest> {
     const n = list(settings.devices).length || 1;
-    return { ok: true, message: `Demo tracker${n === 1 ? '' : 's'} ready: ${n} truck${n === 1 ? '' : 's'}, a message every 2 s.` };
+    return { ok: true, message: `Demo tracker${n === 1 ? '' : 's'} ready: ${n} vehicle${n === 1 ? '' : 's'}, a message every 2 s.` };
   },
   async discover(settings): Promise<Discovery> {
     const feed = new TrackerFeed(settings, 'preview', () => {});

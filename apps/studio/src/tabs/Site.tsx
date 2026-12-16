@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
 import { CrsSection } from './site/CrsSection';
-import { FleetModelsSection } from './site/FleetModelsSection';
+import { VehicleModelsSection } from './site/VehicleModelsSection';
 import { GeofencesSection } from './site/GeofencesSection';
 import { LayersSection } from './site/LayersSection';
 import { LibrarySection } from './site/LibrarySection';
 import { PlacementsSection } from './site/PlacementsSection';
 
-type Section = 'library' | 'fleet' | 'placements' | 'layers' | 'geofences' | 'crs';
+type Section = 'library' | 'vehicles' | 'placements' | 'layers' | 'geofences' | 'crs';
 const SECTIONS: { id: Section; label: string; sub: string }[] = [
   { id: 'library', label: 'Model library', sub: 'Upload, fit to site units, optimise' },
-  { id: 'fleet', label: 'Fleet models', sub: 'What each vehicle type is drawn with' },
+  { id: 'vehicles', label: 'Vehicle models', sub: 'What each vehicle type is drawn with' },
   { id: 'placements', label: 'Placed assets', sub: 'Fixed models on the site; CSV import' },
   { id: 'layers', label: 'Imagery and surveys', sub: 'Dated pictures and elevation; cut and fill' },
   { id: 'geofences', label: 'Geofences', sub: 'Exclusion and speed zones that raise alerts' },
-  { id: 'crs', label: 'Coordinates', sub: 'UTM zone, origin, mine grid, converter' },
+  { id: 'crs', label: 'Coordinates', sub: 'UTM zone, origin, site grid, converter' },
 ];
 
 const fromHash = (): { section: Section; id: string | null } => {
@@ -48,7 +48,7 @@ export function SiteTab() {
       </nav>
       <div className="min-w-0 flex-1 overflow-y-auto p-5 scroll-thin">
         {section === 'library' && <LibrarySection selected={id} select={(x) => go('library', x)} />}
-        {section === 'fleet' && <FleetModelsSection />}
+        {section === 'vehicles' && <VehicleModelsSection />}
         {section === 'placements' && <PlacementsSection selected={id} select={(x) => go('placements', x)} />}
         {section === 'layers' && <LayersSection />}
         {section === 'geofences' && <GeofencesSection selected={id} select={(x) => go('geofences', x)} />}

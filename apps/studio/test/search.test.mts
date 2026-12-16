@@ -33,7 +33,7 @@ for (const q of ['integrate a dump truck OBD', 'OBD + Dump Truck', 'connect obd 
   const first = r.do[0];
   ok(first?.run.kind === 'dialog' && first.run.dialog === 'tracker', `${q}: first thing to do is the truck tracker guide`, r.do);
   ok(r.answers.some((a) => a.id === 'type-haul-truck'), `${q}: explains the Haul truck`, titles(r.answers));
-  ok(r.guides[0]?.id === 'g-truck', `${q}: the OBD guide`, titles(r.guides));
+  ok(r.guides[0]?.id === 'g-vehicle', `${q}: the OBD guide`, titles(r.guides));
 }
 {
   const r = search(def, 'integrate a dump truck OBD', ctx);
@@ -70,7 +70,7 @@ for (const q of ['integrate a dump truck OBD', 'OBD + Dump Truck', 'connect obd 
   ok(cam.guides[0]?.id === 'g-camera', 'and the camera guide');
   const w = search(def, 'weather station', ctx);
   ok(w.do[0]?.run.kind === 'wizard' && w.do[0].run.option === 'weather', 'weather station → the weather template', w.do);
-  ok(!search(def, 'pump', ctx).guides.some((g) => g.id === 'g-truck'), 'pump is not near "dump"');
+  ok(!search(def, 'pump', ctx).guides.some((g) => g.id === 'g-vehicle'), 'pump is not near "dump"');
   ok(search(def, '', ctx).do.length === 0, 'nothing typed → nothing listed');
 }
 

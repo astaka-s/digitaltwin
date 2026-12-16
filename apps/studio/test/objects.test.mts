@@ -18,7 +18,7 @@ ok(JSON.stringify(lookupIds('ident == "111" ? "DT-1" : ident == "222" ? "DT-2" :
 ok(lookupIds('concat("GPS-", ident)').length === 0, 'a computed id is not a name');
 
 // The user's case: a coal tipper DT-ABL089 added with the tracker guide.
-const opts: TrackerKitOptions = { feed: 'demo', objectType: 'coal-tipper', devices: [{ imei: '352094081234567', truckId: 'DT-ABL089', follow: 'DT-05' }], speedLimitKmh: 40, rules: {} };
+const opts: TrackerKitOptions = { feed: 'demo', objectType: 'coal-tipper', devices: [{ imei: '352094081234567', vehicleId: 'DT-ABL089', follow: 'DT-05' }], speedLimitKmh: 40, rules: {} };
 const { def } = applyTrackerKit(coalMining, opts);
 const named = [...definedObjects(def).values()];
 const t = named.find((o) => o.id === 'DT-ABL089');
@@ -54,7 +54,7 @@ for (const q of ['DT-ABL089', 'dt-abl089', 'ABL089']) {
 
 // Removing: two trackers, take one out.
 {
-  const two: TrackerKitOptions = { ...opts, devices: [opts.devices[0], { imei: '352094089999999', truckId: 'DT-ABL090', follow: 'DT-06' }] };
+  const two: TrackerKitOptions = { ...opts, devices: [opts.devices[0], { imei: '352094089999999', vehicleId: 'DT-ABL090', follow: 'DT-06' }] };
   const base = applyTrackerKit(coalMining, two).def;
   const plan = removalPlan(base, 'coal-tipper', 'DT-ABL089');
   ok(!plan.blocked && plan.changes.some((c) => c.includes('352094081234567')), 'the plan says which IMEI stops', plan.changes);
@@ -62,14 +62,14 @@ for (const q of ['DT-ABL089', 'dt-abl089', 'ABL089']) {
   plan.apply(d);
   const names = namedObjects(d).map((n) => n.id);
   ok(!names.includes('DT-ABL089') && names.includes('DT-ABL090'), 'one truck goes, the other stays', names);
-  const src = d.sources.find((s) => s.id === 'truck-trackers')!;
+  const src = d.sources.find((s) => s.id === 'gps-trackers')!;
   ok(src.settings.devices === '352094089999999' && src.settings.follow === 'DT-06', 'the demo tracker stops simulating it', src.settings);
   ok(listObjects(d, base, null, false).find((r) => r.id === 'DT-ABL089')?.state === 'removed', 'shown as removed in the draft');
   // The last one: the tracker source goes too.
   const last = removalPlan(d, 'coal-tipper', 'DT-ABL090');
   const d2 = structuredClone(d);
   last.apply(d2);
-  ok(!d2.sources.some((s) => s.id === 'truck-trackers') && !d2.mappings.some((m) => m.source === 'truck-trackers'), 'the last truck takes the tracker source with it', last.changes);
+  ok(!d2.sources.some((s) => s.id === 'gps-trackers') && !d2.mappings.some((m) => m.source === 'gps-trackers'), 'the last truck takes the tracker source with it', last.changes);
   // A simulator truck cannot be removed here.
   ok(removalPlan(base, 'coal-tipper', 'DT-05').blocked, 'a truck a source sends under its own id is blocked, with why');
   // A wizard object with its own source goes with it.
@@ -83,7 +83,7 @@ for (const q of ['DT-ABL089', 'dt-abl089', 'ABL089']) {
 
 // The runtime drops an object a new version stops naming.
 {
-  const two: TrackerKitOptions = { ...opts, devices: [opts.devices[0], { imei: '352094089999999', truckId: 'DT-ABL090', follow: 'DT-06' }] };
+  const two: TrackerKitOptions = { ...opts, devices: [opts.devices[0], { imei: '352094089999999', vehicleId: 'DT-ABL090', follow: 'DT-06' }] };
   const v1 = applyTrackerKit(coalMining, two).def;
   const p = new Platform({ seed: v1, storage: new MemoryRegistryStorage(), connectors: [], functions: {} });
   p.objects.upsert('coal-tipper', 'DT-ABL089', { speed: 1 });

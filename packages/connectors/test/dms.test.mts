@@ -70,7 +70,7 @@ Date.now = () => realNow() + skew;
 const fleet = ['HT-01', 'HT-02', 'HT-03', 'HT-04', 'DT-01', 'DT-02'];
 const def0 = structuredClone(coalMining);
 ok(dmsKitBlocked(def0, { feed: 'demo', objectTypes: [] }), 'the kit needs vehicle types');
-const { def, changes, sourceId } = applyDmsKit(def0, { feed: 'demo', objectTypes: ['haul-truck', 'coal-tipper', 'excavator'], rules: { 'dms-smoking': { enabled: false } } });
+const { def, changes, sourceId } = applyDmsKit(def0, { feed: 'demo', objectTypes: ['haul-truck', 'coal-tipper', 'excavator'], obdTypes: ['coal-tipper'], rules: { 'dms-smoking': { enabled: false } } });
 console.log('  changes:\n   - ' + changes.join('\n   - '));
 ok(def.interfaces.some((i) => i.id === DMS_INTERFACE) && def.objectTypes.find((t) => t.id === 'haul-truck')!.interfaces!.includes(DMS_INTERFACE), 'haul trucks get the in-cab interface');
 ok(def.objectTypes.find((t) => t.id === 'excavator')!.properties.some((p) => p.id === 'coolantTemp') && !def.objectTypes.find((t) => t.id === 'crusher')!.properties.some((p) => p.id === 'coolantTemp'), 'only chosen types get the properties');

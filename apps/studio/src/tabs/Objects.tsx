@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '@platform/ui';
 import { Button, Chip, Dot, Empty, sampleText } from '../components/common';
 import { consoleUrl } from '../components/Journey';
+import { exampleType } from '../lib/industry';
 import { feedsOf } from '../lib/model';
 import { ago, listObjects, removalPlan, STATE_ABOUT, STATE_LABEL, type ObjectRow, type ObjectState } from '../lib/objects';
 import { isLive, useStudio, useWorking } from '../state/studio';
 
 /**
- * Objects: every truck, pump, PLC or camera the twin knows, one row each.
+ * Objects: every vehicle, pump, PLC or camera the twin knows, one row each.
  * The ones added in Studio show at once (in the draft, then waiting for
  * their first data); the ones Vision holds show with when their data last
  * changed.
@@ -64,7 +65,7 @@ export function ObjectsTab() {
             </select>
             </div>
             <a
-              href={`../?table=${encodeURIComponent(type || picked?.type || 'haul-truck')}`}
+              href={`../?table=${encodeURIComponent(type || picked?.type || exampleType(def)?.id || '')}`}
               target="twin-console"
               title="Every object of a type with all its values, live, in Vision's data browser"
               className="order-last ml-auto inline-flex items-center gap-1.5 rounded-md border border-ink-600 px-2.5 py-1 text-[12px] text-ink-200 hover:border-ink-500"

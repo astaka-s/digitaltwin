@@ -3,7 +3,7 @@ import type { SiteCrsDef } from '@platform/contracts';
 /**
  * Coordinates for a site: WGS 84 latitude/longitude ↔ UTM (Krüger series,
  * sub-millimetre inside a zone) ↔ site metres (scene: x east, z south from the
- * origin) ↔ an optional local mine grid. Everything typed or imported goes
+ * origin) ↔ an optional local site grid. Everything typed or imported goes
  * through here, so GPS, survey and CAD data line up.
  */
 

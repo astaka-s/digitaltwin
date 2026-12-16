@@ -12,7 +12,7 @@ import { sha256Hex } from './webhooks';
  */
 export interface ApiRequest {
   method: 'GET' | 'POST';
-  /** e.g. /v1/objects/haul-truck?filter=speedKmh>40&fields=speedKmh,payload&limit=10 */
+  /** e.g. /v1/objects/forklift?filter=speedKmh>15&fields=speedKmh,battery&limit=10 */
   path: string;
   body?: unknown;
   headers?: Record<string, string>;

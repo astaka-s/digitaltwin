@@ -2,6 +2,7 @@ import { check } from '../lib/check';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@platform/ui';
 import { ago, Card, Chip, Dot, Stat, when } from '../components/common';
+import { VOCABULARY } from '../lib/industry';
 import { diff, unfed } from '../lib/model';
 import { isLive, useStudio, useWorking, type TabId } from '../state/studio';
 import { sampleObject, sourceStages, type JourneyAction } from '../lib/journey';
@@ -40,8 +41,8 @@ export function OverviewTab() {
   const anyLive = live && report?.definitionVersion === published.version && stages.some((st) => st[3].state === 'done');
   const steps: { done: boolean; label: string; sub: string; tab?: TabId; run?: JourneyAction; later?: string }[] = [
     { done: anyConnected, label: 'Connect a data source', sub: anyConnected ? 'Records are arriving.' : def.sources.length ? (live ? 'No source is sending records yet.' : 'Open Vision to check that records arrive.') : 'GPS, sensors, an API or a file. One is enough to start.', tab: 'sources', run: def.sources.length ? undefined : { kind: 'add-source' } },
-    { done: (def.agents ?? []).some((a) => !!a.keyFingerprint), label: 'Install an on-site agent (optional)', sub: 'For PLCs (OPC UA, Modbus), site databases and RTSP cameras inside the mine network.', tab: 'agents' },
-    { done: allMapped, label: 'Map it to objects', sub: allMapped ? 'Every source feeds objects.' : 'Say which records are about which trucks, crushers, barges.', tab: 'pipelines' },
+    { done: (def.agents ?? []).some((a) => !!a.keyFingerprint), label: 'Install an on-site agent (optional)', sub: 'For PLCs (OPC UA, Modbus), site databases and RTSP cameras inside the site network.', tab: 'agents' },
+    { done: allMapped, label: 'Map it to objects', sub: allMapped ? 'Every source feeds objects.' : `Say which records are about which ${VOCABULARY.thingsExample}.`, tab: 'pipelines' },
     { done: def.objectTypes.some((t) => t.properties.some((p) => p.cardOrder !== undefined)), label: 'Check object cards', sub: 'Labels, units and warning levels people will see.', tab: 'ontology' },
     { done: !draft && errors === 0, label: 'Publish', sub: draft ? `${changes} change${changes === 1 ? '' : 's'} waiting${errors ? `, ${errors} problem${errors === 1 ? '' : 's'} to fix first` : ''}.` : `v${published.version} is live.`, run: { kind: 'publish' } },
     { done: !!anyLive, label: 'See it live', sub: anyLive ? 'Twins change in Vision as records arrive.' : live ? 'Waiting for records to change twins.' : 'Open Vision: sources start there.', run: { kind: 'console', object: sampleObject(report, [...new Set(def.mappings.map((m) => m.objectType))]) } },

@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { CameraDef, PackageDef, VaEngineDef } from '@platform/contracts';
 import { callBrowserMedia, type MediaRequest } from '@platform/runtime';
 import { WORKSPACE } from '../state/studio';
+import { VOCABULARY } from './industry';
 
 export const camerasOf = (d: PackageDef): CameraDef[] => (d.cameras ??= []);
 export const enginesOf = (d: PackageDef): VaEngineDef[] => (d.vaEngines ??= []);
@@ -12,12 +13,12 @@ export const halfHfov = (fovDeg: number) => Math.atan(Math.tan(((fovDeg / 2) * M
 /** A point at a compass bearing and distance from (x, z) in site coordinates (+z is south). */
 export const bearingPoint = (x: number, z: number, headingRad: number, d: number) => ({ x: x + Math.sin(headingRad) * d, z: z - Math.cos(headingRad) * d });
 
-export const ZONES = [
-  { id: 'pit', label: 'Pit' },
-  { id: 'haul', label: 'Haul road' },
-  { id: 'plant', label: 'Plant' },
-  { id: 'port', label: 'Port' },
-] as const;
+/** Areas to file cameras under: the industry's, plus any a camera already uses. */
+export function cameraAreas(d: PackageDef): { id: string; label: string }[] {
+  const out = [...VOCABULARY.areas];
+  for (const c of d.cameras ?? []) if (c.zone && !out.some((a) => a.id === c.zone)) out.push({ id: c.zone, label: c.zone.replace(/^\w/, (x) => x.toUpperCase()) });
+  return out;
+}
 
 export const STREAM_KINDS = [
   { value: 'scene', label: 'Simulated (3D site)' },

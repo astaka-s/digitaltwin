@@ -4,6 +4,7 @@ import { Button } from '../components/common';
 import { SiteMap } from '../tabs/site/SiteMap';
 import { useStudio, useWorking } from '../state/studio';
 import { definedObjects } from '../lib/objects';
+import { VOCABULARY } from '../lib/industry';
 import { findRecipes, GROUPS, LANDMARKS, type Recipe } from './recipes';
 
 /**
@@ -116,7 +117,7 @@ function WhatStep(p: { q: string; setQ: (s: string) => void; recipe: Recipe | nu
     <div>
       <label className="relative block">
         <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-        <input autoFocus value={p.q} onChange={(e) => p.setQ(e.target.value)} placeholder="What are you adding? e.g. dump truck, pump, server, weather station" aria-label="What are you adding" className="field !h-11 !pl-10 text-[14px]" />
+        <input autoFocus value={p.q} onChange={(e) => p.setQ(e.target.value)} placeholder={`What are you adding? e.g. ${VOCABULARY.recipes[0]?.label.toLowerCase() ?? 'vehicle'}, pump, server, weather station`} aria-label="What are you adding" className="field !h-11 !pl-10 text-[14px]" />
       </label>
       {searching && !list.length && <p className="mt-4 text-[13px] text-ink-300">Nothing like that yet. Engineers can still connect anything under Customize › Sources.</p>}
       <div className="mt-4 space-y-4">
@@ -275,7 +276,7 @@ function ConnectStep(p: { recipe: Recipe; id: string; answer: string; setAnswer:
             </div>
           ) : (
             <div className="mt-4 flex flex-wrap gap-2">
-              {['Truck operators', 'Plant operators', 'Shift supervisors', 'Maintenance'].map((r, i) => (
+              {['Drivers', 'Machine operators', 'Shift supervisors', 'Maintenance'].map((r, i) => (
                 <span key={r} className={`rounded-full border px-3 py-1 text-[12.5px] ${i === 0 ? 'border-amber bg-amber/15 text-ink-100' : 'border-ink-700 text-ink-300'}`}>
                   {r}
                 </span>

@@ -3,7 +3,7 @@ import type { CameraDef, CameraMaskDef, CameraStreamDef, StreamKind } from '@pla
 import { StreamPlayer } from '@platform/ui';
 import { Button, Card, Chip } from '../../components/common';
 import { NumIn, Row, Select, TextIn } from '../../components/fields';
-import { camerasOf, STREAM_KINDS, useConsoleImage, ZONES } from '../../lib/cameras';
+import { cameraAreas, camerasOf, STREAM_KINDS, useConsoleImage } from '../../lib/cameras';
 import { secrets } from '../../lib/sources';
 import { useStudio, useWorking, WORKSPACE } from '../../state/studio';
 import { viewableStream } from '@platform/runtime';
@@ -48,7 +48,7 @@ export function CameraEditor({ cam, onDeleted }: { cam: CameraDef; onDeleted: ()
       >
         <div className="p-3.5 text-[12px]">
           <Row label="Area">
-            <Select label="Camera area" value={cam.zone as (typeof ZONES)[number]['id']} options={ZONES.map((z) => ({ value: z.id, label: z.label }))} onChange={(v) => set((c) => (c.zone = v))} />
+            <Select label="Camera area" value={cam.zone ?? ''} options={cameraAreas(def).map((z) => ({ value: z.id, label: z.label }))} onChange={(v) => set((c) => (c.zone = v))} />
           </Row>
           <Row label="Position" hint="Site metres east and south of the site origin. Drag the camera on the map, or type.">
             <div className="flex items-center gap-1.5">

@@ -55,8 +55,10 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
   const setDiscovery = useStudio((s) => s.setDiscovery);
 
   const [step, setStep] = useState<StepId>('object');
+  // Opened from search ("integrate a pump"): start with its name and, when known, its kind.
+  const seed = useRef(useStudio.getState().seed);
   // 1 · what it is
-  const [name, setName] = useState('');
+  const [name, setName] = useState(seed.current?.name ?? '');
   const [many, setMany] = useState(false);
   const [objectId, setObjectId] = useState('');
   // 2 · kind
@@ -138,6 +140,13 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     setRowTests({});
     setStep('access');
   };
+
+  useEffect(() => {
+    const s = seed.current;
+    useStudio.setState({ seed: null });
+    const o = s?.option ? OPTIONS.find((x) => x.id === s.option) : undefined;
+    if (o) pick(o);
+  }, []);
 
   // Entering the check: test and look for data right away when it can be done here.
   const ran = useRef('');

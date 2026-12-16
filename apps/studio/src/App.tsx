@@ -149,7 +149,7 @@ export function App() {
           className="ml-1 flex h-8 w-[320px] items-center gap-2 rounded-md border border-ink-700 bg-ink-850 px-2.5 text-[12px] text-ink-400 hover:border-ink-600"
         >
           <Icon name="search" className="h-3.5 w-3.5" />
-          Search types, properties, sources…
+          <span className="truncate">Search or ask: integrate a dump truck OBD…</span>
           <kbd className="ml-auto rounded border border-ink-600 px-1 text-[10px]">⌘K</kbd>
         </button>
         <div className="ml-auto flex items-center gap-2">

@@ -26,6 +26,12 @@ export type Selection =
   | { kind: 'pipeline'; id: string }
   | null;
 
+export interface DialogSeed {
+  name?: string;
+  option?: string;
+  objectType?: string;
+}
+
 interface StudioState {
   tab: TabId;
   sel: Selection;
@@ -42,7 +48,9 @@ interface StudioState {
   mapping: { source: string; stream: string; objectType?: string } | null;
   /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
   dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'new-object' | null;
-  openDialog: (d: StudioState['dialog']) => void;
+  openDialog: (d: StudioState['dialog'], seed?: DialogSeed) => void;
+  /** What a dialog opened from search starts with (a name, a kind, a truck type); read once. */
+  seed: DialogSeed | null;
   /** The twin type whose look in Vision is being edited, if any. */
   displayType: string | null;
   openDisplay: (typeId: string | null) => void;
@@ -96,7 +104,8 @@ export const useStudio = create<StudioState>((set, get) => ({
   liveSamples: {},
   mapping: null,
   dialog: location.hash === '#new' ? 'new-object' : null,
-  openDialog: (dialog) => set({ dialog }),
+  openDialog: (dialog, seed) => set({ dialog, seed: seed ?? null }),
+  seed: null,
   displayType: null,
   openDisplay: (displayType) => set({ displayType }),
   simple: localStorage.getItem('studio.simple') !== '0',

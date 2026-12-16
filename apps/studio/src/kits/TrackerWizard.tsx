@@ -50,11 +50,17 @@ export function TrackerWizard({ onClose }: { onClose: () => void }) {
     while (taken.has(`${pre}-${pad(n)}`)) n++;
     return `${pre}-${pad(n)}`;
   };
+  // Opened from search for one kind of truck: start with it.
+  const [startType] = useState(() => {
+    const t = useStudio.getState().seed?.objectType;
+    useStudio.setState({ seed: null });
+    return t === 'haul-truck' ? 'haul-truck' : 'coal-tipper';
+  });
   const [opts, setOpts] = useState<TrackerKitOptions>({
     feed: 'demo',
     settings: {},
-    objectType: 'coal-tipper',
-    devices: [{ imei: '352094081234567', truckId: next('coal-tipper'), follow: 'DT-05' }],
+    objectType: startType,
+    devices: [{ imei: '352094081234567', truckId: next(startType), follow: startType === 'haul-truck' ? 'HT-05' : 'DT-05' }],
     speedLimitKmh: 40,
     rules: Object.fromEntries(trackerRules(40).map((r) => [r.id, true])),
   });

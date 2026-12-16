@@ -32,7 +32,10 @@ export async function sha256Hex(s: string) {
 
 export function eventMatches(w: WebhookDef, e: PlatformEvent): boolean {
   if (!w.enabled || !w.events.includes(e.type)) return false;
-  if (w.objectTypes?.length && (!e.objectType || !w.objectTypes.includes(e.objectType))) return false;
+  // A webhook tied to rules sends their alerts, whatever twin types it also follows.
+  const ruleAlert = !!w.rules?.length && e.type.startsWith('alert.');
+  if (ruleAlert && !w.rules!.some((r) => e.data.kind === `rule:${r}`)) return false;
+  if (!ruleAlert && w.objectTypes?.length && (!e.objectType || !w.objectTypes.includes(e.objectType))) return false;
   if (w.condition?.trim()) {
     try {
       const obj = (e.data.object as { props?: Record<string, unknown> } | undefined)?.props ?? {};

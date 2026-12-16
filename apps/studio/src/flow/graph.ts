@@ -24,7 +24,7 @@ export interface Open {
 }
 export interface StepData {
   [k: string]: unknown;
-  kind: 'agent' | 'source' | 'pipeline' | 'domain' | 'type' | 'rule' | 'engine' | 'geofence' | 'alerts' | 'vision' | 'api' | 'webhook' | 'erp';
+  kind: 'agent' | 'source' | 'pipeline' | 'domain' | 'type' | 'rule' | 'engine' | 'geofence' | 'alerts' | 'vision' | 'api' | 'webhook' | 'erp' | 'historian';
   title: string;
   sub?: string;
   icon: string;
@@ -122,7 +122,13 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
   const edgeIds = new Set<string>();
   const addEdge = (e: Omit<GEdge, 'id'> & { id?: string }) => {
     const id = e.id ?? `${e.source}:${e.sourceHandle ?? ''}>${e.target}:${e.targetHandle ?? ''}`;
-    if (edgeIds.has(id) || e.source === e.target) return;
+    if (e.source === e.target) return;
+    if (edgeIds.has(id)) {
+      // Several things behind one line (a collapsed domain): it stands for all of them.
+      const was = edges.find((x) => x.id === id);
+      if (was && e.refs) was.refs = [...new Set([...(was.refs ?? []), ...e.refs])];
+      return;
+    }
     edgeIds.add(id);
     edges.push({ ...e, id });
   };
@@ -331,6 +337,8 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
         ['Message', r.message],
         ['Enabled', r.enabled ? 'yes' : 'no'],
         ...(st ? ([['Now', `${st.active} active · ${st.opened} opened · ${st.cleared} cleared`]] as [string, string][]) : []),
+        ...((r.then ?? []).length ? ([['Then', (r.then ?? []).map((x) => def.actionTypes.find((a) => a.id === x.action)?.label ?? x.action).join(', ')]] as [string, string][]) : []),
+        ...(st?.steps ? ([['Next steps', `${st.steps.ran} ran · ${st.steps.failed} failed${st.steps.lastError ? ` (${st.steps.lastError})` : ''}`]] as [string, string][]) : []),
       ],
       open: { tab: 'rules', label: 'Open alert rules' },
     });
@@ -456,10 +464,17 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
       details: [
         ['Events', w.events.join(', ')],
         ['Twin types', (w.objectTypes ?? []).join(', ') || 'all'],
+        ...(w.rules?.length ? ([['Alerts from', w.rules.map((r) => def.rules.find((x) => x.id === r)?.label ?? r).join(', ')]] as [string, string][]) : []),
+        ['URL', w.url || 'not set yet'],
+        ['On', w.enabled ? 'yes' : 'no'],
       ],
       open: { tab: 'integrations', label: 'Open API, ERP & sharing' },
     });
-    if (w.events.some((e) => e.startsWith('alert'))) addEdge({ source: alertsId, sourceHandle: 'out', target: `hook:${w.id}`, targetHandle: 'in', kind: 'alert' });
+    if (w.events.some((e) => e.startsWith('alert'))) {
+      const from = (w.rules ?? []).filter((r) => def.rules.some((x) => x.id === r));
+      if (from.length) for (const r of from) addEdge({ source: `rule:${r}`, sourceHandle: 'out', target: `hook:${w.id}`, targetHandle: 'in', kind: 'alert', refs: [r] });
+      else addEdge({ source: alertsId, sourceHandle: 'out', target: `hook:${w.id}`, targetHandle: 'in', kind: 'alert' });
+    }
     for (const id of w.objectTypes ?? []) {
       const t = typeById.get(id);
       if (t) addEdge({ source: typeEnd(t), sourceHandle: 'out', target: `hook:${w.id}`, targetHandle: 'in', kind: 'use' });
@@ -480,7 +495,39 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
       open: { tab: 'integrations', label: 'Open API, ERP & sharing' },
     });
     for (const a of actions) for (const t of typesOf(a.objectType)) addEdge({ source: t.id === 'alert' ? alertsId : typeEnd(t), sourceHandle: 'out', target: `erp:${e.id}`, targetHandle: 'in', kind: 'use', label: a.label });
+    // Rules whose alerts send a request here by themselves.
+    for (const r of def.rules)
+      for (const x of r.then ?? []) {
+        const a = actions.find((y) => y.id === x.action);
+        if (a) addEdge({ source: `rule:${r.id}`, sourceHandle: 'out', target: `erp:${e.id}`, targetHandle: 'in', kind: 'alert', label: `${a.label} (automatic)`, refs: [a.id] });
+      }
   }
+
+  // ── Historian: past values of the twin types connected to it.
+  const h = def.historian;
+  const hs = report?.historian;
+  const kept = (h?.objectTypes ?? []).map((id) => typeById.get(id)).filter((t): t is ObjectTypeDef => !!t);
+  const on = !!h?.enabled && kept.length > 0;
+  step('historian', {
+    kind: 'historian',
+    lane: 'outputs',
+    title: 'Historian',
+    sub: on ? `${kept.length} twin type${kept.length === 1 ? '' : 's'} · every ${h!.everySeconds} s · ${h!.keepHours} h` : 'Past values for trends: connect twin types',
+    icon: 'history',
+    tone: !on ? 'off' : hs?.error ? 'warn' : live ? 'ok' : 'idle',
+    badge: on && live && hs ? `${hs.points.toLocaleString()} values` : undefined,
+    inputs: [{ id: 'in' }],
+    outputs: [],
+    details: [
+      ['Keeps', kept.map((t) => t.label).join(', ') || 'nothing yet'],
+      ['How often', h ? `one value per property every ${h.everySeconds} s` : '—'],
+      ['For', h ? `${h.keepHours} h` : '—'],
+      ['Where', 'In the browser running Vision (IndexedDB), saved every minute; a server runtime would use a time-series database'],
+      ...(hs && on ? ([['Now', `${hs.objects} twins · ${hs.series} values · ${hs.points.toLocaleString()} points${hs.oldest ? ` since ${new Date(hs.oldest).toLocaleTimeString()}` : ''}`]] as [string, string][]) : []),
+      ...(hs?.error ? ([['Problem', hs.error]] as [string, string][]) : []),
+    ],
+  });
+  for (const t of kept) addEdge({ source: typeEnd(t), sourceHandle: 'out', target: 'historian', targetHandle: 'in', kind: 'data', live: on && live, refs: [t.id] });
 
   // ── Layout: stack each lane top to bottom.
   const laneH: Record<string, number> = {};

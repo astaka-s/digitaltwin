@@ -7,6 +7,7 @@ import { twinApi } from '../../scene/twinApi';
 import { ErpActions, ErpRequestStatus, WorkOrders } from './Erp';
 import { useRenamed } from './EditObject';
 import { Icon, severityTone, timeAgo, toneBg, toneText } from './ui';
+import { Trend } from './Trend';
 
 const KIND_ICON: Record<string, string> = { truck: 'truck', barge: 'port', stockpile: 'flame', machine: 'plant' };
 
@@ -151,6 +152,7 @@ function LineageDrawer({ objectId, prop }: { objectId: string; prop: string }) {
   const p = l.property;
   return (
     <div className="mb-1.5 rounded-lg border border-cctv/25 bg-cctv/[0.05] px-2.5 py-2 text-[11px] leading-snug text-ink-300">
+      <Trend objectId={objectId} prop={prop} type={l.type} label={p.label} unit={p.unit} thresholds={p.thresholds} scale={p.displayScale} />
       <div className="mb-1 flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-cctv">
         <Icon name="flow" className="h-3 w-3" /> Where this comes from
       </div>

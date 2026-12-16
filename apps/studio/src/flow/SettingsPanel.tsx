@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type { Envelope, MappingDef, ObjectRecord, RuleDef } from '@platform/contracts';
-import { compileExpr, exprProblem, fillMessage, isTruthy, previewPipeline } from '@platform/runtime';
+import type { Envelope, EventType, MappingDef, ObjectRecord, RuleDef, WebhookDef } from '@platform/contracts';
+import { compileExpr, EVENT_TYPES, exprProblem, fillMessage, isTruthy, previewPipeline } from '@platform/runtime';
 import { Icon } from '@platform/ui';
 import { Chip, sampleText } from '../components/common';
 import { isLive, useStudio, useWorking } from '../state/studio';
@@ -24,6 +24,10 @@ export function SettingsPanel({ node, onClose, onOpenPage }: { node: string; onC
       <SourceSettings id={id} />
     ) : kind === 'type' && def.objectTypes.some((t) => t.id === id) ? (
       <TypeSettings id={id} />
+    ) : kind === 'historian' ? (
+      <HistorianSettings />
+    ) : kind === 'hook' && def.integrations?.webhooks.some((w) => w.id === id) ? (
+      <WebhookSettings w={def.integrations!.webhooks.find((w) => w.id === id)!} />
     ) : null;
   const title =
     kind === 'pipe'
@@ -34,7 +38,11 @@ export function SettingsPanel({ node, onClose, onOpenPage }: { node: string; onC
           ? 'Source'
           : kind === 'type'
             ? 'Twin type'
-            : 'Settings';
+            : kind === 'historian'
+              ? 'Historian'
+              : kind === 'hook'
+                ? 'Webhook'
+                : 'Settings';
   return (
     <div className="absolute inset-0 z-20 flex bg-black/55 p-5 backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-label={`${title} settings`} className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-ink-700 bg-ink-900 shadow-2xl">
@@ -448,6 +456,241 @@ function TypeSettings({ id }: { id: string }) {
                 Watched by {rules.map((r) => `“${r.label}”`).join(', ')}
               </div>
             )}
+          </Col>
+        }
+      />
+    </>
+  );
+}
+
+const lblCls = 'mb-1 block text-[10.5px] uppercase tracking-[0.1em] text-ink-400';
+const EVERY = [1, 5, 10, 30, 60];
+const KEEP = [1, 6, 24, 72, 168];
+/** The runtime keeps at most this many values per property (historian.ts). */
+const MAX_PER_PROP = 10_000;
+
+function HistorianSettings() {
+  const def = useWorking();
+  const edit = useStudio((s) => s.edit);
+  const report = useStudio((s) => s.report);
+  const h = def.historian ?? { enabled: false, objectTypes: [], everySeconds: 10, keepHours: 6 };
+  const put = (fn: (x: NonNullable<typeof def.historian>) => void) =>
+    edit((d) => {
+      const x = (d.historian ??= { enabled: true, objectTypes: [], everySeconds: 10, keepHours: 6 });
+      fn(x);
+    });
+  const nums = (t: (typeof def.objectTypes)[number]) => t.properties.filter((p) => p.type === 'number' || p.type === 'integer').length;
+  const types = def.objectTypes.filter((t) => t.id !== 'alert' && nums(t) > 0);
+  const kept = types.filter((t) => h.objectTypes.includes(t.id));
+  // What it costs: twins × number values × values kept per property.
+  const perProp = Math.min(MAX_PER_PROP, Math.floor((h.keepHours * 3600) / Math.max(1, h.everySeconds)));
+  const twins = kept.reduce((n, t) => n + (report?.counts[t.id] ?? 0), 0);
+  const points = kept.reduce((n, t) => n + (report?.counts[t.id] ?? 0) * nums(t), 0) * perProp;
+  const st = report?.historian;
+  const domains = [...new Set(types.map((t) => t.category ?? 'Other'))];
+  return (
+    <>
+      <div className="flex items-center gap-2 border-b border-ink-800 px-4 py-2">
+        <Icon name="history" className="h-4 w-4 text-amber" />
+        <span className="text-[14px] font-semibold">Historian</span>
+        <span className="text-[11.5px] text-ink-400">past values of twins’ numbers, for trends and the API</span>
+        <label className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-200">
+          <input type="checkbox" checked={h.enabled} onChange={(e) => put((x) => (x.enabled = e.target.checked))} className="accent-amber" />
+          On
+        </label>
+      </div>
+      <Columns
+        input={
+          <Col label="Twin types kept" right={`${kept.length} of ${types.length}`}>
+            {domains.map((dom) => (
+              <div key={dom} className="border-b border-ink-800 px-3.5 py-2">
+                <div className="mb-1 text-[10.5px] uppercase tracking-[0.1em] text-ink-500">{dom}</div>
+                {types
+                  .filter((t) => (t.category ?? 'Other') === dom)
+                  .map((t) => (
+                    <label key={t.id} className="flex items-center gap-2 py-0.5 text-[12px] text-ink-100">
+                      <input
+                        type="checkbox"
+                        className="accent-amber"
+                        checked={h.objectTypes.includes(t.id)}
+                        onChange={(e) => put((x) => (x.objectTypes = e.target.checked ? [...x.objectTypes, t.id] : x.objectTypes.filter((y) => y !== t.id)))}
+                      />
+                      <span className="flex-1">{t.label}</span>
+                      <span className="text-[11px] text-ink-500">
+                        {nums(t)} numbers{report?.counts[t.id] ? ` · ${report.counts[t.id]} twins` : ''}
+                      </span>
+                    </label>
+                  ))}
+              </div>
+            ))}
+          </Col>
+        }
+        settings={
+          <Col label="Settings" tone="mid">
+            <div className="space-y-3.5 p-3.5">
+              <label className="block">
+                <span className={lblCls}>Keep one value per property every</span>
+                <select className="field" value={h.everySeconds} onChange={(e) => put((x) => (x.everySeconds = Number(e.target.value)))}>
+                  {EVERY.map((n) => (
+                    <option key={n} value={n}>
+                      {n} s
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={lblCls}>For</span>
+                <select className="field" value={h.keepHours} onChange={(e) => put((x) => (x.keepHours = Number(e.target.value)))}>
+                  {KEEP.map((n) => (
+                    <option key={n} value={n}>
+                      {n < 24 ? `${n} hour${n > 1 ? 's' : ''}` : `${n / 24} day${n > 24 ? 's' : ''}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-[11.5px] leading-relaxed text-ink-400">
+                Every number value of the twin types ticked on the left is kept (speeds, temperatures, levels, fuel…). Text, positions and yes/no values are not. Vision shows the trend when you click a value on a twin’s card; the API serves <span className="font-mono text-ink-300">/v1/objects/&lt;type&gt;/&lt;id&gt;/history/&lt;property&gt;</span>.
+              </p>
+              <p className="text-[11.5px] leading-relaxed text-ink-500">In this demo the values are kept in the browser that runs Vision and saved every minute, so they survive a reload of that browser, not another computer. A server runtime would keep them in a time-series database.</p>
+            </div>
+          </Col>
+        }
+        output={
+          <Col label="What it keeps" right={st?.enabled ? 'running in Vision' : 'not running'}>
+            <dl className="space-y-1.5 p-3.5 text-[12px]">
+              <div className="flex gap-2">
+                <dt className="w-36 shrink-0 text-ink-400">With these settings</dt>
+                <dd className="text-ink-100">{kept.length ? `${twins} twins, up to ${points.toLocaleString()} values (~${Math.max(1, Math.round((points * 16) / 1e6))} MB)` : 'nothing: tick twin types'}</dd>
+              </div>
+              {st && (
+                <>
+                  <div className="flex gap-2">
+                    <dt className="w-36 shrink-0 text-ink-400">Kept now</dt>
+                    <dd className="text-ink-100">
+                      {st.points.toLocaleString()} values of {st.objects} twins
+                      {st.oldest ? `, since ${new Date(st.oldest).toLocaleTimeString()}` : ''}
+                    </dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="w-36 shrink-0 text-ink-400">Saved</dt>
+                    <dd className="text-ink-100">{st.savedAt ? new Date(st.savedAt).toLocaleTimeString() : 'not yet (every minute)'}</dd>
+                  </div>
+                  {st.error && <p className="text-alarm">{st.error}</p>}
+                </>
+              )}
+              {perProp === MAX_PER_PROP && <p className="text-warn">At most {MAX_PER_PROP.toLocaleString()} values are kept per property: with these settings that covers {Math.round((MAX_PER_PROP * h.everySeconds) / 360) / 10} h, not {h.keepHours} h.</p>}
+              {points > 2_000_000 && <p className="text-warn">That is a lot for one browser: keep fewer types, a longer interval or a shorter time.</p>}
+              <p className="pt-2 text-[11.5px] text-ink-400">Changes take effect in Vision when you publish.</p>
+            </dl>
+          </Col>
+        }
+      />
+    </>
+  );
+}
+
+function WebhookSettings({ w }: { w: WebhookDef }) {
+  const def = useWorking();
+  const edit = useStudio((s) => s.edit);
+  const report = useStudio((s) => s.report);
+  const put = (fn: (x: WebhookDef) => void) => edit((d) => fn(d.integrations!.webhooks.find((x) => x.id === w.id)!));
+  const sample = report?.samples.alert;
+  const rules = (w.rules ?? []).map((r) => def.rules.find((x) => x.id === r)?.label ?? r);
+  const first = w.events[0] ?? 'alert.opened';
+  const ruleOne = def.rules.find((r) => r.id === w.rules?.[0]);
+  const example = {
+    specversion: '1.0',
+    id: 'evt-…',
+    type: first,
+    source: `/workspaces/block-a/objects/${first.startsWith('alert') ? 'alert' : (w.objectTypes?.[0] ?? '<type>')}/…`,
+    subject: first.startsWith('alert') ? (ruleOne ? 'RL-…' : (sample?.id ?? 'RL-…')) : '<twin id>',
+    time: new Date().toISOString(),
+    objectType: first.startsWith('alert') ? 'alert' : w.objectTypes?.[0],
+    data: !first.startsWith('alert')
+      ? { '…': 'the event’s values' }
+      : ruleOne
+        ? { alertId: 'RL-…', kind: `rule:${ruleOne.id}`, title: `${ruleOne.label} · <twin>`, detail: ruleOne.message, severity: ruleOne.severity, zone: '…', entityId: '<twin id>', raisedAt: Date.now(), source: `Rule · ${ruleOne.label}`, autoClear: ruleOne.autoClear, status: 'open' }
+        : sample
+          ? { alertId: sample.id, ...sample.props }
+          : { '…': 'the alert’s values' },
+  };
+  const deliveries = (report?.webhooks?.deliveries ?? []).filter((d) => d.webhookId === w.id).slice(-8).reverse();
+  const urlOk = /^https?:\/\/\S+$/.test(w.url);
+  return (
+    <>
+      <div className="flex items-center gap-2 border-b border-ink-800 px-4 py-2">
+        <Icon name="link" className="h-4 w-4 text-amber" />
+        <input aria-label="Webhook name" value={w.label} onChange={(e) => put((x) => (x.label = e.target.value))} className="min-w-[260px] flex-1 rounded bg-transparent text-[14px] font-semibold outline-none hover:bg-ink-800/60 focus:bg-ink-800" />
+        <label className="flex items-center gap-1.5 text-[12px] text-ink-200" title={urlOk ? '' : 'Add a URL first'}>
+          <input type="checkbox" disabled={!urlOk} checked={w.enabled} onChange={(e) => put((x) => (x.enabled = e.target.checked))} className="accent-amber" />
+          On
+        </label>
+      </div>
+      <Columns
+        input={
+          <Col label="Sends when">
+            <div className="space-y-0.5 p-3.5">
+              {EVENT_TYPES.map((e) => (
+                <label key={e.type} className="flex items-start gap-2 py-0.5 text-[12px] text-ink-100" title={e.doc}>
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 accent-amber"
+                    checked={w.events.includes(e.type as EventType)}
+                    onChange={(x) => put((y) => (y.events = x.target.checked ? [...y.events, e.type as EventType] : y.events.filter((z) => z !== e.type)))}
+                  />
+                  <span>
+                    {e.label}
+                    <span className="block text-[10.5px] text-ink-500">{e.type}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="border-t border-ink-800 px-3.5 py-2.5 text-[11.5px] text-ink-300">
+              <div>Twin types: {(w.objectTypes ?? []).map((t) => def.objectTypes.find((x) => x.id === t)?.label ?? t).join(', ') || 'all'}</div>
+              <div>Alerts from: {rules.join(', ') || 'anything (rules, AI, geofences)'}</div>
+              <p className="mt-1 text-[11px] text-ink-500">Draw lines from twin types or rules to change these.</p>
+            </div>
+          </Col>
+        }
+        settings={
+          <Col label="Settings" tone="mid">
+            <div className="space-y-3.5 p-3.5">
+              <label className="block">
+                <span className={lblCls}>URL</span>
+                <input className={`field font-mono ${w.url && !urlOk ? '!border-alarm/60' : ''}`} value={w.url} placeholder="https://hooks.example.com/mine-alerts" onChange={(e) => put((x) => ((x.url = e.target.value.trim()), !/^https?:\/\/\S+$/.test(x.url) && (x.enabled = false)))} aria-label="URL" />
+                {!w.url && <span className="text-[11px] text-ink-500">It stays off until it has a URL.</span>}
+                {w.url && !urlOk && <span className="text-[11px] text-alarm">Starts with https:// (or http://)</span>}
+              </label>
+              <label className="block">
+                <span className={lblCls}>At most one event per twin every (seconds)</span>
+                <input type="number" min={0} className="field" value={w.throttleSeconds ?? 0} onChange={(e) => put((x) => (x.throttleSeconds = Math.max(0, Number(e.target.value) || 0)))} />
+                <span className="text-[11px] text-ink-500">Only “twin changed” events are held back; alerts and level changes always go.</span>
+              </label>
+              <label className="block">
+                <span className={lblCls}>Only when (optional)</span>
+                <ExprInput label="Condition" value={w.condition ?? ''} onChange={(v) => put((x) => (x.condition = v || undefined))} placeholder='severity == "critical"' />
+              </label>
+              <p className="text-[11px] text-ink-500">Signing secret, tests and the delivery log are on the webhook’s page.</p>
+            </div>
+          </Col>
+        }
+        output={
+          <Col label="What it sends" right={first}>
+            <Json value={example} />
+            <div className="border-t border-ink-800 px-3.5 py-2.5">
+              <div className="mb-1 text-[10.5px] uppercase tracking-[0.1em] text-ink-400">Recent deliveries</div>
+              {deliveries.length ? (
+                <ul className="space-y-0.5 font-mono text-[10.5px]">
+                  {deliveries.map((d, i) => (
+                    <li key={i} className={d.ok ? 'text-ink-300' : 'text-alarm'}>
+                      {new Date(d.at).toLocaleTimeString()} {d.eventType} {d.subject ?? ''} → {d.ok ? (d.status ?? 'sent') : (d.error ?? d.status)}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[11.5px] text-ink-400">{w.enabled ? 'None yet.' : 'None: it is off.'}</p>
+              )}
+            </div>
           </Col>
         }
       />

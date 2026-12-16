@@ -3,6 +3,7 @@ export { MappingEngine, applyTransforms, coerce, compilePipeline, runPipeline, p
 export { compileExpr, exprProblem, isTruthy, ExprError, EXPR_FUNCTIONS, EXPR_SCOPE_FUNCTIONS, type ExprScope } from './expr';
 export { ConnectorHost, type Connector, type ConnectorContext, type ConnectorInstance, type ObjectsView } from './connectors';
 export { RulesEngine, fillMessage, type RuleStats } from './rules';
+export { Historian, BrowserHistorianStorage, type HistorianStats, type HistorianStorage, type HistorianSnapshot, type Series } from './historian';
 export { Registry, BrowserRegistryStorage, MemoryRegistryStorage, type RegistryStorage } from './registry';
 export { describeObject, formatValue, levelOf, readProperty, type CardMetric, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 export { Platform, type ActionResult, type PlatformOptions, type EditInfo, type EditableProperty } from './platform';

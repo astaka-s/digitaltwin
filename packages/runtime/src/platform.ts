@@ -1,4 +1,4 @@
-import type { ActionTypeDef, AuditEntry, Envelope, ObjectRecord, OutboxItem, PackageDef, SourceStatus, ValueExpr } from '@platform/contracts';
+import type { ActionTypeDef, AuditEntry, Envelope, ObjectRecord, OutboxItem, PackageDef, RuleDef, SourceStatus, ValueExpr } from '@platform/contracts';
 import { ObjectStore } from './objectStore';
 import { MappingEngine, siteFn } from './mapping';
 import { ObjectTree } from './tree';
@@ -8,7 +8,8 @@ import { lineageOf, type Lineage } from './lineage';
 import { VideoAnalytics } from './video';
 import { GeofenceMonitor } from './geofences';
 import { AgentHub } from './agents';
-import { RulesEngine } from './rules';
+import { fillMessage, RulesEngine } from './rules';
+import { Historian, type HistorianStorage } from './historian';
 import { MemoryEditsStorage, ObjectEdits, type EditsStorage, type ObjectEdit } from './edits';
 import { coerce } from './mapping';
 import { MemoryOutboxStorage, Outbox, OUTBOX_STATE_LABELS, resolveErpSources, type OutboxStorage } from './outbox';
@@ -31,6 +32,8 @@ export interface PlatformOptions {
   outbox?: OutboxStorage;
   /** Where people's edits to objects are kept (default: memory). */
   edits?: EditsStorage;
+  /** Where the historian saves past values (default: memory only, lost on restart). */
+  history?: HistorianStorage;
 }
 
 /** One property in the object editor: its value, who owns it, what feeds it, and whether a person may set it. */
@@ -93,6 +96,8 @@ export class Platform {
   readonly edits: ObjectEdits;
   /** Conditions on objects → alerts (definition rules). */
   readonly rules: RulesEngine;
+  /** Past values of twins' numbers. */
+  readonly historian: Historian;
   /** Runtime clock in seconds (advances with tick, stops when paused). */
   time = 0;
   actor: string;
@@ -109,6 +114,8 @@ export class Platform {
     this.video = new VideoAnalytics(this.objects);
     this.geofences = new GeofenceMonitor(this.objects);
     this.rules = new RulesEngine(this.objects);
+    this.historian = new Historian(this.objects);
+    if (o.history) void this.historian.persist(o.history);
     this.sources = new ConnectorHost((e) => {
       this.mapping.apply(e);
       this.video.handle(e);
@@ -127,6 +134,10 @@ export class Platform {
     this.edits = new ObjectEdits(o.edits ?? new MemoryEditsStorage());
     this.mapping.overlay = (id, type, props) => this.edits.overlay(id, props, this.registry.objectType(type)?.zoneProperty ?? 'zone');
     this.edits.subscribe(() => this.applyEdits());
+    // A rule's next steps run on each alert it opens, after the change that opened it is out.
+    this.rules.onOpened((rule, alert) => {
+      if (rule.then?.length) queueMicrotask(() => this.runSteps(rule, alert.id));
+    });
     // The request's progress and the ERP's number show on the object it is about.
     this.outbox.subscribe((items) => this.syncOutbox(items));
     const store = this.objects;
@@ -154,6 +165,7 @@ export class Platform {
     this.video.load(cur.definition);
     this.geofences.load(cur.definition);
     this.rules.load(cur.definition);
+    this.historian.load(cur.definition);
     this.objects.holdFlush = true;
     this.sources.sync(resolveErpSources(cur.definition));
     this.agents.load(cur.definition);
@@ -324,6 +336,23 @@ export class Platform {
     const entry = this.record(actor, actionId, params, [targetId], true, item ? `ERP request ${item.id}: ${OUTBOX_STATE_LABELS[item.state].toLowerCase()}` : undefined);
     if (item) this.outbox.add(item);
     return { ok: true, message: item ? (item.state === 'awaiting-approval' ? 'Waiting for approval before it is sent' : 'Queued to send') : undefined, audit: entry };
+  }
+
+  /** Runs a rule's next steps on an alert it opened, as "automation · <rule>". Approval rules still apply. */
+  runSteps(rule: RuleDef, alertId: string) {
+    const alert = this.objects.get(alertId);
+    if (!alert) return;
+    for (const step of rule.then ?? []) {
+      const def = this.definition.actionTypes.find((a) => a.id === step.action);
+      if (!def) {
+        this.rules.stepDone(rule.id, false, `Unknown action "${step.action}"`);
+        continue;
+      }
+      const params: Record<string, unknown> = { target: alertId };
+      for (const [k, t] of Object.entries(step.params ?? {})) params[k] = fillMessage(t, alert);
+      const r = this.apply(step.action, params, `automation · ${rule.label}`);
+      this.rules.stepDone(rule.id, r.ok, r.message);
+    }
   }
 
   /** Puts every pinned value and renamed area on the objects there are now (new objects get them as they arrive). */

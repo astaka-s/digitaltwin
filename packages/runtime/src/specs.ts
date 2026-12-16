@@ -79,6 +79,20 @@ export function openApi(def: PackageDef, serverUrl = 'https://api.example.com'):
     paths[`/v1/objects/${t.id}/{id}/lineage/{property}`] = {
       get: { summary: `Where a ${t.label.toLowerCase()} value comes from`, tags: [t.label], 'x-scope': 'lineage', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'property', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Sources, pipeline steps, checks' } } },
     };
+    if (def.historian?.enabled && def.historian.objectTypes.includes(t.id))
+      paths[`/v1/objects/${t.id}/{id}/history/{property}`] = {
+        get: {
+          summary: `Past values of a ${t.label.toLowerCase()} number (kept by the historian)`,
+          tags: [t.label],
+          'x-scope': `read:${t.id}`,
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'property', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'since', in: 'query', schema: { type: 'integer' }, description: 'ms since epoch; default: the last hour' },
+          ],
+          responses: { 200: { description: '{ id, property, unit, points: [[time ms, value], …] }, oldest first' }, 404: { description: 'No such twin, or the property is not kept' } },
+        },
+      };
   }
   for (const a of def.actionTypes) {
     paths[`/v1/actions/${a.id}`] = {

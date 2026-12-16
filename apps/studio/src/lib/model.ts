@@ -84,7 +84,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout';
+  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout' | 'Alert rule' | 'Historian';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -148,6 +148,7 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   };
   coll('Mapping', pub.mappings, draft.mappings);
   coll('KPI', pub.kpis, draft.kpis);
+  coll('Alert rule', pub.rules ?? [], draft.rules ?? []);
   coll('Source', pub.sources, draft.sources);
   coll('Action', pub.actionTypes, draft.actionTypes);
   coll('Link', pub.linkTypes, draft.linkTypes);
@@ -179,6 +180,10 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Geofence', ps?.geofences ?? [], ds?.geofences ?? []);
   if (ds && (!ps || !same(ps.crs, ds.crs))) out.push({ area: 'Site coordinates', kind: 'changed', label: `UTM ${ds.crs.zone}${ds.crs.hemisphere}`, detail: ps ? fieldChanges(ps.crs, ds.crs).join('; ') : undefined });
   if (ds && !same(ps?.layers ?? {}, ds.layers)) out.push({ area: 'Layers shown', kind: 'changed', label: 'Imagery and elevation in the twin', detail: fieldChanges(ps?.layers ?? {}, ds.layers).join('; ') });
+  if (!same(pub.historian ?? null, draft.historian ?? null)) {
+    const h = draft.historian;
+    out.push({ area: 'Historian', kind: h ? (pub.historian ? 'changed' : 'added') : 'removed', label: h ? `${h.enabled ? 'Keeps' : 'Off:'} ${h.objectTypes.length} twin type${h.objectTypes.length === 1 ? '' : 's'}, every ${h.everySeconds} s for ${h.keepHours} h` : 'History no longer kept' });
+  }
   if (!same(pub.canvas ?? null, draft.canvas ?? null)) out.push({ area: 'Canvas layout', kind: 'changed', label: 'Node positions on the flow canvas' });
   return out;
 }
@@ -517,6 +522,19 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
   const site = def.objectTypes.find((t) => t.id === 'site');
   for (const k of def.kpis) {
     if (site && !site.properties.some((p) => p.id === k.property)) out.push({ level: 'error', where: `KPI ${k.label}`, message: `Reads "${k.property}", which Site does not have.`, target: { type: 'site' } });
+  }
+  // What follows an alert, and the historian.
+  for (const r of def.rules)
+    for (const x of r.then ?? []) {
+      const a = def.actionTypes.find((y) => y.id === x.action);
+      if (!a) out.push({ level: 'error', where: `Alert rule ${r.label}`, message: `Runs the action "${x.action}", which does not exist.` });
+      else if (a.writeBack && !def.integrations?.erpSystems?.some((e) => e.id === a.writeBack!.system && e.enabled)) out.push({ level: 'warning', where: `Alert rule ${r.label}`, message: `“${a.label}” goes to an ERP system that is missing or switched off: requests will be refused.` });
+    }
+  for (const w of def.integrations?.webhooks ?? [])
+    for (const r of w.rules ?? []) if (!def.rules.some((x) => x.id === r)) out.push({ level: 'warning', where: `Webhook ${w.label}`, message: `Sends alerts from the rule "${r}", which does not exist.` });
+  if (def.historian?.enabled) {
+    for (const t of def.historian.objectTypes) if (!def.objectTypes.some((x) => x.id === t)) out.push({ level: 'warning', where: 'Historian', message: `Keeps "${t}", which is not a twin type.` });
+    if (!def.historian.objectTypes.length) out.push({ level: 'warning', where: 'Historian', message: 'It is on but keeps no twin type.' });
   }
   return out;
 }

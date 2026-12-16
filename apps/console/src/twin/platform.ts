@@ -1,4 +1,4 @@
-import { BrowserAssetStore, BrowserEditsStorage, BrowserFileStore, BrowserOutboxStorage, startBrowserOpsService, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
+import { BrowserAssetStore, BrowserEditsStorage, BrowserHistorianStorage, BrowserFileStore, BrowserOutboxStorage, startBrowserOpsService, BrowserRegistryStorage, BrowserSecretStore, envFrom, Platform, startBrowserAgentService, startBrowserApiBridge, startBrowserMediaService, startBrowserReporter, startIntegrations, viewableStream } from '@platform/runtime';
 import { browserConnectors, erpFetch } from '@platform/connectors';
 import type { ErpRequest, ErpResponse, ErpSystemDef, CameraDef } from '@platform/contracts';
 import { setPlatform } from '@platform/sdk';
@@ -34,7 +34,10 @@ export const twin = new Platform({
   outbox: new BrowserOutboxStorage(WORKSPACE),
   // People's edits to objects (names, IDs, places) and renamed areas, shared by every tab.
   edits: new BrowserEditsStorage(WORKSPACE),
+  // Past values the historian keeps (twin types connected to it in the Studio), in this browser.
+  history: IS_EMBED ? undefined : new BrowserHistorianStorage(WORKSPACE),
 });
+if (!IS_EMBED) addEventListener('pagehide', () => void twin.historian.save());
 
 /** Sends an ERP request from this browser, or through the on-site agent the system is reached by. */
 async function sendErp(sys: ErpSystemDef, req: ErpRequest): Promise<ErpResponse> {

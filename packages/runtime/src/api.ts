@@ -88,6 +88,14 @@ export class ApiHandler {
           const l = this.p.lineage(b, d);
           return l ? { status: 200, body: l } : err(404, 'not_found', `No ${a} "${b}" or property "${d}"`);
         }
+        if (b && c2 === 'history' && d) {
+          const o = this.p.objects.get(b);
+          if (!o || o.type !== a) return err(404, 'not_found', `No ${t.label} "${b}"`);
+          if (!this.p.historian.keeps(a, d)) return err(404, 'no_history', `The historian does not keep ${t.label} "${d}". Connect the twin type to the Historian in the Studio.`);
+          const since = Number(q.get('since') ?? 0) || Date.now() - 3_600_000;
+          const s = this.p.historian.series(b, d, since);
+          return { status: 200, body: { id: b, property: d, unit: t.properties.find((x) => x.id === d)?.unit, points: s.t.map((x, i) => [x, s.v[i]]) } };
+        }
         if (b) {
           const o = this.p.objects.get(b);
           return o && o.type === a ? { status: 200, body: this.record(o) } : err(404, 'not_found', `No ${t.label} "${b}"`);

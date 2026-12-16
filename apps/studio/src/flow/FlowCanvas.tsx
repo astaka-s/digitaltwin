@@ -32,6 +32,7 @@ const KIND_LABEL: Record<StepData['kind'], string> = {
   api: 'API client',
   webhook: 'Webhook',
   erp: 'ERP system',
+  historian: 'Historian',
 };
 
 interface CanvasCtx {
@@ -42,7 +43,7 @@ const Ctx = createContext<CanvasCtx>({ toggle: () => {}, plus: () => {} });
 /** Kinds whose outputs offer "+": what can follow them. */
 const PLUS = new Set<StepData['kind']>(['source', 'domain', 'type', 'rule', 'alerts', 'agent']);
 /** Kinds with a three-column settings panel. */
-const SETTINGS = new Set<StepData['kind']>(['pipeline', 'rule', 'source', 'type']);
+const SETTINGS = new Set<StepData['kind']>(['pipeline', 'rule', 'source', 'type', 'historian', 'webhook']);
 
 const HEADER = 62;
 const ROW = 19;
@@ -229,6 +230,9 @@ function Canvas() {
         case 'refuse':
           notify(o.reason);
           return;
+        case 'choose':
+          showPicker(o.title, o.items);
+          return;
         case 'mapper':
           if (!o.stream) {
             const items = nextSteps(def, { node: `src:${o.source}` }).map((s) => (s.run.kind === 'mapper' ? { ...s, run: { ...s.run, objectType: o.objectType } } : s));
@@ -292,10 +296,12 @@ function Canvas() {
         selectable: n.type !== 'lane',
         connectable: n.type !== 'lane',
         selected: n.id === selected,
-        zIndex: n.type === 'lane' ? -1 : n.parentId ? 2 : 1,
+        // Lines run under nodes (so a crossing line never blocks a click), but above an open domain's box.
+        zIndex: n.type === 'lane' ? -1 : n.type === 'group' ? 1 : n.parentId ? 4 : 3,
       })),
     [graph, moved, saved, selected],
   );
+  const children = useMemo(() => new Set(graph.nodes.filter((n) => n.parentId).map((n) => n.id)), [graph]);
   const edges: Edge[] = useMemo(
     () =>
       graph.edges.map((e) => {
@@ -310,7 +316,7 @@ function Canvas() {
           label: e.label,
           animated: !!e.live,
           selected: on,
-          zIndex: 3,
+          zIndex: on ? 5 : children.has(e.source) || children.has(e.target) ? 2 : 0,
           style: { stroke, strokeWidth: on ? 2.6 : e.kind === 'data' ? 1.8 : 1, strokeDasharray: e.dashed ? '5 4' : undefined, opacity: on ? 1 : e.kind === 'use' ? 0.45 : e.kind === 'alert' ? 0.75 : 1 },
           labelStyle: { fill: '#aab3c0', fontSize: 10 },
           labelBgStyle: { fill: '#0b1017', fillOpacity: 0.9 },
@@ -318,7 +324,7 @@ function Canvas() {
           labelBgBorderRadius: 4,
         };
       }),
-    [graph, selEdge],
+    [graph, selEdge, children],
   );
 
   // React Flow keeps what it measured (sizes, handle positions) on its nodes. Keep its

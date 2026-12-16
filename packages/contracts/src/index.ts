@@ -197,6 +197,29 @@ export interface RuleDef {
   autoClear: boolean;
   message: string;
   enabled: boolean;
+  /** What happens next when this rule opens an alert: actions run on the alert, e.g. a maintenance request to the ERP. */
+  then?: RuleStepDef[];
+}
+
+/**
+ * An action run on each alert a rule opens. Param values are templates
+ * filled from the alert: {title}, {detail}, {severity}, {entityId}, {zone}.
+ * The action's ERP approval rules still apply.
+ */
+export interface RuleStepDef {
+  action: string;
+  params?: Record<string, string>;
+}
+
+/** Keeps the history of twins' number values, for trends and the API. */
+export interface HistorianDef {
+  enabled: boolean;
+  /** Twin types whose number values are kept. */
+  objectTypes: string[];
+  /** At most one value per property this often. */
+  everySeconds: number;
+  /** How long values are kept. */
+  keepHours: number;
 }
 
 export interface KpiDef {
@@ -370,6 +393,8 @@ export interface WebhookDef {
   events: EventType[];
   /** Only these object types (empty: all). */
   objectTypes?: string[];
+  /** Alert events only from these rules (empty: alerts from anything). */
+  rules?: string[];
   /** Only events where this is true, e.g. severity == "critical". Fields of the event data and the object. */
   condition?: string;
   /** Signs each body: X-Signature: sha256=<hex HMAC of the body>. */
@@ -738,6 +763,7 @@ export interface PackageDef {
   dataPackages?: DataPackageDef[];
   /** Where people placed nodes on the Studio's flow canvas (node id → position). */
   canvas?: { positions: Record<string, { x: number; y: number }> };
+  historian?: HistorianDef;
   actionTypes: ActionTypeDef[];
   rules: RuleDef[];
   kpis: KpiDef[];

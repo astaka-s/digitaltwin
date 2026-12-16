@@ -7,7 +7,8 @@ import type { PackageDef } from '@platform/contracts';
 import { exprProblem } from '@platform/runtime';
 import { coalMining, DEMO_SOURCE } from '@platform/coal-mining';
 import { buildFlow } from '../src/flow/graph.ts';
-import { connect, newType, nextSteps, removeEdge, removeNode } from '../src/flow/actions.ts';
+import { addMenu, connect, newType, nextSteps, removeEdge, removeNode } from '../src/flow/actions.ts';
+import type { ActionTypeDef, ErpSystemDef } from '@platform/contracts';
 
 let failed = 0;
 const ok = (cond: unknown, what: string, extra?: unknown) => {
@@ -107,6 +108,80 @@ const fresh = (): PackageDef => structuredClone(coalMining);
   const eng = (def.vaEngines ?? [])[0];
   if (eng) ok(removeNode(def, `src:${eng.source}`).kind === 'refuse', 'a source an AI engine reads cannot be deleted');
   ok(removeNode(def, 'vision').kind === 'refuse' && removeNode(def, 'alerts').kind === 'refuse', 'Vision and Alerts stay');
+}
+
+// ── Phase 3: what follows an alert, the historian, templates ──
+{
+  const def = fresh();
+  const rule = def.rules[0];
+  // A webhook for one rule's alerts.
+  const steps = nextSteps(def, { node: `rule:${rule.id}`, handle: 'out' });
+  const hookStep = steps.find((x) => x.id === 'hook');
+  if (hookStep?.run.kind === 'apply') hookStep.run.apply(def);
+  const w = def.integrations!.webhooks.at(-1)!;
+  ok(w.rules?.join() === rule.id && w.events.includes('alert.opened'), '+ after a rule adds a webhook for its alerts', w);
+  let g = buildFlow({ def, report: null, live: false, rates: {}, expanded: new Set() });
+  ok(g.edges.some((e) => e.source === `rule:${rule.id}` && e.target === `hook:${w.id}`) && !g.edges.some((e) => e.source === 'alerts' && e.target === `hook:${w.id}`), 'the line runs from the rule, not from all alerts');
+  ok(steps.some((x) => x.id === 'erp' && x.run.kind === 'tab'), 'without an ERP, + offers to connect one');
+  // Another rule onto the same webhook.
+  const r2 = def.rules[1];
+  const o = connect(def, { node: `rule:${r2.id}` }, { node: `hook:${w.id}` });
+  if (o.kind === 'apply') o.apply(def);
+  ok(def.integrations!.webhooks.at(-1)!.rules!.length === 2, 'a second rule can feed the webhook');
+  // Removing the last rule stops alerts altogether (asks first).
+  for (const r of [rule.id, r2.id]) {
+    const x = removeEdge(def, { node: `rule:${r}` }, { node: `hook:${w.id}` });
+    if (x.kind === 'apply') x.apply(def);
+  }
+  const w2 = def.integrations!.webhooks.at(-1)!;
+  ok(!w2.rules && !w2.events.some((e) => e.startsWith('alert.')), 'without rules left, the webhook sends no alerts', w2);
+
+  // ERP: a request for each alert.
+  def.integrations!.erpSystems = [{ id: 'sap', label: 'SAP PM', kind: 'sap', baseUrl: 'https://erp', enabled: true } as unknown as ErpSystemDef];
+  const act: ActionTypeDef = {
+    id: 'raise-notification', label: 'Maintenance request', objectType: 'alert',
+    params: [{ id: 'target', label: 'Alert', type: 'object', objectType: 'alert', required: true }, { id: 'text', label: 'What', type: 'string', required: true }, { id: 'priority', label: 'Priority', type: 'string', required: true }],
+    effects: [], writeBack: { system: 'sap', operation: 'notification', body: '{}', approval: 'one' } as ActionTypeDef['writeBack'],
+  };
+  def.actionTypes.push(act);
+  const e = connect(def, { node: `rule:${rule.id}` }, { node: 'erp:sap' });
+  ok(e.kind === 'apply' && /approver/.test(e.confirm ?? ''), 'rule → ERP asks first and says it waits for approval', e);
+  if (e.kind === 'apply') e.apply(def);
+  const then = def.rules[0].then?.[0];
+  ok(then?.action === act.id && then.params?.text === '{title}: {detail}' && /^[234]$/.test(then.params?.priority ?? ''), 'the rule runs the action with values from the alert', then);
+  g = buildFlow({ def, report: null, live: false, rates: {}, expanded: new Set() });
+  ok(g.edges.some((x) => x.source === `rule:${rule.id}` && x.target === 'erp:sap' && x.label?.includes('automatic')), 'the line rule → ERP is drawn');
+  ok(connect(def, { node: `rule:${rule.id}` }, { node: 'erp:sap' }).kind === 'refuse', 'the same request twice is refused');
+  const un = removeEdge(def, { node: `rule:${rule.id}` }, { node: 'erp:sap' }, [act.id]);
+  if (un.kind === 'apply') un.apply(def);
+  ok(!def.rules[0].then, 'deleting the line stops it');
+
+  // Historian.
+  const t = def.objectTypes.find((x) => x.id === 'haul-truck')!;
+  const h = connect(def, { node: `type:${t.id}` }, { node: 'historian' });
+  if (h.kind === 'apply') h.apply(def);
+  ok(def.historian?.enabled && def.historian.objectTypes.join() === t.id && def.historian.everySeconds > 0, 'type → Historian keeps it', def.historian);
+  const dom = connect(def, { node: 'dom:vehicles' }, { node: 'historian' });
+  if (dom.kind === 'apply') dom.apply(def);
+  ok(def.historian!.objectTypes.length > 1, 'a domain → Historian keeps all its types', def.historian);
+  g = buildFlow({ def, report: null, live: false, rates: {}, expanded: new Set() });
+  const he = g.edges.find((x) => x.target === 'historian');
+  ok(g.nodes.some((n) => n.id === 'historian') && he?.refs?.length === def.historian!.objectTypes.length, 'one line from the collapsed domain stands for all its kept types', he);
+  ok(connect(def, { node: 'alerts' }, { node: 'historian' }).kind === 'refuse', 'alerts are not drawn into the historian');
+  const off = removeEdge(def, { node: 'dom:vehicles' }, { node: 'historian' }, he!.refs);
+  if (off.kind === 'apply') off.apply(def);
+  ok(def.historian!.objectTypes.length === 0, 'deleting the line stops keeping them');
+  const plus = nextSteps(def, { node: `type:${t.id}`, handle: 'out' });
+  ok(plus.some((x) => x.id === 'history'), '+ after a twin type offers to keep its history');
+
+  // Deleting a rule takes it off webhooks.
+  const d3 = fresh();
+  const hs = nextSteps(d3, { node: `rule:${d3.rules[0].id}` }).find((x) => x.id === 'hook');
+  if (hs?.run.kind === 'apply') hs.run.apply(d3);
+  const rm = removeNode(d3, `rule:${d3.rules[0].id}`);
+  if (rm.kind === 'apply') rm.apply(d3);
+  ok(!d3.integrations!.webhooks.at(-1)!.rules?.length, 'deleting a rule takes it off its webhooks');
+  ok(addMenu().some((x) => x.run.kind === 'dialog' && x.run.dialog === 'tracker') && addMenu().some((x) => x.run.kind === 'dialog' && x.run.dialog === 'kit'), 'Add offers the kit templates');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

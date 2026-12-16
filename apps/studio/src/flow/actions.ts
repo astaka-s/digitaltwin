@@ -1,4 +1,4 @@
-import type { ObjectTypeDef, PackageDef, RuleDef, WebhookDef, EventType } from '@platform/contracts';
+import type { ActionTypeDef, ObjectTypeDef, PackageDef, RuleDef, RuleStepDef, WebhookDef, EventType } from '@platform/contracts';
 import { domainOf } from './graph';
 
 /**
@@ -15,14 +15,15 @@ export interface End {
 export type Outcome =
   | { kind: 'apply'; apply: (d: PackageDef) => void; done: string; confirm?: string; select?: string }
   | { kind: 'mapper'; source: string; stream?: string; objectType?: string }
-  | { kind: 'refuse'; reason: string };
+  | { kind: 'refuse'; reason: string }
+  | { kind: 'choose'; title: string; items: NextStep[] };
 
 export interface NextStep {
   id: string;
   label: string;
   icon: string;
   hint?: string;
-  run: Outcome | { kind: 'tab'; tab: 'integrations' | 'sources' | 'agents'; done?: string } | { kind: 'dialog'; dialog: 'add-source' } | { kind: 'new-type' };
+  run: Outcome | { kind: 'tab'; tab: 'integrations' | 'sources' | 'agents'; done?: string } | { kind: 'dialog'; dialog: 'add-source' | 'tracker' | 'kit' } | { kind: 'new-type' };
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -44,6 +45,54 @@ const unique = (base: string, taken: string[]) => {
   return `${base}-${n}`;
 };
 const ALERT_EVENTS: EventType[] = ['alert.opened', 'alert.closed'];
+const PRIORITY: Record<RuleDef['severity'], string> = { critical: '2', warning: '3', info: '4' };
+
+/** ERP actions that can run on an alert, by system. */
+export const alertActions = (def: PackageDef, system?: string) => def.actionTypes.filter((a) => a.writeBack && (!system || a.writeBack.system === system) && def.objectTypes.some((t) => t.id === 'alert' && (a.objectType === 'alert' || t.interfaces?.includes(a.objectType))));
+
+/** A rule's next step: the action, with its values taken from each alert. */
+export function ruleStep(rule: RuleDef, a: ActionTypeDef): RuleStepDef {
+  const params: Record<string, string> = {};
+  for (const p of a.params) {
+    if (p.id === 'target' || p.type === 'object') continue;
+    if (/priority/i.test(p.id)) params[p.id] = PRIORITY[rule.severity];
+    else if (p.type === 'string') params[p.id] = '{title}: {detail}';
+  }
+  return { action: a.id, params };
+}
+
+function runAction(def: PackageDef, rule: RuleDef, a: ActionTypeDef): Outcome {
+  if ((rule.then ?? []).some((x) => x.action === a.id)) return { kind: 'refuse', reason: `“${rule.label}” already does “${a.label}”.` };
+  const sys = def.integrations?.erpSystems?.find((x) => x.id === a.writeBack!.system);
+  const appr = a.writeBack!.approval === 'none' ? 'It is sent at once.' : a.writeBack!.approval === 'one' ? 'Each one waits for an approver before it is sent.' : 'Each one needs two people to approve before it is sent.';
+  return {
+    kind: 'apply',
+    confirm: `Every alert “${rule.label}” opens will create “${a.label}” in ${sys?.label ?? a.writeBack!.system}. ${appr}`,
+    done: `“${rule.label}” now creates “${a.label}” for each alert`,
+    apply: (d) => {
+      const r = d.rules.find((x) => x.id === rule.id)!;
+      r.then = [...(r.then ?? []), ruleStep(rule, a)];
+    },
+  };
+}
+
+const HISTORIAN_DEFAULT = { enabled: true, objectTypes: [] as string[], everySeconds: 10, keepHours: 6 };
+function keepHistory(def: PackageDef, types: ObjectTypeDef[]): Outcome {
+  const had = def.historian?.enabled ? def.historian.objectTypes : [];
+  const add = types.filter((t) => !had.includes(t.id));
+  if (!add.length) return { kind: 'refuse', reason: `The historian already keeps ${names(types)}.` };
+  const numbers = add.reduce((n, t) => n + t.properties.filter((p) => p.type === 'number' || p.type === 'integer').length, 0);
+  if (!numbers) return { kind: 'refuse', reason: `${names(add)} ha${add.length === 1 ? 's' : 've'} no number values to keep.` };
+  return {
+    kind: 'apply',
+    done: `The historian will keep ${names(add)} (${numbers} number values) once published`,
+    apply: (d) => {
+      const h = (d.historian ??= { ...HISTORIAN_DEFAULT });
+      h.objectTypes = [...new Set([...(h.enabled ? h.objectTypes : []), ...add.map((t) => t.id)])];
+      h.enabled = true;
+    },
+  };
+}
 
 /** Drawing a line from one node to another. */
 export function connect(def: PackageDef, from: End, to: End): Outcome {
@@ -128,6 +177,34 @@ export function connect(def: PackageDef, from: End, to: End): Outcome {
     if (ALERT_EVENTS.every((e) => w.events.includes(e))) return { kind: 'refuse', reason: `${w.label} already sends alerts.` };
     return { kind: 'apply', done: `${w.label} sends alerts as they open and close`, apply: (d) => (d.integrations!.webhooks.find((y) => y.id === w.id)!.events = [...new Set([...w.events, ...ALERT_EVENTS])]) };
   }
+  if (a === 'rule' && b === 'hook') {
+    const rule = def.rules.find((r) => r.id === rest(from.node));
+    const w = def.integrations?.webhooks.find((x) => x.id === rest(to.node));
+    if (!rule || !w) return { kind: 'refuse', reason: 'Unknown rule or webhook.' };
+    if (w.rules?.includes(rule.id)) return { kind: 'refuse', reason: `${w.label} already sends “${rule.label}” alerts.` };
+    const all = !w.rules?.length && w.events.some((e) => e.startsWith('alert.'));
+    return {
+      kind: 'apply',
+      confirm: all ? `${w.label} sends every alert now. Send only alerts from “${rule.label}” (and other rules you connect)?` : undefined,
+      done: `${w.label} sends “${rule.label}” alerts`,
+      apply: (d) => {
+        const x = d.integrations!.webhooks.find((y) => y.id === w.id)!;
+        x.rules = [...(x.rules ?? []), rule.id];
+        x.events = [...new Set([...x.events, ...ALERT_EVENTS])];
+      },
+    };
+  }
+  if (a === 'rule' && b === 'erp') {
+    const rule = def.rules.find((r) => r.id === rest(from.node));
+    if (!rule) return { kind: 'refuse', reason: 'Unknown rule.' };
+    const acts = alertActions(def, rest(to.node));
+    if (!acts.length) return { kind: 'refuse', reason: 'This ERP has no action on alerts yet. Apply the “Alert → maintenance request” recipe on the ERP page first.' };
+    if (acts.length === 1) return runAction(def, rule, acts[0]);
+    return { kind: 'choose', title: 'Which request?', items: acts.map((x) => ({ id: x.id, label: x.label, icon: 'briefcase', run: runAction(def, rule, x) })) };
+  }
+  if ((a === 'type' || a === 'dom') && b === 'historian') return keepHistory(def, typesAt(def, from.node));
+  if (b === 'historian') return { kind: 'refuse', reason: a === 'alerts' || a === 'rule' ? 'Alerts are kept already, in the alert history.' : 'The historian keeps twins’ values: draw the line from a twin type.' };
+  if (b === 'erp') return { kind: 'refuse', reason: 'An ERP request starts from a rule (automatic, for each alert it opens) or from a person in Vision.' };
   if ((a === 'type' || a === 'dom') && (b === 'type' || b === 'dom')) return { kind: 'refuse', reason: 'A relation needs the value that holds the other twin’s id: add it on the twin type’s page (Relations).' };
   if (b === 'src' || b === 'agent') return { kind: 'refuse', reason: 'Sources and agents start a flow: draw lines out of them.' };
   if (b === 'pipe') return { kind: 'refuse', reason: 'A pipeline belongs to one stream. Draw from a source’s stream to a twin type for a new one.' };
@@ -183,10 +260,26 @@ export function nextSteps(def: PackageDef, from: End): NextStep[] {
     const label = all.length === 1 ? all[0].label : rest(from.node).replace(/-/g, ' ');
     const w = newWebhook(def, `Webhook: ${label}`, ['level.changed'], all.map((t) => t.id));
     out.push({ id: 'hook', label: `Webhook when ${label} changes level`, icon: 'link', hint: 'starts off; add its URL', run: { kind: 'apply', done: `Added ${w.label} (off until it has a URL)`, select: `hook:${w.id}`, apply: (d) => ensureIntegrations(d).webhooks.push(w) } });
+    const keep = keepHistory(def, all);
+    if (keep.kind === 'apply') out.push({ id: 'history', label: `Keep the history of ${label}`, icon: 'history', hint: 'trends in Vision, past values in the API', run: { ...keep, select: 'historian' } });
     out.push({ id: 'api', label: `API client that reads ${label}…`, icon: 'plug', hint: 'on the API page (its key is shown once)', run: { kind: 'tab', tab: 'integrations', done: 'Add the client under API clients, then draw a line to it.' } });
     return out;
   }
-  if (a === 'alerts' || a === 'rule') {
+  if (a === 'rule') {
+    const rule = def.rules.find((r) => r.id === rest(from.node));
+    if (!rule) return [];
+    const w = { ...newWebhook(def, `Webhook: ${rule.label}`, ALERT_EVENTS), rules: [rule.id] };
+    out.push({ id: 'hook', label: `Webhook for “${rule.label}” alerts`, icon: 'link', hint: 'starts off; add its URL', run: { kind: 'apply', done: `Added ${w.label} (off until it has a URL)`, select: `hook:${w.id}`, apply: (d) => ensureIntegrations(d).webhooks.push(w) } });
+    const acts = alertActions(def);
+    for (const x of acts) {
+      const sys = def.integrations?.erpSystems?.find((e) => e.id === x.writeBack!.system);
+      const o = runAction(def, rule, x);
+      if (o.kind === 'apply') out.push({ id: `act:${x.id}`, label: `${x.label} in ${sys?.label ?? x.writeBack!.system}, for each alert`, icon: 'briefcase', hint: x.writeBack!.approval === 'none' ? 'sent at once' : 'waits for approval', run: o });
+    }
+    if (!acts.length) out.push({ id: 'erp', label: 'Maintenance request in the ERP…', icon: 'briefcase', hint: 'connect an ERP first', run: { kind: 'tab', tab: 'integrations', done: 'Connect an ERP and apply the “Alert → maintenance request” recipe, then draw a line from the rule to the ERP.' } });
+    return out;
+  }
+  if (a === 'alerts') {
     const w = newWebhook(def, 'Webhook: alerts', ALERT_EVENTS);
     out.push({ id: 'hook', label: 'Webhook for alerts', icon: 'link', hint: 'starts off; add its URL', run: { kind: 'apply', done: `Added ${w.label} (off until it has a URL)`, select: `hook:${w.id}`, apply: (d) => ensureIntegrations(d).webhooks.push(w) } });
     return out;
@@ -208,6 +301,8 @@ export function addMenu(): NextStep[] {
     { id: 'type', label: 'Twin type', icon: 'cube', hint: 'a kind of asset in the Atlas', run: { kind: 'new-type' } },
     { id: 'agent', label: 'Site agent', icon: 'server', hint: 'on the Site agents page', run: { kind: 'tab', tab: 'agents' } },
     { id: 'api', label: 'API client', icon: 'plug', hint: 'on the API page', run: { kind: 'tab', tab: 'integrations' } },
+    { id: 'tpl-tracker', label: 'Template: truck GPS tracker', icon: 'gps', hint: 'source, mappings, alerts; step by step', run: { kind: 'dialog', dialog: 'tracker' } },
+    { id: 'tpl-dms', label: 'Template: driver monitoring', icon: 'cctv', hint: 'in-cab camera, operators, fatigue alerts', run: { kind: 'dialog', dialog: 'kit' } },
   ];
 }
 
@@ -245,7 +340,15 @@ export function removeNode(def: PackageDef, node: string): Outcome {
   if (a === 'rule') {
     const r = def.rules.find((x) => x.id === id);
     if (!r) return { kind: 'refuse', reason: 'Unknown rule.' };
-    return { kind: 'apply', confirm: `Delete the rule “${r.label}”?`, done: `Deleted “${r.label}”`, apply: (d) => (d.rules = d.rules.filter((x) => x.id !== id)) };
+    return {
+      kind: 'apply',
+      confirm: `Delete the rule “${r.label}”?`,
+      done: `Deleted “${r.label}”`,
+      apply: (d) => {
+        d.rules = d.rules.filter((x) => x.id !== id);
+        for (const w of d.integrations?.webhooks ?? []) if (w.rules?.includes(id)) w.rules = w.rules.filter((x) => x !== id);
+      },
+    };
   }
   if (a === 'hook') return { kind: 'apply', confirm: 'Delete this webhook?', done: 'Webhook deleted', apply: (d) => (d.integrations!.webhooks = d.integrations!.webhooks.filter((x) => x.id !== id)) };
   if (a === 'api') return { kind: 'apply', confirm: 'Delete this API client? Its key stops working.', done: 'API client deleted', apply: (d) => (d.integrations!.apiClients = d.integrations!.apiClients.filter((x) => x.id !== id)) };
@@ -267,9 +370,21 @@ export function removeNode(def: PackageDef, node: string): Outcome {
       ...def.actionTypes.filter((x) => x.objectType === id).map((x) => `the action “${x.label}”`),
     ];
     if (users.length) return { kind: 'refuse', reason: `${t.label} is used by ${[...new Set(users)].slice(0, 4).join(', ')}. Remove those first.` };
-    return { kind: 'apply', confirm: `Delete the twin type ${t.label}?`, done: `Deleted ${t.label}`, apply: (d) => (d.objectTypes = d.objectTypes.filter((x) => x.id !== id)) };
+    return {
+      kind: 'apply',
+      confirm: `Delete the twin type ${t.label}?`,
+      done: `Deleted ${t.label}`,
+      apply: (d) => {
+        d.objectTypes = d.objectTypes.filter((x) => x.id !== id);
+        if (d.historian) d.historian.objectTypes = d.historian.objectTypes.filter((x) => x !== id);
+      },
+    };
   }
   if (a === 'dom') return { kind: 'refuse', reason: 'A domain is just a folder for twin types: delete its types instead.' };
+  if (a === 'historian') {
+    if (!def.historian) return { kind: 'refuse', reason: 'The historian keeps nothing yet.' };
+    return { kind: 'apply', confirm: 'Stop keeping history? Vision drops the values it kept when it loads the next version.', done: 'The historian is off', apply: (d) => delete d.historian };
+  }
   if (a === 'vision' || a === 'alerts') return { kind: 'refuse', reason: 'This is part of the platform.' };
   return { kind: 'refuse', reason: 'Remove this on its page.' };
 }
@@ -294,6 +409,32 @@ export function removeEdge(def: PackageDef, from: End, to: End, refs?: string[])
     return { kind: 'apply', confirm: left.length ? undefined : `${w0?.label ?? 'The webhook'} then has no twin types left, which means it sends events about every twin. Go on?`, done: 'The webhook no longer sends these', apply: (d) => { const w = d.integrations!.webhooks.find((x) => x.id === rest(to.node))!; w.objectTypes = (w.objectTypes ?? []).filter((t) => !types.includes(t)); } };
   }
   if (a === 'alerts' && b === 'hook') return { kind: 'apply', done: 'The webhook no longer sends alerts', apply: (d) => { const w = d.integrations!.webhooks.find((x) => x.id === rest(to.node))!; w.events = w.events.filter((e) => !ALERT_EVENTS.includes(e)); } };
+  if (a === 'rule' && b === 'hook') {
+    const w = def.integrations?.webhooks.find((x) => x.id === rest(to.node));
+    const rule = rest(from.node);
+    const left = (w?.rules ?? []).filter((r) => r !== rule);
+    return {
+      kind: 'apply',
+      confirm: left.length ? undefined : `${w?.label ?? 'The webhook'} then sends no alerts at all. Go on?`,
+      done: left.length ? 'The webhook no longer sends this rule’s alerts' : 'The webhook no longer sends alerts',
+      apply: (d) => {
+        const x = d.integrations!.webhooks.find((y) => y.id === rest(to.node))!;
+        x.rules = (x.rules ?? []).filter((r) => r !== rule);
+        if (!x.rules.length) {
+          delete x.rules;
+          x.events = x.events.filter((e) => !ALERT_EVENTS.includes(e));
+        }
+      },
+    };
+  }
+  if (a === 'rule' && b === 'erp') {
+    const acts = new Set(refs?.length ? refs : alertActions(def, rest(to.node)).map((x) => x.id));
+    return { kind: 'apply', confirm: 'Stop creating this request for each alert? Requests already sent stay in the ERP.', done: 'The rule no longer creates requests', apply: (d) => { const r = d.rules.find((x) => x.id === rest(from.node))!; r.then = (r.then ?? []).filter((x) => !acts.has(x.action)); if (!r.then.length) delete r.then; } };
+  }
+  if ((a === 'type' || a === 'dom') && b === 'historian') {
+    const types = refs?.length ? refs : typesAt(def, from.node).map((t) => t.id);
+    return { kind: 'apply', confirm: 'Stop keeping the history of these twins? Vision drops their kept values when it loads the next version.', done: 'No longer kept', apply: (d) => { if (d.historian) d.historian.objectTypes = d.historian.objectTypes.filter((t) => !types.includes(t)); } };
+  }
   if (a === 'type' && b === 'type' && refs?.length) return { kind: 'apply', confirm: 'Delete this relation?', done: 'Relation deleted', apply: (d) => (d.linkTypes = d.linkTypes.filter((l) => !refs.includes(l.id))) };
   if (b === 'rule') return { kind: 'refuse', reason: 'A rule always watches one type. Delete the rule, or draw a line from another type to move it.' };
   if (a === 'agent') return { kind: 'refuse', reason: 'Choose where the source runs on its settings page.' };

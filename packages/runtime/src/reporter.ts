@@ -1,5 +1,6 @@
 import type { GeofenceStats } from './geofences';
 import type { RuleStats } from './rules';
+import type { HistorianStats } from './historian';
 import type { AgentLive, RelayStatus } from './agents';
 import { steadyInterval } from './timer';
 import type { AuditEntry, OutboxItem, OwnerConflict, PipelineStats, SourceStatus, VaDetection, WebhookDelivery } from '@platform/contracts';
@@ -46,6 +47,8 @@ export interface RuntimeReport {
   reviews?: OwnerConflict[];
   /** Rule id → what it watches, what is active and how many alerts it opened. */
   rules?: Record<string, RuleStats>;
+  /** What the historian keeps. */
+  historian?: HistorianStats;
   /** The relay link and every on-site agent: state, pairing requests, health. */
   agents?: { relay: RelayStatus; agents: Record<string, AgentLive> };
 }
@@ -86,6 +89,7 @@ export function buildReport(p: Platform, workspace: string, runtime: string): Ru
     outbox: p.outbox.items.slice(-60).map((x) => ({ ...x, response: x.response && { ...x.response, body: JSON.stringify(x.response.body ?? null).slice(0, 600) } })),
     reviews: [...p.mapping.reviews.values()].slice(-50),
     rules: Object.fromEntries(p.rules.stats),
+    historian: p.historian.stats(),
   });
 }
 

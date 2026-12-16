@@ -22,6 +22,8 @@ export interface RuleStats {
   lastOpenedAt: number | null;
   /** The expression does not compile, or fails on a value. */
   error?: string;
+  /** Its next steps (actions on the alerts it opened): how many ran, failed, and the last refusal. */
+  steps?: { ran: number; failed: number; lastError?: string; lastAt?: number };
 }
 
 interface Compiled1 {
@@ -46,6 +48,7 @@ export class RulesEngine {
   readonly stats = new Map<string, RuleStats>();
   private seq = 0;
   private off: () => void;
+  private openedFns = new Set<(rule: RuleDef, alert: ObjectRecord, about: ObjectRecord) => void>();
   /** The id people see (a shown id edited in Vision), for titles. */
   shownId: (o: ObjectRecord) => string = (o) => (typeof o.props.displayId === 'string' && o.props.displayId ? o.props.displayId : o.id);
 
@@ -90,6 +93,25 @@ export class RulesEngine {
 
   stop() {
     this.off();
+  }
+
+  /** Called for each alert a rule opens (after it is in the store). */
+  onOpened(fn: (rule: RuleDef, alert: ObjectRecord, about: ObjectRecord) => void) {
+    this.openedFns.add(fn);
+    return () => this.openedFns.delete(fn);
+  }
+
+  /** Counts a next step's result on its rule. */
+  stepDone(ruleId: string, ok: boolean, error?: string) {
+    const st = this.stats.get(ruleId);
+    if (!st) return;
+    const s = (st.steps ??= { ran: 0, failed: 0 });
+    s.lastAt = Date.now();
+    if (ok) s.ran++;
+    else {
+      s.failed++;
+      s.lastError = error;
+    }
   }
 
   /** Conditions waiting for their forSeconds are looked at again (objects that stopped updating still fire). */
@@ -173,6 +195,8 @@ export class RulesEngine {
     const st = this.stats.get(r.id)!;
     st.opened++;
     st.lastOpenedAt = now;
+    const alert = this.objects.get(id);
+    if (alert) for (const fn of this.openedFns) fn(r, alert, o);
   }
 
   private clear(r: RuleDef, o: ObjectRecord, s: State) {

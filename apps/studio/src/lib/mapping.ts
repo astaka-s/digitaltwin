@@ -12,12 +12,22 @@ export type Target = string;
 export type Targets = Record<string, Target>;
 export const NEW_TYPE = '__new';
 
-/** Where the object id comes from: '__subject', '__fixed' (always one object) or a field path. */
+/** Where the object id comes from: '__subject', '__fixed' (always one object), '__identity' or '__identity:path' (a registered identifier), or a field path. */
 export type KeyChoice = string;
 
-export const keyOf = (k: MappingDef['key'] | undefined): KeyChoice => (!k ? '__subject' : k.from === 'subject' ? '__subject' : k.from === 'fixed' ? '__fixed' : k.path);
+export const IDENTITY = '__identity';
 
-export const keyDef = (choice: KeyChoice, fixedId: string): MappingDef['key'] => (choice === '__subject' ? { from: 'subject' } : choice === '__fixed' ? { from: 'fixed', id: fixedId.trim() } : { from: 'field', path: choice });
+export const keyOf = (k: MappingDef['key'] | undefined): KeyChoice =>
+  !k ? '__subject' : k.from === 'subject' ? '__subject' : k.from === 'fixed' ? '__fixed' : k.from === 'identity' ? (k.path ? `${IDENTITY}:${k.path}` : IDENTITY) : k.path;
+
+export const keyDef = (choice: KeyChoice, fixedId: string): MappingDef['key'] =>
+  choice === '__subject'
+    ? { from: 'subject' }
+    : choice === '__fixed'
+      ? { from: 'fixed', id: fixedId.trim() }
+      : choice === IDENTITY || choice.startsWith(`${IDENTITY}:`)
+        ? { from: 'identity', ...(choice.length > IDENTITY.length + 1 ? { path: choice.slice(IDENTITY.length + 1) } : {}) }
+        : { from: 'field', path: choice };
 
 /** A twin type id from a name: "Dewatering pump" → "dewatering-pump". */
 export function typeIdFor(name: string, taken: { id: string }[]): string {

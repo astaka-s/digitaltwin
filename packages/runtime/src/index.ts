@@ -1,5 +1,5 @@
 export { ObjectStore, type ChangeSet } from './objectStore';
-export { MappingEngine, applyTransforms, coerce, compilePipeline, runPipeline, previewPipeline, siteFn, type PipelineResult, type CompiledPipeline } from './mapping';
+export { MappingEngine, applyTransforms, coerce, compilePipeline, runPipeline, previewPipeline, siteFn, type PipelineResult, type CompiledPipeline, type PipelineLinks } from './mapping';
 export { compileExpr, exprProblem, isTruthy, ExprError, EXPR_FUNCTIONS, EXPR_SCOPE_FUNCTIONS, type ExprScope } from './expr';
 export { ConnectorHost, type Connector, type ConnectorContext, type ConnectorInstance, type ObjectsView } from './connectors';
 export { RulesEngine, fillMessage, type RuleStats } from './rules';
@@ -31,5 +31,6 @@ export { ERP_OPERATIONS, operationsFor, flavourOf, resultOf, renderTemplate, TEM
 export { startBrowserOpsService, sendBrowserOp, type BrowserOp } from './ops';
 export { ObjectEdits, BrowserEditsStorage, MemoryEditsStorage, type EditsState, type EditsStorage, type ObjectEdit, type AreaRename } from './edits';
 export { ObjectTree, slugOf, type TreeNode, type TreeKind, type NodeInfo } from './tree';
+export { Relations, expandKit, idKey, type Health, type Place, type Edge } from './relations';
 export { propertyKind, boundProperties, readiness, attributeState, telemetryState, calculatedState, KIND_LABELS, STALE_AFTER_MS, type Readiness, type AttributeState, type TelemetryState, type CalculatedState } from './kinds';
 export { namedObjects, lookupIds, dropFromLookup, type NamedObject } from './named';

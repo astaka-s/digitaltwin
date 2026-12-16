@@ -61,7 +61,12 @@ export interface WatchedObject {
   type: string;
   props: Record<string, unknown>;
   propsAt: Record<string, number>;
+  /** Which device measured each property, when not the object itself. */
+  propsVia?: Record<string, string>;
   updatedAt: number;
+  health?: 'up' | 'down' | 'unknown';
+  /** When down: the objects that caused it. */
+  cause?: string[];
   calc: Record<string, unknown>;
   calcErrors?: Record<string, string>;
 }
@@ -106,7 +111,9 @@ function watchedObjects(p: Platform, ids: string[]): Record<string, WatchedObjec
         calcErrors[pr.id] = e instanceof Error ? e.message : String(e);
       }
     }
-    out[id] = { type: o.type, props: o.props, propsAt: o.propsAt ?? {}, updatedAt: o.updatedAt, calc, ...(Object.keys(calcErrors).length ? { calcErrors } : {}) };
+    const health = p.health(id);
+    const cause = health === 'down' ? p.rootCause(id).filter((x) => x !== id) : [];
+    out[id] = { type: o.type, props: o.props, propsAt: o.propsAt ?? {}, ...(o.propsVia ? { propsVia: o.propsVia } : {}), updatedAt: o.updatedAt, health, ...(cause.length ? { cause } : {}), calc, ...(Object.keys(calcErrors).length ? { calcErrors } : {}) };
   }
   return out;
 }

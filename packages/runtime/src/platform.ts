@@ -16,6 +16,8 @@ import { coerce } from './mapping';
 import { MemoryOutboxStorage, Outbox, OUTBOX_STATE_LABELS, resolveErpSources, type OutboxStorage } from './outbox';
 import { ERP_OPERATIONS, renderTemplate, resultOf } from './erpOps';
 import { describeObject, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
+import { Relations, type Health, type Place } from './relations';
+import { STALE_AFTER_MS } from './kinds';
 
 export interface PlatformOptions {
   /** Package installed when the workspace has never been published. */
@@ -167,6 +169,9 @@ export class Platform {
     this.applied = cur.version;
     this.appliedDef = cur.definition;
     this.mapping.site = siteFn(cur.definition.site?.crs);
+    this.relations = new Relations(cur.definition);
+    const rel = this.relations;
+    this.mapping.links = { identity: (v) => rel.identity(v), hostOf: (id) => rel.hostOf(id) };
     this.mapping.load(cur.definition.mappings, cur.definition.objectTypes, cur.definition.interfaces, cur.definition.sources);
     this.video.load(cur.definition);
     this.geofences.load(cur.definition);
@@ -230,6 +235,43 @@ export class Platform {
 
   list(type: string) {
     return this.objects.list(type);
+  }
+
+  /** How registered objects relate (rebuilt with each published version). */
+  relations = new Relations({ objects: [], objectTypes: [] });
+
+  /**
+   * Whether an object works: down when it says so (online false, status
+   * down / offline / fault) or its data stopped (nothing for 2 min);
+   * unknown before its first data.
+   */
+  health(id: string, now = Date.now()): Health {
+    const o = this.objects.get(id);
+    if (!o || !o.updatedAt) return 'unknown';
+    const p = o.props;
+    if (p.online === false || p.reachable === false) return 'down';
+    for (const k of ['status', 'state', 'linkState']) if (typeof p[k] === 'string' && /^(down|offline|off|fault|failed|dead|unreachable)$/i.test(p[k] as string)) return 'down';
+    return now - o.updatedAt > STALE_AFTER_MS ? 'down' : 'up';
+  }
+
+  /** Why an object is down: the furthest-up down objects on its data and power paths. */
+  rootCause(id: string): string[] {
+    return this.relations.rootCause(id, (x) => this.health(x));
+  }
+
+  /** What stops working when this object does. */
+  impact(id: string): string[] {
+    return this.relations.impact(id);
+  }
+
+  /** Parts installed in a host, and how they are doing. */
+  parts(host: string) {
+    return { ids: this.relations.parts(host), ...this.relations.rollup(host, (x) => this.health(x)) };
+  }
+
+  /** Where an object stands: its own pin, or its host's place plus its mount. */
+  placeOf(id: string): Place | undefined {
+    return this.relations.placeOf(id, this.definition.site?.pins ?? []);
   }
 
   /** A property value, computing derived properties. */

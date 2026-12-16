@@ -26,12 +26,14 @@ export class ObjectStore {
   /** Increases on every flush with changes. */
   version = 0;
 
-  upsert(type: string, id: string, props: Record<string, unknown>, time = Date.now()): ObjectRecord {
+  /** `via`: the device that measured these values, when it is not the object itself. */
+  upsert(type: string, id: string, props: Record<string, unknown>, time = Date.now(), via?: string): ObjectRecord {
     let rec = this.byId.get(id);
     const at: Record<string, number> = {};
     for (const k in props) at[k] = time;
     if (!rec) {
       rec = { id, type, props: { ...props }, updatedAt: time, version: 1, propsAt: at };
+      if (via) rec.propsVia = Object.fromEntries(Object.keys(props).map((k) => [k, via]));
       this.byId.set(id, rec);
       const list = this.byType.get(type);
       if (list) list.push(rec);
@@ -40,6 +42,10 @@ export class ObjectStore {
     } else {
       Object.assign(rec.props, props);
       rec.propsAt = Object.assign(rec.propsAt ?? {}, at);
+      if (via) {
+        const v = (rec.propsVia ??= {});
+        for (const k in props) v[k] = via;
+      } else if (rec.propsVia) for (const k in props) delete rec.propsVia[k];
       rec.updatedAt = time;
       rec.version++;
       if (!this.created.has(id)) this.updated.add(id);
@@ -49,10 +55,10 @@ export class ObjectStore {
   }
 
   /** Update an existing object; ignored (returns null) when it does not exist. */
-  patch(id: string, props: Record<string, unknown>, time = Date.now()): ObjectRecord | null {
+  patch(id: string, props: Record<string, unknown>, time = Date.now(), via?: string): ObjectRecord | null {
     const rec = this.byId.get(id);
     if (!rec) return null;
-    return this.upsert(rec.type, id, props, time);
+    return this.upsert(rec.type, id, props, time, via);
   }
 
   /** Take an object out. Returns whether it was there. */

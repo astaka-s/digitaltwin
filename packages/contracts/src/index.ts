@@ -58,6 +58,8 @@ export interface PropertyDef {
   optional?: boolean;
   /** Telemetry: how often a reading is expected, seconds. It is live within 3× this (default 2 min). */
   expectEverySec?: number;
+  /** An attribute that names the object in feeds (IMEI, serial, IP, MAC, DevEUI): feeds keyed by identity find the object by it. */
+  identifier?: boolean;
   /**
    * When a source that is not the owner writes this property while the owner
    * also feeds it: keep the owner's value (default), take the latest write,
@@ -107,10 +109,15 @@ export interface DisplayDef {
   layer?: string;
 }
 
+/** What kind of thing a twin type is. */
+export type ObjectFamily = 'asset' | 'device' | 'software' | 'person' | 'place' | 'work';
+
 export interface ObjectTypeDef {
   id: string;
   label: string;
   plural: string;
+  /** Asset, device, software, person, place or work (absent: asset). */
+  family?: ObjectFamily;
   description?: string;
   icon?: string;
   interfaces?: string[];
@@ -157,9 +164,56 @@ export interface DataPackageDef {
   folders: { folder: string; properties: string[] }[];
 }
 
+/**
+ * How two objects relate. installed-in: a part inside a host (its position
+ * follows the host). depends-on: needs the other to work, by data or power
+ * (root cause and impact follow these). runs-on: software on a device.
+ * operated-by, assigned-to, in-place, about: people, work, places, context.
+ */
+export type RelationKind = 'installed-in' | 'depends-on' | 'runs-on' | 'operated-by' | 'assigned-to' | 'in-place' | 'about';
+
+/** A relation of a registered object to another object, kept with its dates. */
+export interface ObjectLink {
+  kind: RelationKind;
+  /** The other object's id. */
+  to: string;
+  /** depends-on: by data (wifi, cellular, ethernet) or power (DC, AC). */
+  medium?: 'data' | 'power';
+  /** How, in words: "wifi", "cellular", "USB", "12 V DC", "230 V AC". */
+  via?: string;
+  /** From and until when (ISO dates); without until it holds now. */
+  since?: string;
+  until?: string;
+  /** installed-in: where on the host, metres from its origin (y up). */
+  mount?: { x?: number; y?: number; z?: number };
+}
+
+/** A template of parts and their relations (a CCTV pole kit, a mobile equipment kit), for the types or interfaces it applies to. */
+export interface KitDef {
+  id: string;
+  label: string;
+  description?: string;
+  appliesTo: string[];
+  parts: KitPart[];
+}
+
+export interface KitPart {
+  /** Its place in the kit, e.g. "router", "battery". */
+  slot: string;
+  label: string;
+  /** Twin type of the part. */
+  type: string;
+  required?: boolean;
+  mount?: { x?: number; y?: number; z?: number };
+  /** Relations of this part: to another slot, or to 'host'. Every part is installed in the host unless it says otherwise. */
+  links?: { kind: RelationKind; to: string; medium?: 'data' | 'power'; via?: string }[];
+}
+
 export interface LinkTypeDef {
   id: string;
   label: string;
+  /** What the relation means (absent: an association). */
+  kind?: RelationKind;
   from: string;
   to: string;
   cardinality: 'one-to-one' | 'one-to-many' | 'many-to-one' | 'many-to-many';
@@ -390,8 +444,14 @@ export interface MappingDef {
   checks?: QualityCheck[];
   /** Optional name shown in the Pipelines tab. */
   label?: string;
-  /** Object id: the record's subject, a field in its data, or always one object (a source that describes a single thing). */
-  key: { from: 'subject' } | { from: 'field'; path: string } | { from: 'fixed'; id: string };
+  /**
+   * Object id: the record's subject, a field in its data, always one object
+   * (a source that describes a single thing), or by identity: an identifier
+   * (IMEI, serial, IP…) of a registered object, from a field or the subject.
+   */
+  key: { from: 'subject' } | { from: 'field'; path: string } | { from: 'fixed'; id: string } | { from: 'identity'; path?: string };
+  /** host: the record is about the object the identified device is installed in (position, speed…); the device is noted as having measured it. */
+  onto?: 'self' | 'host';
   /** upsert creates or updates; patch only updates existing objects. */
   mode: 'upsert' | 'patch';
   fields: FieldMapping[];
@@ -827,6 +887,8 @@ export interface PackageDef {
   linkTypes: LinkTypeDef[];
   /** The object register: objects named with their fixed details (step 1 of the twin). */
   objects?: RegisteredObject[];
+  /** Templates of parts and relations. */
+  kits?: KitDef[];
   /** Folders inside objects in the data browser (built-in ones first, kits after). */
   dataPackages?: DataPackageDef[];
   /** Where people placed nodes on the Studio's flow canvas (node id → position). */
@@ -882,6 +944,8 @@ export interface ObjectRecord {
   version: number;
   /** When each property last got a value (ms). */
   propsAt?: Record<string, number>;
+  /** Which device measured each property, when it is not the object itself (a tracker's position on its truck). */
+  propsVia?: Record<string, string>;
 }
 
 /**
@@ -895,6 +959,10 @@ export interface RegisteredObject {
   name?: string;
   /** Attribute values by property id. */
   attributes?: Record<string, unknown>;
+  /** Its relations to other objects. */
+  links?: ObjectLink[];
+  /** The kit and slot it was made from, if any. */
+  kit?: { id: string; slot?: string; host?: string };
 }
 
 export interface SourceStatus {

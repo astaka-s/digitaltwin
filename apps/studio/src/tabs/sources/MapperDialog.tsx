@@ -101,6 +101,7 @@ export function MapperDialog() {
             <select className="field" value={key} onChange={(e) => setKey(e.target.value)} aria-label="Object id from">
               <option value="__subject">Object id field of the source{samples[0]?.subject ? ` (e.g. ${samples[0].subject})` : ''}</option>
               <option value="__fixed">Always one object (the source describes a single thing)</option>
+              {key.startsWith('__identity') && <option value={key}>A registered identifier{key.includes(':') ? ` in ${key.split(':')[1]}` : ''}</option>}
               {stream.fields.map((f) => (
                 <option key={f.path} value={f.path}>
                   {f.path}

@@ -20,6 +20,7 @@ import { SourcesTab } from './tabs/Sources';
 import { MapperDialog } from './tabs/sources/MapperDialog';
 import { AddSourceDialog } from './tabs/sources/AddSourceDialog';
 import { DmsKitDialog } from './kits/DmsKitDialog';
+import { AddPreview } from './preview/AddPreview';
 import { RulesEditor } from './tabs/pipelines/RulesEditor';
 import { TrackerWizard } from './kits/TrackerWizard';
 import { NewObjectWizard } from './wizard/NewObjectWizard';
@@ -147,6 +148,14 @@ export function App() {
           New object
         </button>
         <button
+          onClick={() => setDialog('add-preview')}
+          className="ml-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-ink-600 px-2.5 text-[12px] text-ink-200 hover:border-amber hover:text-ink-100"
+          title="Preview of a simpler way to add things: what, where, connect, live. Nothing is saved."
+        >
+          Try the simpler Add
+          <span className="rounded bg-amber/15 px-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-amber">preview</span>
+        </button>
+        <button
           onClick={() => setDialog('search')}
           className="ml-1 flex h-8 w-[320px] items-center gap-2 rounded-md border border-ink-700 bg-ink-850 px-2.5 text-[12px] text-ink-400 hover:border-ink-600"
         >
@@ -210,6 +219,14 @@ export function App() {
       {dialog === 'add-source' && <AddSourceDialog onClose={() => setDialog(null)} />}
       {dialog === 'kit' && <DmsKitDialog onClose={() => setDialog(null)} />}
       {dialog === 'tracker' && <TrackerWizard onClose={() => setDialog(null)} />}
+      {dialog === 'add-preview' && (
+        <AddPreview
+          onClose={() => {
+            setDialog(null);
+            if (location.hash === '#add') history.replaceState(null, '', location.pathname + location.search);
+          }}
+        />
+      )}
       {dialog === 'new-object' && <NewObjectWizard onClose={() => (setDialog(null), location.hash === '#new' && history.replaceState(null, '', `#${tab}`))} />}
       {displayType && <DisplayDialog key={displayType} typeId={displayType} onClose={() => useStudio.getState().openDisplay(null)} />}
       <GuideLauncher />

@@ -47,7 +47,7 @@ interface StudioState {
   /** The stream whose mapping is being edited, if any. */
   mapping: { source: string; stream: string; objectType?: string } | null;
   /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
-  dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'new-object' | null;
+  dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'new-object' | 'add-preview' | null;
   openDialog: (d: StudioState['dialog'], seed?: DialogSeed) => void;
   /** The object picked on the Objects page (#objects/<id>). */
   objectFocus: string | null;
@@ -106,7 +106,7 @@ export const useStudio = create<StudioState>((set, get) => ({
   discoveries: {},
   liveSamples: {},
   mapping: null,
-  dialog: location.hash === '#new' ? 'new-object' : null,
+  dialog: location.hash === '#new' ? 'new-object' : location.hash === '#add' ? 'add-preview' : null,
   openDialog: (dialog, seed) => set({ dialog, seed: seed ?? null }),
   seed: null,
   objectFocus: fromHash().object,
@@ -207,6 +207,7 @@ export const isLive = (r: RuntimeReport | null) => !!r && Date.now() - r.at < 80
 // Links like studio/#sources (and the browser's back button) switch tabs.
 window.addEventListener('hashchange', () => {
   if (location.hash === '#new') return useStudio.setState({ dialog: 'new-object' });
+  if (location.hash === '#add') return useStudio.setState({ dialog: 'add-preview' });
   const { object, ...h } = fromHash();
   useStudio.setState(h.sel ? h : h.tab === 'objects' ? { tab: h.tab, objectFocus: object } : { tab: h.tab });
 });

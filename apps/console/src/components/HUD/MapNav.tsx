@@ -88,7 +88,7 @@ export function MapNav() {
         ?
       </button>
       {help && (
-        <div role="dialog" aria-label="Map controls help" className="panel absolute right-full top-0 mr-2 w-[300px] rounded-xl p-3 text-[11.5px] text-ink-200">
+        <div role="dialog" aria-label="Map controls help" className="panel absolute bottom-0 right-full mr-2 w-[300px] rounded-xl p-3 text-[11.5px] text-ink-200">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[12.5px] font-semibold text-ink-100">Moving the map</span>
             <button onClick={() => setHelp(false)} aria-label="Close" className="text-ink-400 hover:text-ink-100">

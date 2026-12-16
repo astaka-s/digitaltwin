@@ -113,9 +113,6 @@ export function HUD() {
             <div className="absolute left-0 top-0">
               <HoverChip />
             </div>
-            <div className="absolute right-0 top-1/2 z-20 -translate-y-1/2">
-              <MapNav />
-            </div>
             <div className="absolute right-0 top-0 z-30">
               <ErpRequestsButton />
               <ErpRequestsPanel />
@@ -124,6 +121,9 @@ export function HUD() {
               <ObjectInspector />
               <span className="flex-1" />
               <CctvPip />
+              <div className="relative z-20 shrink-0">
+                <MapNav />
+              </div>
             </div>
           </div>
           <DockColumn side="right" render={renderPanel} />

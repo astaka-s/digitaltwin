@@ -1083,6 +1083,7 @@ export class SceneManager {
   private blitMat = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false });
   private blitScene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blitMat));
   private wallBg = new THREE.Color('#0b1118');
+  private wallBgLight = new THREE.Color('#f5f7fa');
 
   private visibleTiles() {
     return [...thumbRegistry.entries()].filter(([, el]) => el.isConnected && el.offsetParent !== null);
@@ -1152,7 +1153,8 @@ export class SceneManager {
     r.setScissorTest(true);
     const [gx, gy, gw, gh] = toGl(vis);
     r.setScissor(gx, gy, gw, gh);
-    r.setClearColor(this.wallBg, 1);
+    // Gaps between tiles match the panel: dark in the dark theme, light in the light one.
+    r.setClearColor(document.documentElement.dataset.theme === 'light' ? this.wallBgLight : this.wallBg, 1);
     r.clear(true, false, false);
     r.toneMappingExposure = 1.1;
     for (const [id, el] of this.visibleTiles()) {
@@ -1163,6 +1165,9 @@ export class SceneManager {
       if (c.width < 1 || c.height < 1) continue;
       // Viewport keeps the whole tile so the picture is not squashed; the scissor cuts it to the visible part.
       r.setScissor(...toGl(c));
+      // A video frame stays dark under the picture, whichever theme the panel is in.
+      r.setClearColor(this.wallBg, 1);
+      r.clear(true, false, false);
       r.setViewport(...toGl(full));
       if (this.blitMat.map !== rt.texture) {
         if (!this.blitMat.map) this.blitMat.needsUpdate = true;

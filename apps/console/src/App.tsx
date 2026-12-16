@@ -11,12 +11,15 @@ import './data/alertHistoryDb';
 
 /**
  * Links from the Studio: ?object=HT-03 selects that object and flies to it once
- * it exists; ?panel=drivers brings a panel into view.
+ * it exists; ?panel=drivers brings a panel into view; ?table=coal-tipper opens
+ * the objects table of that type.
  */
 function openFromLink(mgr: SceneManager) {
   const q = new URLSearchParams(location.search);
   const panel = q.get('panel');
   if (panel && (PANEL_IDS as string[]).includes(panel)) useWorkspace.getState().reveal(panel as PanelId);
+  const table = q.get('table');
+  if (table) useTwinStore.getState().openTable(table);
   const id = q.get('object');
   if (!id) return;
   const t0 = Date.now();

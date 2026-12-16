@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ThemeToggle } from '@platform/ui';
 import { useTwinStore } from '../../store/useTwinStore';
 import { Icon } from './ui';
 import { LayoutMenu } from './LayoutMenu';
@@ -189,6 +190,9 @@ export function TopKpiBar() {
           <span className={fps >= 55 ? 'text-ok' : fps >= 30 ? 'text-warn' : 'text-alarm'}>{fps} FPS</span>
         </div>
         <Clock />
+        <div className="flex items-center border-l border-ink-700/70 px-3">
+          <ThemeToggle />
+        </div>
       </div>
       {!inline && (
         <div

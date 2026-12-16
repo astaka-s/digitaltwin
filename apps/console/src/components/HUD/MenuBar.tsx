@@ -228,6 +228,7 @@ export function MenuBar() {
         item('Analytics dashboard', () => s.setView('analytics'), { radio: true, checked: !twin }),
         sep,
         item('Browse data…', () => s.setBrowsing(s.selection ? twinTree.pathOf(s.selection.id) ?? '' : ''), { kbd: 'B' }),
+        item('Objects table…', () => s.openTable((s.selection && twinPlatform.get(s.selection.id)?.type) || 'haul-truck')),
         sep,
         head('Fly to'),
         ...PRESET_ORDER.map((p) => item(renamed(PRESETS[p.id].label), () => fly(p.id), { kbd: p.key, radio: true, checked: twin && s.activePreset === p.id })),

@@ -63,6 +63,16 @@ export function ObjectsTab() {
               ))}
             </select>
             </div>
+            <a
+              href={`../?table=${encodeURIComponent(type || picked?.type || 'haul-truck')}`}
+              target="twin-console"
+              title="Every object of a type with all its values, live, in Vision's data browser"
+              className="order-last ml-auto inline-flex items-center gap-1.5 rounded-md border border-ink-600 px-2.5 py-1 text-[12px] text-ink-200 hover:border-ink-500"
+            >
+              <Icon name="layers" className="h-3.5 w-3.5" />
+              Values as a table (Vision)
+              <Icon name="external" className="h-3 w-3 text-ink-400" />
+            </a>
             <div className="flex flex-wrap gap-1" role="group" aria-label="State">
               {STATES.filter((s) => counts[s] || state === s).map((s) => (
                 <button

@@ -1,7 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { applyStoredTheme } from '@platform/ui';
 import './index.css';
 import { loadSite } from './scene/terrain/siteData';
+
+// Light or dark, before the first paint.
+applyStoredTheme();
 
 const root = createRoot(document.getElementById('root')!);
 

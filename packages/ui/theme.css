@@ -35,3 +35,59 @@ body { font-family: var(--font-sans); color: var(--color-ink-100); -webkit-font-
 .scroll-thin::-webkit-scrollbar { width: 6px; }
 .scroll-thin::-webkit-scrollbar-thumb { background: #283645; border-radius: 3px; }
 
+
+/* Light theme: the ink scale turns over (950 is the page, 100 the text), accents darken to read on white. */
+:root[data-theme="light"] {
+  --color-ink-950: #eef2f6;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f6f8fa;
+  --color-ink-800: #eaeef3;
+  --color-ink-700: #d7dee6;
+  --color-ink-600: #c3cdd7;
+  --color-ink-500: #94a2b1;
+  --color-ink-400: #66778a;
+  --color-ink-300: #4b5b6c;
+  --color-ink-200: #2f3d4c;
+  --color-ink-100: #0f1923;
+  --color-amber: #d29400;
+  --color-amber-dim: #f1d27a;
+  --color-ok: #0f9f78;
+  --color-warn: #c27c00;
+  --color-alarm: #d92d20;
+  --color-cctv: #0a85b5;
+  color-scheme: light;
+}
+:root[data-theme="light"] .panel {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.94), rgb(248 250 252 / 0.92));
+  border-color: rgb(148 162 177 / 0.45);
+  box-shadow: 0 10px 30px -14px rgb(15 25 35 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.6);
+}
+/* Text on amber, green and red buttons stays dark. */
+:root[data-theme="light"] .text-ink-950 { color: #0a0f15; }
+:root[data-theme="light"] .scroll-thin::-webkit-scrollbar-thumb { background: #c3cdd7; }
+:root[data-theme="light"] input,
+:root[data-theme="light"] select,
+:root[data-theme="light"] textarea { color-scheme: light; }
+/* Video stays on a dark frame in either theme (camera walls, players). */
+:root[data-theme="light"] .keep-dark {
+  --color-ink-950: #05080c;
+  --color-ink-900: #0a0f15;
+  --color-ink-850: #0e141c;
+  --color-ink-800: #131b25;
+  --color-ink-700: #1c2733;
+  --color-ink-600: #283645;
+  --color-ink-500: #3a4b5c;
+  --color-ink-400: #5f7183;
+  --color-ink-300: #8a9aab;
+  --color-ink-200: #b7c3cf;
+  --color-ink-100: #e2e8ee;
+  --color-ok: #2fd4a3;
+  --color-alarm: #ff453a;
+  --color-cctv: #33d1ff;
+  color: var(--color-ink-100);
+  color-scheme: dark;
+}
+:root[data-theme="light"] .keep-dark.panel {
+  background: linear-gradient(180deg, rgb(14 20 28 / 0.92), rgb(10 15 21 / 0.9));
+  border-color: rgb(58 75 92 / 0.45);
+}

@@ -144,6 +144,13 @@ services/relay/            the relay where agents and the platform meet (WebSock
   - **Health.** Every 5 s: version, CPU and memory, buffer (records, size, oldest, dropped), each source's state, each camera's state and codec, link uptime, reconnects and round trip. Tools: network check (name lookup and TCP connect to every source, camera and the relay), the last 300 log lines, restart.
   - **Install.** `docker build -f agent/Dockerfile -t twin-agent:0.6.0 .` then the `docker run` or compose snippet the Studio shows (`agent/docker-compose.example.yml`). The image is Node 22 on Alpine with ffmpeg, runs as a non-root user, and has a health check. Updating is pulling a new image and recreating the container; the volume keeps the key, buffer and settings. The Studio flags agents older than the platform.
   - **Test plant.** `npx tsx agent/test/fixtures.mts` starts an OPC UA server (crusher tags) on 4841 and a Modbus device (sump pump) on 5020.
+- **Objects table** (Vision: View › Objects table…, the Table switch in the data browser, `?table=<type>`, or Studio's Objects page › "Values as a table"; `apps/console/src/components/HUD/DataTable.tsx`). One row per object of a twin type and one column per property, with card values first, live every second.
+  - Click a header to sort. Filter rows by any text, and hide columns (or keep only the card values).
+  - Values past a threshold show in amber or red. Export CSV saves what is shown.
+  - Click an object to fly to it in the twin.
+- **Light and dark theme** (the sun/moon switch at the top right of Studio and Vision; `packages/ui/src/theme.tsx`, palette in `packages/ui/theme.css`). Dark is the default. The choice is kept in the browser and shared: switching in one app switches every open Studio and Vision tab.
+  - The light theme turns the `ink-*` scale over and darkens the accents so they read on white.
+  - The camera wall stays dark in both themes (`keep-dark`), and so do the 3D scene and its labels.
 - **Objects** (Atlas › Objects, `apps/studio/src/tabs/Objects.tsx`, `apps/studio/src/lib/objects.ts`; deep link `studio/#objects/<id>`). One row per object, with a state:
   - **In the draft**: only in the draft, not published yet.
   - **Published · Vision not open**: published, but no running Vision to check.

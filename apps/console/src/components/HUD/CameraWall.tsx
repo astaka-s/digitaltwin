@@ -16,7 +16,7 @@ export function CameraWall() {
     // The grid area is transparent: the scene draws the live feeds onto the canvas beneath it.
     <Panel
       id="cameras"
-      className="cam-wall"
+      className="cam-wall keep-dark"
       right={<span className="whitespace-nowrap font-mono text-[10px] text-ok">● {CCTV.length} online</span>}
     >
       <div ref={(el) => void (wallRegistry.grid = el)} className="grid gap-1.5 px-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))' }}>

@@ -102,6 +102,9 @@ interface TwinState {
   /** The data browser's path while it is open ('' = the top; null = closed). */
   browsing: string | null;
   setBrowsing: (path: string | null) => void;
+  /** The data browser as a table of this twin type (null: folders). */
+  browseTable: string | null;
+  openTable: (type: string | null) => void;
 }
 
 function nearestCamera(pos: [number, number, number]) {
@@ -167,7 +170,9 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   renaming: null,
   setRenaming: (renaming) => set({ renaming, context: null }),
   browsing: null,
-  setBrowsing: (browsing) => set({ browsing, context: null }),
+  setBrowsing: (browsing) => set(browsing === null ? { browsing, browseTable: null, context: null } : { browsing, context: null }),
+  browseTable: null,
+  openTable: (browseTable) => set((s) => ({ browseTable, browsing: s.browsing ?? '', context: null })),
   trigger: (k) => {
     triggerDemoFault(k);
     useWorkspace.getState().reveal('alerts');

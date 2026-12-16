@@ -6,6 +6,7 @@ import { twin } from '../../twin/platform';
 import { twinApi } from '../../scene/twinApi';
 import { kindOf } from '../../scene/SceneManager';
 import { Icon, timeAgo, toneBg, toneText } from './ui';
+import { DataTable } from './DataTable';
 
 /**
  * The twin as folders, like Finder's column view: Vehicles › Coal tippers ›
@@ -60,7 +61,14 @@ function useTick(on: boolean) {
 export function DataBrowser() {
   const path = useTwinStore((s) => s.browsing);
   const setPath = useTwinStore((s) => s.setBrowsing);
+  const table = useTwinStore((s) => s.browseTable);
+  const openTable = useTwinStore((s) => s.openTable);
   const open = path !== null;
+  // Table of the type being looked at, else the first type with objects.
+  const tableTypeFor = () => {
+    const id = path ? twin.tree.info(path)?.node.objectId : undefined;
+    return (id && twin.get(id)?.type) || twin.definition.objectTypes.find((t) => t.id !== 'alert' && twin.objects.count(t.id) > 0)?.id || null;
+  };
   const tick = useTick(open);
   const [query, setQuery] = useState('');
   const cols = useRef<HTMLDivElement>(null);
@@ -100,7 +108,7 @@ export function DataBrowser() {
         else setPath(null);
         return;
       }
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || table) return;
       const here = path ?? '';
       const sibs = here ? twin.tree.children(parentOf(here)) : [];
       const i = sibs.findIndex((n) => n.path === here);
@@ -124,7 +132,7 @@ export function DataBrowser() {
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [open, path, query, setPath]);
+  }, [open, path, query, setPath, table]);
 
   if (path === null) return null;
 
@@ -150,6 +158,18 @@ export function DataBrowser() {
         {/* Title, path and search */}
         <div className="flex items-center gap-2 border-b border-ink-700/70 px-3 py-2">
           <Icon name="folder" className="h-4 w-4 shrink-0 text-amber" />
+          <div role="group" aria-label="View" className="flex shrink-0 rounded-md border border-ink-700 p-0.5 text-[11.5px]">
+            <button aria-pressed={!table} onClick={() => openTable(null)} className={`rounded px-2 py-0.5 ${!table ? 'bg-ink-700 text-ink-100' : 'text-ink-400 hover:text-ink-100'}`}>
+              Folders
+            </button>
+            <button aria-pressed={!!table} onClick={() => openTable(table ?? tableTypeFor())} className={`rounded px-2 py-0.5 ${table ? 'bg-ink-700 text-ink-100' : 'text-ink-400 hover:text-ink-100'}`}>
+              Table
+            </button>
+          </div>
+          {table ? (
+            <span className="flex-1 text-[12px] font-semibold text-ink-100">Objects table</span>
+          ) : (
+            <>
           <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-[12px] whitespace-nowrap">
             <button onClick={() => setPath('')} className={`rounded px-1.5 py-0.5 hover:bg-ink-700 ${path ? 'text-ink-300' : 'font-semibold text-ink-100'}`}>
               Twins
@@ -167,11 +187,16 @@ export function DataBrowser() {
             <Icon name="search" className="h-3.5 w-3.5 text-ink-400" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find, e.g. DT-21 rpm" aria-label="Find a value" className="w-full bg-transparent text-[12px] text-ink-100 outline-none placeholder:text-ink-500" />
           </label>
+            </>
+          )}
           <button onClick={() => setPath(null)} aria-label="Close" className="grid h-7 w-7 place-items-center rounded-md text-ink-400 hover:bg-ink-700 hover:text-ink-100">
             <Icon name="close" className="h-3.5 w-3.5" />
           </button>
         </div>
 
+        {table ? (
+          <DataTable type={table} setType={(t) => openTable(t)} onShow={showInTwin} />
+        ) : (
         <div className="flex min-h-0 flex-1">
           {/* Columns, or search results */}
           {query.trim() ? (
@@ -230,8 +255,9 @@ export function DataBrowser() {
             {info ? <Info info={info} onShow={showInTwin} /> : <TopInfo />}
           </aside>
         </div>
+        )}
         <div className="border-t border-ink-700/70 px-3 py-1.5 text-[10px] text-ink-500">
-          Arrow keys move · double-click an object to show it in the twin · Esc closes · read-only for now
+          {table ? 'Click a column to sort · click an object to show it in the twin · values update every second · Esc closes' : 'Arrow keys move · double-click an object to show it in the twin · Esc closes · read-only for now'}
         </div>
       </div>
     </div>,

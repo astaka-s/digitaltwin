@@ -1,6 +1,6 @@
 import { check } from './lib/check';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Icon } from '@platform/ui';
+import { Icon, ThemeToggle } from '@platform/ui';
 import { Button, Dot } from './components/common';
 import { FlowStrip } from './components/FlowStrip';
 import { HistoryDrawer } from './components/HistoryDrawer';
@@ -172,6 +172,7 @@ export function App() {
             {draft ? `Publish ${changes} change${changes === 1 ? '' : 's'}` : 'Published'}
             {draft && errors > 0 && <span className="ml-1 rounded bg-alarm px-1 text-[10px] text-white">{errors}</span>}
           </Button>
+          <ThemeToggle />
         </div>
       </header>
       <StepNav tab={tab} setTab={setTab} />

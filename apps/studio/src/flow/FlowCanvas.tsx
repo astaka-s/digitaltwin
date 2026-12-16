@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Background, BackgroundVariant, Controls, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, useUpdateNodeInternals, type Edge, type IsValidConnection, type Node, type NodeProps, type OnConnectEnd, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Icon } from '@platform/ui';
+import { Icon, useTheme } from '@platform/ui';
 import type { RuntimeReport } from '@platform/runtime';
 import type { PackageDef } from '@platform/contracts';
 import { isLive, useStudio, useWorking } from '../state/studio';
@@ -332,8 +332,8 @@ function Canvas() {
           zIndex: on ? 5 : children.has(e.source) || children.has(e.target) ? 2 : 0,
           style: { stroke, strokeWidth: on ? 2.6 : e.kind === 'data' ? 1.8 : 1, strokeDasharray: e.dashed ? '5 4' : undefined, opacity: on || lit ? 1 : dim ? 0.08 : e.kind === 'use' ? 0.45 : e.kind === 'alert' ? 0.75 : 1 },
           ...(lit ? { zIndex: 2 } : {}),
-          labelStyle: { fill: '#aab3c0', fontSize: 10, opacity: dim ? 0.15 : 1 },
-          labelBgStyle: { fill: '#0b1017', fillOpacity: dim ? 0.2 : 0.9 },
+          labelStyle: { fill: 'var(--color-ink-300)', fontSize: 10, opacity: dim ? 0.15 : 1 },
+          labelBgStyle: { fill: 'var(--color-ink-900)', fillOpacity: dim ? 0.2 : 0.9 },
           labelBgPadding: [4, 2] as [number, number],
           labelBgBorderRadius: 4,
         };
@@ -532,6 +532,7 @@ function Canvas() {
   const sources = graph.nodes.filter((n) => (n.data as StepData).kind === 'source').map((n) => (n.data as StepData).toggleKey!);
   const openPage = (d: StepData) => (d.open?.sel ? select(d.open.sel, d.open.tab) : d.open?.tab ? setTab(d.open.tab) : undefined);
   const btn = 'rounded-md px-2.5 py-1 text-[12px] text-ink-200 hover:bg-ink-700';
+  const [theme] = useTheme();
 
   return (
     <Ctx.Provider value={ctx}>
@@ -567,16 +568,16 @@ function Canvas() {
             onConnectEnd={onConnectEnd}
             connectionRadius={28}
             deleteKeyCode={null}
-            className="dark"
+            className={theme === 'dark' ? 'dark' : ''}
             minZoom={0.15}
             maxZoom={1.8}
             proOptions={{ hideAttribution: true }}
             defaultEdgeOptions={{ type: 'default' }}
             connectionLineStyle={{ stroke: '#f0b429', strokeWidth: 1.8 }}
           >
-            <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#2a3340" />
+            <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--color-ink-600)" />
             <Controls showInteractive={false} position="bottom-right" />
-            <MiniMap pannable zoomable position="top-right" style={{ background: '#0b1017', width: 180, height: 110 }} nodeColor={(n) => (n.type === 'lane' ? 'transparent' : '#3a4452')} maskColor="rgba(5,8,12,0.65)" />
+            <MiniMap pannable zoomable position="top-right" style={{ background: 'var(--color-ink-900)', width: 180, height: 110 }} nodeColor={(n) => (n.type === 'lane' ? 'transparent' : 'var(--color-ink-600)')} maskColor="color-mix(in srgb, var(--color-ink-950) 65%, transparent)" />
             <Panel position="top-left">
               <div className="flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-900/90 p-1 shadow-lg">
                 <button

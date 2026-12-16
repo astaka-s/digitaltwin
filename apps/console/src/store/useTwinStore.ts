@@ -67,6 +67,9 @@ interface TwinState {
   fps: number;
   drawCalls: number;
   viewModes: ViewModes;
+  /** Layers of Studio-added objects switched off in the View menu. */
+  hiddenLayers: string[];
+  toggleLayer: (layer: string) => void;
   selection: Selection | null;
   hovered: string | null;
   alerts: TwinAlert[];
@@ -140,6 +143,8 @@ export const useTwinStore = create<TwinState>((set, get) => ({
   kpi: kpiFromObject(twin.get('SITE')),
   setReady: () => set({ ready: true }),
   setPerf: (fps, drawCalls) => set({ fps, drawCalls }),
+  hiddenLayers: [],
+  toggleLayer: (l) => set((s) => ({ hiddenLayers: s.hiddenLayers.includes(l) ? s.hiddenLayers.filter((x) => x !== l) : [...s.hiddenLayers, l] })),
   toggleView: (k) => set((s) => ({ viewModes: { ...s.viewModes, [k]: !s.viewModes[k] } })),
   setStandard: () => set((s) => ({ viewModes: { ...s.viewModes, xray: false, thermal: false } })),
   select: (selection) => set({ selection }),

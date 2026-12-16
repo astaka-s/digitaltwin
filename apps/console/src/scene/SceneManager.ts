@@ -12,6 +12,7 @@ import { BargePortZone } from './zones/BargePortZone';
 import { CoalHaulZone } from './zones/CoalHaulZone';
 import { SiteLayer } from './site/SiteLayer';
 import { CameraFrustums } from './surveillance/CameraFrustums';
+import { ObjectMarkers } from './site/ObjectMarkers';
 import { NetworkLayer } from './surveillance/NetworkLayer';
 import { AlertBeacons } from './surveillance/AlertBeacons';
 import { VehicleTags } from './surveillance/VehicleTags';
@@ -87,6 +88,7 @@ export class SceneManager {
   cctv: CameraFrustums;
   /** Routers, switches, radios and the links between them. */
   readonly network: NetworkLayer;
+  readonly markers: ObjectMarkers;
   readonly beacons: AlertBeacons;
   readonly highlights: ObjectHighlights;
   private terrain: TerrainStreamer;
@@ -189,8 +191,12 @@ export class SceneManager {
     this.network = new NetworkLayer();
     this.zones.push(this.network);
     this.world.add(this.network.root);
+    this.markers = new ObjectMarkers();
+    this.zones.push(this.markers);
+    this.world.add(this.markers.root);
     this.site.load(twin.definition);
-    this.unsubs.push(twin.registry.subscribe(() => this.site.load(twin.definition)));
+    this.markers.load(twin.definition);
+    this.unsubs.push(twin.registry.subscribe(() => (this.site.load(twin.definition), this.markers.load(twin.definition))));
     this.highlights = new ObjectHighlights(this.world, [this.haul, this.coal]);
     this.beacons = new AlertBeacons(
       (id, out) => this.entityPosition(id, out),
@@ -370,6 +376,7 @@ export class SceneManager {
     this.cctv.setFovVisible(prev.viewModes.fov);
     this.tags.setEnabled(prev.viewModes.tags);
     this.network.setVisible(prev.viewModes.network);
+    this.markers.setHiddenLayers(prev.hiddenLayers);
     this.unsubs.push(
       useTwinStore.subscribe((s) => {
         if (s.viewModes !== prev.viewModes) {
@@ -379,6 +386,7 @@ export class SceneManager {
           this.tags.setEnabled(s.viewModes.tags);
           this.network.setVisible(s.viewModes.network);
         }
+        if (s.hiddenLayers !== prev.hiddenLayers) this.markers.setHiddenLayers(s.hiddenLayers);
         if (s.quality !== prev.quality) this.setQuality(s.quality);
         if (s.alerts !== prev.alerts) {
           this.highlights.sync(s.alerts);

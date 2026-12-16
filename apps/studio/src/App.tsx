@@ -22,6 +22,7 @@ import { DmsKitDialog } from './kits/DmsKitDialog';
 import { RulesEditor } from './tabs/pipelines/RulesEditor';
 import { TrackerWizard } from './kits/TrackerWizard';
 import { NewObjectWizard } from './wizard/NewObjectWizard';
+import { DisplayDialog } from './wizard/DisplayDialog';
 import { GuideLauncher } from './components/GuideLauncher';
 
 // Three.js, model optimisation and GeoTIFF reading load only when the tab opens.
@@ -96,6 +97,7 @@ export function App() {
   const toast = useStudio((s) => s.toast);
   const mapping = useStudio((s) => s.mapping);
   const dialog = useStudio((s) => s.dialog);
+  const displayType = useStudio((s) => s.displayType);
   const simple = useStudio((s) => s.simple);
   const setDialog = useStudio((s) => s.openDialog);
   const [, tick] = useState(0);
@@ -205,6 +207,7 @@ export function App() {
       {dialog === 'kit' && <DmsKitDialog onClose={() => setDialog(null)} />}
       {dialog === 'tracker' && <TrackerWizard onClose={() => setDialog(null)} />}
       {dialog === 'new-object' && <NewObjectWizard onClose={() => (setDialog(null), location.hash === '#new' && history.replaceState(null, '', `#${tab}`))} />}
+      {displayType && <DisplayDialog key={displayType} typeId={displayType} onClose={() => useStudio.getState().openDisplay(null)} />}
       <GuideLauncher />
       {mapping && <MapperDialog key={`${mapping.source}/${mapping.stream}`} />}
       {toast && (

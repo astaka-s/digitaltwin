@@ -84,7 +84,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout' | 'Alert rule' | 'Historian';
+  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout' | 'Alert rule' | 'Historian' | 'Object place';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -177,6 +177,7 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
   coll('Site model', (ps?.assets ?? []).filter((a) => a.kind === 'model'), (ds?.assets ?? []).filter((a) => a.kind === 'model'));
   coll('Site layer', (ps?.assets ?? []).filter((a) => a.kind !== 'model'), (ds?.assets ?? []).filter((a) => a.kind !== 'model'));
   coll('Placement', ps?.placements ?? [], ds?.placements ?? []);
+  coll('Object place', (ps?.pins ?? []).map((p) => ({ ...p, id: p.objectId, label: p.objectId })), (ds?.pins ?? []).map((p) => ({ ...p, id: p.objectId, label: p.objectId })));
   coll('Geofence', ps?.geofences ?? [], ds?.geofences ?? []);
   if (ds && (!ps || !same(ps.crs, ds.crs))) out.push({ area: 'Site coordinates', kind: 'changed', label: `UTM ${ds.crs.zone}${ds.crs.hemisphere}`, detail: ps ? fieldChanges(ps.crs, ds.crs).join('; ') : undefined });
   if (ds && !same(ps?.layers ?? {}, ds.layers)) out.push({ area: 'Layers shown', kind: 'changed', label: 'Imagery and elevation in the twin', detail: fieldChanges(ps?.layers ?? {}, ds.layers).join('; ') });
@@ -441,6 +442,19 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     }
     for (const o of e.overrides ?? []) if (!camIds.has(o.camera)) out.push({ level: 'error', where, message: `Has a threshold for camera "${o.camera}", which does not exist.` });
   }
+  for (const t of def.objectTypes) {
+    const d = t.display;
+    if (!d) continue;
+    const where = `${t.label} in Vision`;
+    if (d.position.from === 'property') {
+      const pid = d.position.property;
+      const p = t.properties.find((x) => x.id === pid);
+      if (!p) out.push({ level: 'error', where, message: `Its place comes from "${pid}", which it does not have.` });
+      else if (p.type !== 'vec3') out.push({ level: 'error', where, message: `Its place comes from ${p.label}, which is not a position.` });
+    }
+    if (d.tagProperty && !t.properties.some((x) => x.id === d.tagProperty)) out.push({ level: 'warning', where, message: `Its tag shows "${d.tagProperty}", which it does not have.` });
+    if (d.position.from === 'fixed' && !(def.site?.pins ?? []).some((p) => p.type === t.id)) out.push({ level: 'warning', where, message: 'None of its objects is placed yet: it shows on the site once one is (Show in Vision).' });
+  }
   const sd = def.site;
   if (sd) {
     const assets = new Map(sd.assets.map((a) => [a.id, a]));
@@ -458,6 +472,7 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
       }
       if ((a?.model?.triangles ?? 0) > 150_000) out.push({ level: 'warning', where, message: `${a!.model!.triangles.toLocaleString()} triangles per vehicle is heavy for a whole fleet. Use a lighter model (under 50,000).` });
     }
+    for (const p of sd.pins ?? []) if (p.type && !def.objectTypes.some((t) => t.id === p.type)) out.push({ level: 'warning', where: `Place of ${p.objectId}`, message: `Belongs to the twin type "${p.type}", which no longer exists.` });
     const pids = new Set<string>();
     for (const p of sd.placements) {
       const where = `Placement ${p.label || p.id}`;

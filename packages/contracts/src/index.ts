@@ -74,8 +74,25 @@ export type Render3d =
   | { kind: 'builtin'; ref: string; spec?: SpecDims }
   /** A model from the Site & 3D library, shared by every object of the type (moving fleets). */
   | { kind: 'model'; assetId: string; builtin?: string; spec?: SpecDims; scale?: number }
-  | { kind: 'marker' }
+  /** A simple 3D shape standing for each object: a pin, a cabinet, a mast… in a colour. */
+  | { kind: 'marker'; shape?: MarkerShape; color?: string; size?: number }
   | { kind: 'none' };
+
+export type MarkerShape = 'pin' | 'cabinet' | 'mast' | 'pole' | 'tank' | 'pump' | 'box';
+
+/**
+ * How a type's objects show on Vision's 3D site (beyond the built-in machines):
+ * where each one is, the value on its tag, and the layer it belongs to.
+ * Drawn with the type's render3d (a marker shape or a library model).
+ */
+export interface DisplayDef {
+  /** Fixed: each object has a pin on the site (site.pins). Property: a position property ([x, y, z] site metres) that moves with the data. */
+  position: { from: 'fixed' } | { from: 'property'; property: string };
+  /** A value shown on the object's tag in 3D, e.g. level. */
+  tagProperty?: string;
+  /** Layer name: Vision's View menu shows or hides each layer. */
+  layer?: string;
+}
 
 export interface ObjectTypeDef {
   id: string;
@@ -95,6 +112,8 @@ export interface ObjectTypeDef {
   render3d?: Render3d;
   /** Top folder in the data browser, e.g. "Vehicles", "Plant", "Devices". */
   category?: string;
+  /** How its objects show on the 3D site (types added through the Studio). */
+  display?: DisplayDef;
 }
 
 /**
@@ -743,10 +762,23 @@ export interface GeofenceDef {
   enabled: boolean;
 }
 
+/** Where an object with a fixed place stands on the site (for types with display.position fixed). */
+export interface PinDef {
+  objectId: string;
+  /** The twin type it belongs to (so a pin shows before the object's first data). */
+  type?: string;
+  x: number;
+  z: number;
+  /** Compass bearing of its front, degrees. */
+  heading?: number;
+}
+
 export interface SiteDef {
   crs: SiteCrsDef;
   assets: AssetDef[];
   placements: PlacementDef[];
+  /** Fixed spots of objects drawn by their type's display. */
+  pins?: PinDef[];
   layers: SiteLayersDef;
   geofences: GeofenceDef[];
 }

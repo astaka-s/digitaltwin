@@ -149,7 +149,20 @@ services/relay/            the relay where agents and the platform meet (WebSock
   2. Kind, in six families: industrial & field devices, IoT & telemetry, network devices (with TR-069), applications & data, cameras & video AI, people. Templates come with their settings filled in: pump, power meter, weighbridge, conveyor, LoRaWAN, weather. The truck tracker and driver monitoring open their guided setups, and IP cameras open the Cameras page. Network devices (ping, SNMP, traps, NETCONF, TR-069, syslog) and forms list what to have ready; they come with the site server and with forms.
   3. How to reach it: the connector's form, starting from an existing connection's address and sign-in if wanted. For several objects of a one-device connector (Modbus, OPC UA), paste rows of id, name, host and unit. Each row becomes its own connection, and `{id}` in settings is filled in per row.
   4. Connection and data: tested and looked at right away when it can be done from here; otherwise the fields expected from the settings (Modbus registers, OPC UA tags). "Test all" checks each row.
-  5. Into the Atlas: a new or existing twin type (grouped by family), which object a record is about (a field, the record's id, or always one object), and which values it keeps. Then "Add to draft" or "Add and publish".
+  5. Into the Atlas: a new or existing twin type (grouped by family), which object a record is about (a field, the record's id, or always one object), and which values it keeps. On an existing type, values with no matching property become new properties.
+  6. How it shows in Vision (`apps/studio/src/wizard/DisplayEditor.tsx`, logic in `apps/studio/src/lib/display.ts`):
+     - Look: a 3D shape (pin, cabinet, mast, pole, tank, pump or block, with a colour and height), a library model, or not on the site.
+     - Where: a fixed place, clicked on the site map or typed as lat, lon (`site.pins`); from GPS (adds a `site(lat, lon)` computed field and a `position` value to each pipeline); or from a position value.
+     - The value on its 3D tag, its layer, and the card values in order (the first gets the trend), with a card preview.
+
+     Then "Add to draft" or "Add and publish". Atlas › Twin types › Show in Vision opens the same editor for any type.
+
+  Vision draws these types with `ObjectMarkers` (`apps/console/src/scene/site/ObjectMarkers.ts`):
+  - each object stands at its pin or its live position, with a status light (green / amber / red, grey without data for 2 minutes) and a tag showing its id and one value;
+  - clicking one opens its card, and fly-to and alerts find it;
+  - View › Layers shows or hides each layer.
+
+  The card hides the status and health tiles when the type has neither.
 
 - **PLC monitoring** (OPC UA and Modbus TCP, on the site agent). Besides tags and registers, both connectors send a `health` stream for the PLC itself. It carries online, response time, error counts, the last error, the last good read and time online. OPC UA adds the server state, clock drift, uptime, product and version from the server's status node; Modbus adds the last exception code. A Modbus exception counts as "answering". The stream keeps coming while the PLC is down, so a twin can show it offline. "Report the PLC's health" is on by default, with "Health every" defaulting to 10 s. Tags and registers can be left empty to monitor only. The wizard has two "PLC monitoring" templates (OPC UA, Modbus). It can keep health on the same twin as the values, and add a critical "not answering for 30 s" alert that clears itself. Test against the fixtures: `OPC_PORT=4851 MB_PORT=5030 npx tsx agent/test/fixtures.mts`, then `npm run test:plc-health`. Agent 0.7.0.
 

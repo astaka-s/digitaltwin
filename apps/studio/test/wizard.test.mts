@@ -10,6 +10,9 @@ import { catalog } from '@platform/connectors';
 import { bulkProblems, expectedStreams, FAMILIES, healthFields, offlineRule, OPTIONS, parseBulk, sourcesFor, suggest } from '../src/lib/families.ts';
 import { exprProblem } from '@platform/runtime';
 import { applyMapping, keyDef, keyOf, NEW_TYPE, suggestTargets } from '../src/lib/mapping.ts';
+import { applyDisplay, displayNote, displayProblem, draftFrom, objectsOf } from '../src/lib/display.ts';
+import { validate } from '../src/lib/model.ts';
+import { siteFn } from '@platform/runtime';
 
 let failed = 0;
 const ok = (cond: unknown, what: string, extra?: unknown) => {
@@ -115,6 +118,67 @@ const fresh = (): PackageDef => structuredClone(coalMining);
   ok(again.length === 1 && again[0].filter === 'temperature_2m > -50' && again[0].fields.length === 1, 'remapping keeps the filter and replaces the fields', again);
   const empty = compilePipeline({ ...m, filter: undefined, key: { from: 'fixed', id: '  ' } }, t);
   ok(runPipeline(empty, { source: 'weather', type: 'current', time: 0, data: {} }, () => undefined).skip === 'no-id', 'an empty fixed id writes nothing');
+}
+
+// Step 6: how a type shows in Vision.
+{
+  const d = fresh();
+  d.sources.push({ id: 'pumps', label: 'Pumps', connector: 'modbus', settings: { subject: 'PMP-01' }, streams: [{ id: 'registers', label: 'Registers', fields: [] }], enabled: true });
+  const fields = [
+    { path: 'level', type: 'number' as const },
+    { path: 'running', type: 'boolean' as const },
+  ];
+  const r = applyMapping(d, { source: 'pumps', stream: 'registers', fields, typeId: NEW_TYPE, newType: 'Sump pump', key: keyDef('__subject', ''), mode: 'upsert', targets: { level: '__new', running: '__new' } });
+  const t = d.objectTypes.find((x) => x.id === r.typeId)!;
+  ok(objectsOf(d, t.id).join() === 'PMP-01', 'objects of a type: from the device settings');
+  const draft = draftFrom(d, t, 'field');
+  ok(draft.look === 'marker' && draft.shape === 'pump' && draft.position === 'fixed' && draft.tagProperty === 'level' && draft.layer === t.plural, 'first choices: a pump shape, placed, level on the tag', draft);
+  ok(displayProblem(t, draft, ['PMP-01']) === null && displayNote(draft, ['PMP-01'])?.includes('1 of 1 not placed'), 'not placed yet: a note, not a block');
+  draft.pins = { 'PMP-01': { x: 812.34, z: 1204.56 } };
+  draft.card = ['running', 'level'];
+  draft.statusProperty = undefined;
+  draft.layer = 'Dewatering';
+  ok(displayProblem(t, draft, ['PMP-01']) === null, 'placed: nothing blocks');
+  const changes = applyDisplay(d, t.id, draft);
+  const t2 = d.objectTypes.find((x) => x.id === r.typeId)!;
+  ok(t2.render3d?.kind === 'marker' && t2.render3d.shape === 'pump' && t2.display?.position.from === 'fixed' && t2.display.layer === 'Dewatering', 'type gets its marker, place and layer', t2.display);
+  ok(t2.properties.find((p) => p.id === 'running')?.cardOrder === 1 && t2.properties.find((p) => p.id === 'level')?.cardOrder === 2, 'card order follows the list');
+  const pin = d.site!.pins!.find((p) => p.objectId === 'PMP-01');
+  ok(pin?.x === 812.3 && pin.z === 1204.6 && pin.type === t.id, 'the pin is kept, rounded, with its type', pin);
+  ok(changes.some((c) => c.includes('1 object placed')), 'changes are told in words', changes);
+  const again = draftFrom(d, t2);
+  ok(again.layer === 'Dewatering' && again.pins['PMP-01'] && again.card.join() === 'running,level', 'reading it back gives the same draft');
+  const problems = validate(d, { functionIds: [], connectors: catalog, hasSecret: () => true }).filter((x) => x.where.includes('in Vision'));
+  ok(!problems.length, 'a placed display passes the checks', problems);
+  // Not on the site: no display, card kept.
+  applyDisplay(d, t.id, { ...again, look: 'none' });
+  ok(d.objectTypes.find((x) => x.id === t.id)!.display === undefined, 'not on the site: the display goes');
+}
+{
+  // GPS: latitude and longitude become a place on the site, computed in the pipeline.
+  const d = fresh();
+  d.sources.push({ id: 'lora', label: 'LoRa', connector: 'mqtt', settings: {}, streams: [{ id: 'up', label: 'Up', fields: [] }], enabled: true });
+  const fields = [
+    { path: 'object.lat', type: 'number' as const },
+    { path: 'object.lon', type: 'number' as const },
+    { path: 'object.temp', type: 'number' as const },
+  ];
+  const r = applyMapping(d, { source: 'lora', stream: 'up', fields, typeId: NEW_TYPE, newType: 'Soil sensor', key: keyDef('__subject', ''), mode: 'upsert', targets: { 'object.lat': '__new', 'object.lon': '__new', 'object.temp': '__new' } });
+  const t = d.objectTypes.find((x) => x.id === r.typeId)!;
+  const draft = draftFrom(d, t);
+  ok(draft.position === 'gps' && draft.lat === 'lat' && draft.lon === 'lon', 'latitude and longitude are found: GPS first', draft);
+  applyDisplay(d, t.id, draft);
+  const t2 = d.objectTypes.find((x) => x.id === r.typeId)!;
+  const m = d.mappings.find((x) => x.id === r.mappingId)!;
+  ok(t2.display?.position.from === 'property' && t2.properties.some((p) => p.id === 'position' && p.type === 'vec3'), 'a position value is added and used');
+  ok(m.computed?.[0]?.expr === 'site(object.lat, object.lon)' && m.fields.some((f) => f.property === 'position' && f.path === '_sitePos'), 'the pipeline computes it', m);
+  const c = compilePipeline(m, t2);
+  const crs = d.site!.crs;
+  const res = runPipeline(c, { source: 'lora', type: 'up', subject: 'SS-01', time: 0, data: { object: { lat: -3.6217, lon: 115.6391, temp: 29 } } }, () => undefined, undefined, siteFn(crs));
+  const pos = res.props.position as number[];
+  ok(Array.isArray(pos) && pos.length === 3 && pos.every((n) => Number.isFinite(n)), 'a record lands with a site position', res.props);
+  const problems = validate(d, { functionIds: [], connectors: catalog, hasSecret: () => true }).filter((x) => x.level === 'error' && /Soil sensor|Mapping up/.test(x.where));
+  ok(!problems.length, 'and its type and pipeline pass the checks', problems);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

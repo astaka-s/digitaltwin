@@ -129,6 +129,8 @@ export function MenuBar() {
   const [open, setOpen] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'keys' | 'about' | null>(null);
   const [full, setFull] = useState(false);
+  // Layers of the objects added through the Studio (types with a display).
+  const layers = [...new Set(twinPlatform.definition.objectTypes.filter((t) => t.display && t.render3d?.kind !== 'none').map((t) => t.display!.layer ?? t.category ?? t.plural))];
   const bar = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -238,6 +240,9 @@ export function MenuBar() {
             disabled: !twin,
           }),
         ),
+        ...(layers.length
+          ? [sep, head('Layers'), ...layers.map((l) => item(l, () => s.toggleLayer(l), { checked: !s.hiddenLayers.includes(l), disabled: !twin }))]
+          : []),
         sep,
         item('Full screen', toggleFullscreen, { checked: full }),
       ],

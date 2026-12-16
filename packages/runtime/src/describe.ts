@@ -28,6 +28,8 @@ export interface ObjectCard {
   kind: string;
   zone: string;
   health: number;
+  /** Whether the type has a health value (else health is a placeholder 100). */
+  hasHealth: boolean;
   status: string;
   statusLevel?: Level;
   metrics: CardMetric[];
@@ -97,6 +99,7 @@ export function describeObject(o: ObjectRecord, t: ObjectTypeDef, fns: Record<st
     kind: String(read(t.kindProperty) ?? t.label),
     zone: String(read(t.zoneProperty) ?? ''),
     health: Number(read(t.healthProperty) ?? 100),
+    hasHealth: !!t.healthProperty,
     status: statusProp ? formatValue(statusProp, statusRaw) : '',
     statusLevel: statusProp ? levelOf(o, statusProp, statusRaw, fns, ctx) : undefined,
     metrics,

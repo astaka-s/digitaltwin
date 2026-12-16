@@ -192,7 +192,16 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
           </div>
         </div>
 
-        <Card title="Card setup" icon="layers" className="mb-4">
+        <Card
+          title="Card setup"
+          icon="layers"
+          className="mb-4"
+          right={
+            <Button kind="outline" icon="eye" onClick={() => useStudio.getState().openDisplay(type.id)} title="Its look on the 3D site, where its objects are, its tag, layer and card">
+              Show in Vision
+            </Button>
+          }
+        >
           <div className="grid grid-cols-2 gap-x-6 px-3.5 py-2">
             <Row label="Title" hint="Use {id} or {propertyId}">
               <TextIn label="Title template" mono value={type.titleTemplate} onChange={(v) => editType((t) => (t.titleTemplate = v))} />

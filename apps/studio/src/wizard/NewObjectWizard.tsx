@@ -10,6 +10,8 @@ import { canTest, defaults, discoverSource, manifestOf, missingSettings, testSou
 import { applyMapping, keyDef, NEW_TYPE, suggestTargets, type KeyChoice, type Targets } from '../lib/mapping';
 import { bulkProblems, expectedStreams, HEALTH_STREAM, offlineRule, FAMILIES, familyOf, fillId, ONE_OBJECT_PER_SOURCE, OPTIONS, parseBulk, sourcesFor, suggest, uniqueId, WAITS_LABEL, type BulkRow, type FamilyId, type Option } from '../lib/families';
 import { DiscoveryView } from '../tabs/sources/DiscoveryView';
+import { DisplayEditor } from './DisplayEditor';
+import { applyDisplay, displayNote, displayProblem, draftFrom, type DisplayDraft } from '../lib/display';
 import { RunsOnPicker, defaultPlace, type Place } from '../tabs/sources/RunsOnPicker';
 import { useStudio, useWorking } from '../state/studio';
 
@@ -26,11 +28,11 @@ const STEPS = [
   { id: 'access', label: 'How to reach it' },
   { id: 'check', label: 'Connection and data' },
   { id: 'atlas', label: 'Into the Atlas' },
+  { id: 'show', label: 'How it shows in Vision' },
 ] as const;
 type StepId = (typeof STEPS)[number]['id'] | 'done';
 
 const LATER = [
-  { label: 'How it shows in Vision', sub: '3D model, position, card: next' },
   { label: 'Intelligence', sub: 'alerts now; analytics later' },
 ];
 
@@ -80,6 +82,9 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<MappingDef['mode']>('upsert');
   const [targets, setTargets] = useState<Targets>({});
   const [saved, setSaved] = useState<Saved | null>(null);
+  // 6 · how it shows in Vision
+  const [display, setDisplay] = useState<DisplayDraft | null>(null);
+  const displayFor = useRef('');
   // PLC health: keep it on the same twin as the values, and alert when the device stops answering.
   const [alsoHealth, setAlsoHealth] = useState(true);
   const [offlineAlert, setOfflineAlert] = useState(true);
@@ -248,20 +253,44 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
   };
 
   const preview = useMemo(() => {
-    if (step !== 'atlas' || !m) return null;
+    if ((step !== 'atlas' && step !== 'show') || !m) return null;
     const d = structuredClone(def);
     try {
       const r = plan(d);
-      return { r, errors: check(d).filter((x) => x.level === 'error') };
+      const base = structuredClone(d);
+      if (step === 'show' && display) applyDisplay(d, r.typeId, display);
+      return { r, d: base, errors: check(d).filter((x) => x.level === 'error') };
     } catch {
       return null;
     }
-  }, [step, def, m, base, label, settings, streams, place, rows, typeId, newType, key, fixedId, mode, targets, stream, alsoHealth, offlineAlert]);
+  }, [step, def, m, base, label, settings, streams, place, rows, typeId, newType, key, fixedId, mode, targets, stream, alsoHealth, offlineAlert, display]);
+
+  const shownType = preview?.d.objectTypes.find((t) => t.id === preview.r.typeId);
+  // Sample values per property, for the card preview: each sample record through the mappings into the type.
+  const cardValues = useMemo(() => {
+    const out: Record<string, unknown> = {};
+    if (!preview || !found) return out;
+    for (const mp of preview.d.mappings) {
+      if (mp.source !== preview.r.sources[0] || mp.objectType !== preview.r.typeId) continue;
+      const e = found.samples.find((x) => x.type === mp.stream);
+      if (e) for (const f of mp.fields) if (f.path) out[f.property] = getPath(e.data, f.path);
+    }
+    return out;
+  }, [preview, found]);
+
+  const prepareShow = () => {
+    if (!preview || !shownType) return;
+    // Kept when coming back to this step for the same twin type; fresh for another.
+    if (!display || displayFor.current !== shownType.id) setDisplay(draftFrom(preview.d, shownType, option?.family));
+    displayFor.current = shownType.id;
+    setStep('show');
+  };
 
   const save = (andPublish: boolean) => {
     let r: Saved | null = null;
     edit((d) => {
       r = plan(d);
+      if (display) applyDisplay(d, (r as unknown as Saved).typeId, display);
     });
     const res = r as unknown as Saved;
     if (found) for (const id of res.sources) setDiscovery(id, found);
@@ -285,6 +314,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     setTest(null);
     setFound(null);
     setSaved(null);
+    setDisplay(null);
     ran.current = '';
   };
 
@@ -294,6 +324,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     kind: option ? null : 'Pick the kind.',
     access: missing.length ? `Fill in: ${missing.join(', ')}` : problems[0] ?? null,
     check: null,
+    show: display && shownType ? displayProblem(shownType, display, preview?.r.objects ?? []) : null,
     atlas: stream && !mapped && typeId !== NEW_TYPE ? `Keep at least one value in ${type?.label ?? 'the twin type'}.` : !stream || !mapped ? null : typeId === NEW_TYPE && !newType.trim() ? 'Name the twin type.' : key === '__fixed' && !fixedId.trim() ? 'Give the object id.' : null,
   };
   const idx = STEPS.findIndex((s) => s.id === step);
@@ -302,12 +333,14 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     else if (step === 'kind') setStep('access');
     else if (step === 'access') setStep('check');
     else if (step === 'check') prepareAtlas();
+    else if (step === 'atlas') prepareShow();
   };
   const back = () => {
     if (step === 'kind') setStep('object');
     else if (step === 'access') setStep('kind');
     else if (step === 'check') setStep('access');
     else if (step === 'atlas') setStep('check');
+    else if (step === 'show') setStep('atlas');
   };
 
   return (
@@ -594,6 +627,13 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                   )}
                 </div>
               )}
+              {step === 'show' && display && shownType && preview && (
+                <div>
+                  <StepTitle title="How it shows in Vision" sub={`${shownType.label} on the 3D site and in its card. Every ${shownType.label} looks the same; each object has its own place.`} />
+                  <DisplayEditor def={preview.d} type={shownType} objects={preview.r.objects} values={cardValues} value={display} onChange={setDisplay} />
+                  {preview.errors.length > 0 && <div className="mt-3 text-[11.5px] text-alarm">Can be saved as a draft, not published yet: {preview.errors.slice(0, 2).map((e) => e.message).join(' · ')}</div>}
+                </div>
+              )}
               {step === 'done' && saved && (
                 <div className="mx-auto max-w-xl py-6 text-center">
                   <span className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-ok/15 text-ok">
@@ -625,9 +665,9 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                     </Button>
                   </div>
                   <div className="mt-8 grid grid-cols-2 gap-3 text-left">
-                    <div className="rounded-lg border border-dashed border-ink-700 p-3">
-                      <div className="text-[12px] font-medium text-ink-200">6 · How it shows in Vision</div>
-                      <div className="mt-0.5 text-[11.5px] text-ink-400">3D model, position on the site, card and charts: the next step of this wizard, coming next. Today: Site › 3D site.</div>
+                    <div className="rounded-lg border border-ink-700 p-3">
+                      <div className="text-[12px] font-medium text-ink-200">How it shows in Vision</div>
+                      <div className="mt-0.5 text-[11.5px] text-ink-400">{!display || display.look === 'none' ? 'In its card and the data browser; not on the 3D site.' : `${display.look === 'model' ? 'A library model' : `A ${display.shape}`} on the site, ${display.position === 'fixed' ? `${Object.keys(display.pins).length} placed` : 'moving with its data'}${display.layer ? `, in the ${display.layer} layer` : ''}. Change it any time: Atlas › Twin types › Show in Vision.`}</div>
                     </div>
                     <button onClick={() => (onClose(), setTab('rules'))} className="rounded-lg border border-ink-700 p-3 text-left hover:border-ink-500">
                       <div className="text-[12px] font-medium text-ink-200">7 · Intelligence</div>
@@ -644,14 +684,14 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                     ‹ Back
                   </Button>
                 )}
-                <span className="ml-2 text-[11.5px] text-ink-400">{blocker[step] ?? (step === 'check' && test && !test.ok ? 'The connection failed: you can still go on and fix it later.' : step === 'atlas' && !mapped && stream ? 'Keep at least one value, or go on: the twin type is made without data.' : '')}</span>
+                <span className="ml-2 text-[11.5px] text-ink-400">{blocker[step] ?? (step === 'check' && test && !test.ok ? 'The connection failed: you can still go on and fix it later.' : step === 'atlas' && !mapped && stream ? 'Keep at least one value, or go on: the twin type is made without data.' : step === 'show' && display ? (displayNote(display, preview?.r.objects ?? []) ?? '') : '')}</span>
                 <span className="ml-auto" />
-                {step === 'atlas' ? (
+                {step === 'show' ? (
                   <>
-                    <Button kind="outline" disabled={!!blocker.atlas} onClick={() => save(false)}>
+                    <Button kind="outline" disabled={!!blocker.show} onClick={() => save(false)}>
                       Add to draft
                     </Button>
-                    <Button kind="primary" icon="check" disabled={!!blocker.atlas || !!preview?.errors.length || !!useStudio.getState().draft} title={useStudio.getState().draft ? 'There are other unpublished changes: add to the draft, then review them all in Publish.' : undefined} onClick={() => save(true)}>
+                    <Button kind="primary" icon="check" disabled={!!blocker.show || !!preview?.errors.length || !!useStudio.getState().draft} title={useStudio.getState().draft ? 'There are other unpublished changes: add to the draft, then review them all in Publish.' : undefined} onClick={() => save(true)}>
                       Add and publish
                     </Button>
                   </>

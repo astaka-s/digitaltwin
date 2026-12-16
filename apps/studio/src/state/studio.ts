@@ -43,6 +43,9 @@ interface StudioState {
   /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
   dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'new-object' | null;
   openDialog: (d: StudioState['dialog']) => void;
+  /** The twin type whose look in Vision is being edited, if any. */
+  displayType: string | null;
+  openDisplay: (typeId: string | null) => void;
   /** Simple: only the pages most people need (kept in this browser). */
   simple: boolean;
   setSimple: (v: boolean) => void;
@@ -94,6 +97,8 @@ export const useStudio = create<StudioState>((set, get) => ({
   mapping: null,
   dialog: location.hash === '#new' ? 'new-object' : null,
   openDialog: (dialog) => set({ dialog }),
+  displayType: null,
+  openDisplay: (displayType) => set({ displayType }),
   simple: localStorage.getItem('studio.simple') !== '0',
   setSimple: (simple) => {
     localStorage.setItem('studio.simple', simple ? '1' : '0');

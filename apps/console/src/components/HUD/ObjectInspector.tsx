@@ -76,11 +76,15 @@ export function ObjectInspector() {
         </button>
       </div>
       {open.length > 0 && <EntityAlerts alerts={open} />}
-      <div className="mx-3.5 mt-3 grid grid-cols-2 gap-2">
+      {(data.status || data.hasHealth) && (
+      <div className={`mx-3.5 mt-3 grid gap-2 ${data.status && data.hasHealth ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {data.status && (
         <div className="rounded-lg bg-ink-800/70 px-2.5 py-2">
           <div className="text-[9.5px] uppercase tracking-[0.12em] text-ink-400">Status</div>
-          <div className="truncate text-[12px] text-ink-100">{data.status}</div>
+          <div className={`truncate text-[12px] ${data.statusLevel === 'alarm' ? 'text-alarm' : data.statusLevel === 'warn' ? 'text-warn' : 'text-ink-100'}`}>{data.status}</div>
         </div>
+        )}
+        {data.hasHealth && (
         <div className="rounded-lg bg-ink-800/70 px-2.5 py-2">
           <div className="flex items-baseline justify-between">
             <span className="text-[9.5px] uppercase tracking-[0.12em] text-ink-400">Maint. health</span>
@@ -90,7 +94,9 @@ export function ObjectInspector() {
             <div className={`h-1 rounded-full ${healthBar}`} style={{ width: `${data.health}%` }} />
           </div>
         </div>
+        )}
       </div>
+      )}
       <Sparkline values={history} label={data.metrics[0]?.label ?? ''} unit={data.metrics[0]?.unit ?? ''} />
       <dl className="mx-3.5 mb-2 divide-y divide-ink-700/60">
         {data.metrics.map((m) => (

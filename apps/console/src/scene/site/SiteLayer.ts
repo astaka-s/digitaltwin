@@ -20,7 +20,7 @@ import { assets } from '../../twin/platform';
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const textures = new THREE.TextureLoader();
 
-async function loadModel(key: string): Promise<THREE.Group | null> {
+export async function loadModel(key: string): Promise<THREE.Group | null> {
   const blob = await assets.get(key);
   if (!blob) return null;
   const gltf = await loader.parseAsync(await blob.arrayBuffer(), '');
@@ -97,7 +97,8 @@ export class SiteLayer implements Zone {
     const wanted = new Map<string, { key: string; scale: number }>();
     for (const t of def.objectTypes) {
       const r = t.render3d;
-      if (r?.kind !== 'model') continue;
+      // Types with a display are drawn per object by ObjectMarkers.
+      if (r?.kind !== 'model' || t.display) continue;
       const a = byId.get(r.assetId);
       if (a?.kind === 'model') wanted.set(t.id, { key: a.file.key, scale: r.scale ?? 1 });
     }

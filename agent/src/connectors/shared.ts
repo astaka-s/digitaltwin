@@ -23,3 +23,62 @@ export function lines(text: string): { field: string; spec: string; line: number
   });
   return out;
 }
+
+/**
+ * The health of a device the agent reads (a PLC over OPC UA or Modbus): is it
+ * answering, how fast, how many reads failed, and when it last answered well.
+ * Sent as its own "health" stream, also while the device is down, so the twin
+ * can show it offline and raise an alert.
+ */
+export class DeviceHealth {
+  online = false;
+  responseMs: number | null = null;
+  errors = 0;
+  consecutiveFailures = 0;
+  lastError = '';
+  lastGoodAt: number | null = null;
+  private onlineSince: number | null = null;
+  private lastSent = 0;
+  private sentOnline: boolean | null = null;
+
+  ok(ms: number) {
+    if (!this.online) this.onlineSince = Date.now();
+    this.online = true;
+    this.responseMs = ms;
+    this.consecutiveFailures = 0;
+    this.lastGoodAt = Date.now();
+  }
+
+  fail(e: unknown) {
+    this.online = false;
+    this.onlineSince = null;
+    this.errors++;
+    this.consecutiveFailures++;
+    this.lastError = errMsg(e);
+  }
+
+  /** The record to send now, or null when the last one is recent and nothing changed state. */
+  due(everyMs: number, now = Date.now()): boolean {
+    if (this.sentOnline === this.online && now - this.lastSent < everyMs) return false;
+    this.lastSent = now;
+    this.sentOnline = this.online;
+    return true;
+  }
+
+  record(extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      online: this.online,
+      responseMs: this.responseMs,
+      errors: this.errors,
+      consecutiveFailures: this.consecutiveFailures,
+      lastError: this.lastError,
+      lastGoodAt: this.lastGoodAt ? new Date(this.lastGoodAt).toISOString() : null,
+      onlineForS: this.onlineSince ? Math.round((Date.now() - this.onlineSince) / 1000) : 0,
+      ...extra,
+    };
+  }
+}
+
+/** Health on unless switched off; at most one record every healthSeconds (default 10), at once when it goes up or down. */
+export const healthOn = (s: Record<string, unknown>) => s.health !== false;
+export const healthEvery = (s: Record<string, unknown>) => Math.max(1, num(s.healthSeconds, 10)) * 1000;

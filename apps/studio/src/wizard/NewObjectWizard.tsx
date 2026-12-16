@@ -8,7 +8,7 @@ import { consoleUrl } from '../components/Journey';
 import { check } from '../lib/check';
 import { canTest, defaults, discoverSource, manifestOf, missingSettings, testSource } from '../lib/sources';
 import { applyMapping, keyDef, NEW_TYPE, suggestTargets, type KeyChoice, type Targets } from '../lib/mapping';
-import { bulkProblems, expectedStreams, FAMILIES, familyOf, fillId, ONE_OBJECT_PER_SOURCE, OPTIONS, parseBulk, sourcesFor, suggest, uniqueId, WAITS_LABEL, type BulkRow, type FamilyId, type Option } from '../lib/families';
+import { bulkProblems, expectedStreams, HEALTH_STREAM, offlineRule, FAMILIES, familyOf, fillId, ONE_OBJECT_PER_SOURCE, OPTIONS, parseBulk, sourcesFor, suggest, uniqueId, WAITS_LABEL, type BulkRow, type FamilyId, type Option } from '../lib/families';
 import { DiscoveryView } from '../tabs/sources/DiscoveryView';
 import { RunsOnPicker, defaultPlace, type Place } from '../tabs/sources/RunsOnPicker';
 import { useStudio, useWorking } from '../state/studio';
@@ -80,6 +80,9 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<MappingDef['mode']>('upsert');
   const [targets, setTargets] = useState<Targets>({});
   const [saved, setSaved] = useState<Saved | null>(null);
+  // PLC health: keep it on the same twin as the values, and alert when the device stops answering.
+  const [alsoHealth, setAlsoHealth] = useState(true);
+  const [offlineAlert, setOfflineAlert] = useState(true);
 
   const m = option?.route.kind === 'connect' ? manifestOf(option.route.connector) : undefined;
   const connector = m?.id ?? '';
@@ -170,38 +173,41 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
 
   // Entering the Atlas: best guesses for the twin type, the object id and the fields.
   const prepareAtlas = () => {
-    const st = streams[0];
+    const st = (option?.id.startsWith('plc-') ? streams.find((x) => x.id === HEALTH_STREAM) : streams.find((x) => x.id !== HEALTH_STREAM)) ?? streams[0];
     setStreamId(st?.id ?? '');
     const match = def.objectTypes.find((t) => norm(t.label) === norm(name) || norm(t.plural) === norm(name));
     setTypeId(match?.id ?? NEW_TYPE);
-    setNewType(toLabel(name.trim() || m?.label || 'New object'));
+    setNewType(name.trim() || m?.label || 'New object');
     setMode(match ? 'patch' : 'upsert');
     const sample = (found?.samples ?? []).find((e) => e.type === st?.id);
     const k: KeyChoice = oneEach ? '__subject' : !many && objectId.trim() && !sample?.subject ? '__fixed' : sample?.subject ? '__subject' : (st?.fields.find((f) => /(^|\.)(id|device|deviceid|unit|unitid|name|asset)$/i.test(f.path))?.path ?? '__subject');
     setKey(k);
     setFixedId(objectId.trim());
-    setTargets(st ? suggestTargets(st.fields, match, undefined, k, idField) : {});
+    setTargets(st ? suggestTargets(st.fields, match, undefined, k, idField, true) : {});
     setStep('atlas');
   };
 
   const changeStream = (id: string) => {
     setStreamId(id);
     const st = streams.find((s) => s.id === id);
-    setTargets(st ? suggestTargets(st.fields, type, undefined, key, idField) : {});
+    setTargets(st ? suggestTargets(st.fields, type, undefined, key, idField, true) : {});
   };
   const changeType = (id: string) => {
     setTypeId(id);
     const t = def.objectTypes.find((x) => x.id === id);
     setMode(t ? 'patch' : 'upsert');
-    setTargets(stream ? suggestTargets(stream.fields, t, undefined, key, idField) : {});
+    setTargets(stream ? suggestTargets(stream.fields, t, undefined, key, idField, true) : {});
   };
 
   const mapped = Object.values(targets).filter((t) => t && t !== '__skip').length;
+  const healthStream = streams.find((x) => x.id === HEALTH_STREAM);
+  const withHealth = !!healthStream && stream?.id !== HEALTH_STREAM && alsoHealth;
+  const monitors = !!healthStream && (stream?.id === HEALTH_STREAM || withHealth);
   const family = option ? familyOf(option.family) : undefined;
 
   // ── save
   const plan = (d: typeof def) => {
-    const srcs = sourcesFor({ base, label: label.trim() || toLabel(name.trim() || m!.label), connector, settings, streams, runsOn: place.runsOn, agentId, rows: oneEach ? rows : [], taken: d.sources });
+    const srcs = sourcesFor({ base, label: label.trim() || name.trim() || m!.label, connector, settings, streams, runsOn: place.runsOn, agentId, rows: oneEach ? rows : [], taken: d.sources });
     d.sources.push(...srcs);
     let tid = typeId;
     let typeLabel = type?.label ?? newType;
@@ -213,6 +219,23 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
       const fm = d.mappings.find((x) => x.id === first.mappingId)!;
       for (const s of srcs.slice(1)) d.mappings.push({ ...structuredClone(fm), id: `${s.id}.${stream.id}.${tid}`, source: s.id });
       mappings = srcs.length;
+      // The PLC's health, on the same twin: every health value kept, under its own name.
+      if (withHealth && healthStream) {
+        const t = d.objectTypes.find((x) => x.id === tid);
+        const ht = suggestTargets(healthStream.fields, t, undefined, key, idField, true);
+        for (const f of healthStream.fields) if (t?.properties.some((p) => p.id === f.path)) ht[f.path] = f.path;
+        const h = applyMapping(d, { source: srcs[0].id, stream: HEALTH_STREAM, fields: healthStream.fields, typeId: tid, key: k, mode, targets: ht });
+        const hm = d.mappings.find((x) => x.id === h.mappingId)!;
+        for (const s of srcs.slice(1)) d.mappings.push({ ...structuredClone(hm), id: `${s.id}.${HEALTH_STREAM}.${tid}`, source: s.id });
+        mappings += srcs.length;
+      }
+      if (monitors && offlineAlert) {
+        const hm = d.mappings.find((x) => x.source === srcs[0].id && x.stream === HEALTH_STREAM && x.objectType === tid);
+        const online = hm?.fields.find((f) => f.path === 'online')?.property;
+        const err = hm?.fields.find((f) => f.path === 'lastError')?.property;
+        const label = d.objectTypes.find((x) => x.id === tid)?.label ?? newType;
+        if (online && !d.rules.some((r) => r.id === `${tid}-offline`)) d.rules.push(offlineRule(tid, label, online, err));
+      }
     } else if (typeId === NEW_TYPE) {
       // No fields known yet: the twin type is made now; its mapping once data is seen.
       const r = applyMapping(d, { source: srcs[0].id, stream: 'none', fields: [], typeId, newType, icon: option?.icon, category: family?.category, key: { from: 'subject' }, mode, targets: {} });
@@ -233,7 +256,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     } catch {
       return null;
     }
-  }, [step, def, m, base, label, settings, streams, place, rows, typeId, newType, key, fixedId, mode, targets, stream]);
+  }, [step, def, m, base, label, settings, streams, place, rows, typeId, newType, key, fixedId, mode, targets, stream, alsoHealth, offlineAlert]);
 
   const save = (andPublish: boolean) => {
     let r: Saved | null = null;
@@ -271,7 +294,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
     kind: option ? null : 'Pick the kind.',
     access: missing.length ? `Fill in: ${missing.join(', ')}` : problems[0] ?? null,
     check: null,
-    atlas: !stream || !mapped ? null : typeId === NEW_TYPE && !newType.trim() ? 'Name the twin type.' : key === '__fixed' && !fixedId.trim() ? 'Give the object id.' : null,
+    atlas: stream && !mapped && typeId !== NEW_TYPE ? `Keep at least one value in ${type?.label ?? 'the twin type'}.` : !stream || !mapped ? null : typeId === NEW_TYPE && !newType.trim() ? 'Name the twin type.' : key === '__fixed' && !fixedId.trim() ? 'Give the object id.' : null,
   };
   const idx = STEPS.findIndex((s) => s.id === step);
   const next = () => {
@@ -340,7 +363,7 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                     <StepTitle title={`How to reach ${many ? 'them' : (objectId.trim() || 'it')}`} sub={`${option.label} · ${option.protocol}. ${m.description}`} />
                     <label className="mb-3 block">
                       <span className="mb-1 block text-[11.5px] text-ink-200">Connection name</span>
-                      <input className="field" value={label} placeholder={toLabel(name.trim() || m.label)} onChange={(e) => setLabel(e.target.value)} />
+                      <input className="field" value={label} placeholder={name.trim() || m.label} onChange={(e) => setLabel(e.target.value)} />
                       <span className="mt-1 block font-mono text-[10.5px] text-ink-500">id: {oneEach && rows.length ? `${base}-${rows[0].id.toLowerCase()}${rows.length > 1 ? ' …' : ''}` : base}</span>
                     </label>
                     <CopyFrom connector={connector} onCopy={(s) => setSettings((x) => ({ ...x, ...s }))} />
@@ -527,6 +550,21 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                   ) : (
                     <p className="rounded-lg border border-dashed border-ink-700 px-4 py-6 text-center text-[12px] text-ink-400">No values are known yet. The twin type is made now; map the values once data arrives (Atlas › Mappings).</p>
                   )}
+                  {healthStream && stream && (
+                    <div className="mt-4 space-y-1.5 rounded-lg border border-ink-700 px-4 py-3 text-[12px]">
+                      <div className="text-[11px] uppercase tracking-[0.12em] text-ink-400">PLC monitoring</div>
+                      {stream.id !== HEALTH_STREAM && (
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" className="accent-amber" checked={alsoHealth} onChange={(e) => setAlsoHealth(e.target.checked)} />
+                          Also keep its health on the same twin (online, response time, errors{connector === 'opcua' ? ', server state, clock' : ''})
+                        </label>
+                      )}
+                      <label className={`flex items-center gap-2 ${monitors ? '' : 'opacity-50'}`}>
+                        <input type="checkbox" className="accent-amber" disabled={!monitors} checked={monitors && offlineAlert} onChange={(e) => setOfflineAlert(e.target.checked)} />
+                        Raise a critical alert when it does not answer for 30 s (clears itself when it is back)
+                      </label>
+                    </div>
+                  )}
                   {preview && (
                     <div className="mt-4 rounded-lg border border-ink-700 bg-ink-850 px-4 py-3 text-[12px] leading-relaxed">
                       <div className="mb-1 text-[11px] uppercase tracking-[0.12em] text-ink-400">Will be added</div>
@@ -538,6 +576,8 @@ export function NewObjectWizard({ onClose }: { onClose: () => void }) {
                           {typeId === NEW_TYPE ? 'A new twin type' : 'Into the twin type'} <b>{preview.r.typeLabel}</b>
                           {mapped ? `, keeping ${mapped} value${mapped === 1 ? '' : 's'}` : ''}
                         </li>
+                        {withHealth && <li>Its health, on the same twin</li>}
+                        {monitors && offlineAlert && <li>An alert rule: not answering for 30 s</li>}
                         {preview.r.objects.length > 0 && stream && mapped > 0 && (
                           <li>
                             Objects: <span className="font-mono">{preview.r.objects.slice(0, 6).join(', ')}{preview.r.objects.length > 6 ? ` and ${preview.r.objects.length - 6} more` : ''}</span>

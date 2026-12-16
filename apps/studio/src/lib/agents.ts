@@ -7,7 +7,7 @@ export const agentsOf = (d: PackageDef): AgentDef[] => (d.agents ??= []);
 /** The secret holding the workspace's relay key, in this browser's store (Vision reads the same store). */
 export const RELAY_KEY_SECRET = 'relay.key';
 export const DEV_RELAY = 'ws://localhost:8787';
-export const AGENT_IMAGE = 'twin-agent:0.6.0';
+export const AGENT_IMAGE = 'twin-agent:0.7.0';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** A one-time pairing code like K7QM-3XRT (no 0/O or 1/I to misread). */

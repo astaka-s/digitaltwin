@@ -7,7 +7,8 @@ import type { PackageDef } from '@platform/contracts';
 import { compilePipeline, runPipeline } from '@platform/runtime';
 import { coalMining } from '@platform/coal-mining';
 import { catalog } from '@platform/connectors';
-import { bulkProblems, expectedStreams, FAMILIES, OPTIONS, parseBulk, sourcesFor, suggest } from '../src/lib/families.ts';
+import { bulkProblems, expectedStreams, FAMILIES, healthFields, offlineRule, OPTIONS, parseBulk, sourcesFor, suggest } from '../src/lib/families.ts';
+import { exprProblem } from '@platform/runtime';
 import { applyMapping, keyDef, keyOf, NEW_TYPE, suggestTargets } from '../src/lib/mapping.ts';
 
 let failed = 0;
@@ -66,6 +67,23 @@ const fresh = (): PackageDef => structuredClone(coalMining);
   const o = expectedStreams('opcua', { tags: 'speed = ns=2;s=CV.Speed\nrunning = ns=2;s=CV.Running' });
   ok(o[0]?.id === 'tags' && o[0].fields[1].type === 'boolean', 'OPC UA tags become fields');
   ok(expectedStreams('rest', { url: 'x' }).length === 0, 'nothing expected for connectors that discover');
+}
+
+// PLC monitoring: the health stream and its alert.
+{
+  ok(suggest('PLC monitoring opc ua')[0]?.id === 'plc-opcua', 'PLC monitoring over OPC UA is suggested', suggest('PLC monitoring opc ua').map((o) => o.id));
+  ok(suggest('monitor modbus plc health')[0]?.id === 'plc-modbus', 'PLC monitoring over Modbus is suggested');
+  const o = expectedStreams('opcua', { tags: '', health: true });
+  ok(o.length === 1 && o[0].id === 'health' && o[0].fields.some((f) => f.path === 'serverState'), 'OPC UA without tags: just the health stream');
+  const m = expectedStreams('modbus', { registers: 'level = 40001 : float32' });
+  ok(m.map((x) => x.id).join() === 'registers,health' && m[1].fields.some((f) => f.path === 'exceptionCode'), 'Modbus: registers and health (on unless switched off)');
+  ok(expectedStreams('modbus', { registers: 'level = 40001', health: false }).length === 1, 'health off: no health stream');
+  ok(healthFields('opcua').find((f) => f.path === 'online')?.type === 'boolean', 'online is a yes/no');
+  const r = offlineRule('plc', 'PLC', 'online', 'lastError');
+  ok(!exprProblem(r.when) && r.severity === 'critical' && r.autoClear && r.message.includes('{lastError}'), 'the offline rule is a valid expression that clears itself', { r, p: exprProblem(r.when) });
+  const manifestOpc = catalog.find((x) => x.id === 'opcua')!;
+  const manifestMb = catalog.find((x) => x.id === 'modbus')!;
+  ok(!(manifestMb.settingsSchema.required as string[]).includes('registers') && 'health' in (manifestOpc.settingsSchema.properties as object), 'registers optional; both connectors have the health switch');
 }
 
 // Step 5: a new twin type, its properties, and the mapping.

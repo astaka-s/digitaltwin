@@ -31,7 +31,8 @@ export function typeIdFor(name: string, taken: { id: string }[]): string {
 }
 
 /** Best guess per field: the existing mapping, a property with the same name, or a new property for a new type. */
-export function suggestTargets(fields: FieldDef[], t: ObjectTypeDef | undefined, existing: MappingDef | undefined, key: KeyChoice, idField: string): Targets {
+/** `addNew`: on an existing type, values with no matching property become new properties (the wizard) instead of being left out (the Mapper). */
+export function suggestTargets(fields: FieldDef[], t: ObjectTypeDef | undefined, existing: MappingDef | undefined, key: KeyChoice, idField: string, addNew = false): Targets {
   const out: Targets = {};
   for (const f of fields) {
     const prev = existing?.fields.find((x) => x.path === f.path);
@@ -44,7 +45,7 @@ export function suggestTargets(fields: FieldDef[], t: ObjectTypeDef | undefined,
     // The id field is the object's id already; internal fields (_topic) are skipped.
     // Bookkeeping fields (record time, polling interval) are not kept on a new type unless chosen.
     const bookkeeping = /^(time|timestamp|ts|interval|_.*)$/i.test(f.path.split('.').pop()!);
-    out[f.path] = match ? match.id : t ? '__skip' : f.path === key || f.path === idField || bookkeeping ? '__skip' : '__new';
+    out[f.path] = match ? match.id : t && !addNew ? '__skip' : f.path === key || f.path === idField || bookkeeping ? '__skip' : '__new';
   }
   return out;
 }

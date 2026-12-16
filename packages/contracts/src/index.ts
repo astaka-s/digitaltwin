@@ -882,7 +882,7 @@ export interface ConnectorManifest {
 // ───────────────────────── on-site agents ─────────────────────────
 
 /** The agent version this platform build ships (agents report theirs; older ones are offered an update). */
-export const AGENT_VERSION = '0.6.0';
+export const AGENT_VERSION = '0.7.0';
 
 /**
  * A program installed on the mine or port network (Docker) that reads local

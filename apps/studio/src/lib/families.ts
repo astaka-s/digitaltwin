@@ -62,6 +62,28 @@ export const WAITS_LABEL: Record<Extract<Route, { kind: 'planned' }>['waits'], s
 export const OPTIONS: Option[] = [
   // ── Industrial & field devices
   { id: 'opcua', family: 'field', label: 'PLC or SCADA', protocol: 'OPC UA', icon: 'plant', about: 'Browse the address space of a PLC or SCADA server and pick the tags.', keywords: ['plc', 'scada', 'opc', 'opc ua', 'siemens', 'rockwell', 'allen bradley', 'schneider', 'tag', 'crusher', 'cpp', 'plant'], route: { kind: 'connect', connector: 'opcua', perObject: ['endpoint'] } },
+  {
+    id: 'plc-opcua',
+    family: 'field',
+    label: 'PLC monitoring',
+    protocol: 'OPC UA · health',
+    icon: 'gauge',
+    about: 'Is the PLC online, how fast it answers, its server state, clock and uptime; an alert when it stops answering. Add tags later to read its values.',
+    keywords: ['plc', 'monitor', 'monitoring', 'health', 'online', 'offline', 'status', 'uptime', 'opc', 'opc ua', 'scada', 'controller'],
+    template: true,
+    route: { kind: 'connect', connector: 'opcua', perObject: ['endpoint'], preset: { tags: '', health: true, healthSeconds: 10 } },
+  },
+  {
+    id: 'plc-modbus',
+    family: 'field',
+    label: 'PLC monitoring',
+    protocol: 'Modbus TCP · health',
+    icon: 'gauge',
+    about: 'Is the PLC or device online, how fast it answers, its errors and Modbus exceptions; an alert when it stops answering.',
+    keywords: ['plc', 'monitor', 'monitoring', 'health', 'online', 'offline', 'status', 'modbus', 'controller', 'rtu'],
+    template: true,
+    route: { kind: 'connect', connector: 'modbus', perObject: ['host', 'unitId'], preset: { registers: '', health: true, healthSeconds: 10 } },
+  },
   { id: 'modbus', family: 'field', label: 'Modbus device', protocol: 'Modbus TCP', icon: 'bolt', about: 'Older PLCs, drives, indicators and meters that answer Modbus.', keywords: ['modbus', 'register', 'rtu', 'drive', 'vfd', 'indicator', 'sensor'], route: { kind: 'connect', connector: 'modbus', perObject: ['host', 'unitId'] } },
   {
     id: 'pump',
@@ -265,6 +287,39 @@ export function uniqueId(label: string, taken: { id: string }[]): string {
 
 const MODBUS_TYPES: Record<string, PropertyType> = { bool: 'boolean', int16: 'integer', uint16: 'integer', int32: 'integer', uint32: 'integer', float32: 'number' };
 
+/** The "health" stream the agent sends for a PLC (OPC UA and Modbus), when switched on. */
+export const HEALTH_STREAM = 'health';
+const HEALTH_COMMON: FieldDef[] = [
+  { path: 'online', type: 'boolean' },
+  { path: 'responseMs', type: 'number', unit: 'ms' },
+  { path: 'errors', type: 'integer' },
+  { path: 'consecutiveFailures', type: 'integer' },
+  { path: 'lastError', type: 'string' },
+  { path: 'lastGoodAt', type: 'timestamp' },
+  { path: 'onlineForS', type: 'integer', unit: 's' },
+];
+export function healthFields(connector: string): FieldDef[] {
+  if (connector === 'opcua')
+    return [...HEALTH_COMMON, { path: 'serverState', type: 'string' }, { path: 'clockDriftS', type: 'number', unit: 's' }, { path: 'serverUptimeS', type: 'integer', unit: 's' }, { path: 'productName', type: 'string' }, { path: 'softwareVersion', type: 'string' }];
+  if (connector === 'modbus') return [...HEALTH_COMMON, { path: 'exceptionCode', type: 'integer' }];
+  return [];
+}
+
+/** A rule that raises an alert when a monitored device stops answering. */
+export function offlineRule(typeId: string, typeLabel: string, onlineProp: string, errorProp?: string) {
+  return {
+    id: `${typeId}-offline`,
+    label: `${typeLabel} not answering`,
+    objectType: typeId,
+    when: `${onlineProp} == false`,
+    forSeconds: 30,
+    severity: 'critical' as const,
+    autoClear: true,
+    enabled: true,
+    message: `{id} does not answer${errorProp ? `: {${errorProp}}` : ''}.`,
+  };
+}
+
 /**
  * The stream a source will produce, worked out from its settings, for
  * connectors that are tested on site (Modbus registers, OPC UA tags). Lets the
@@ -276,6 +331,7 @@ export function expectedStreams(connector: string, settings: Record<string, unkn
       .split(/[\n,]/)
       .map((l) => l.trim())
       .filter((l) => l.includes('='));
+  const health: StreamDef[] = (connector === 'modbus' || connector === 'opcua') && settings.health !== false ? [{ id: HEALTH_STREAM, label: 'PLC health', fields: healthFields(connector) }] : [];
   if (connector === 'modbus') {
     const fields: FieldDef[] = lines(settings.registers).map((l) => {
       const [name, rest] = l.split('=').map((x) => x.trim());
@@ -283,11 +339,11 @@ export function expectedStreams(connector: string, settings: Record<string, unkn
       const scaled = /\*/.test(rest ?? '');
       return { path: name, type: scaled ? 'number' : (MODBUS_TYPES[type] ?? 'number') };
     });
-    return fields.length ? [{ id: 'registers', label: 'Registers', fields }] : [];
+    return [...(fields.length ? [{ id: 'registers', label: 'Registers', fields }] : []), ...health];
   }
   if (connector === 'opcua') {
     const fields: FieldDef[] = lines(settings.tags).map((l) => ({ path: l.split('=')[0].trim(), type: /running|alarm|fault|on$|stop/i.test(l.split('=')[0]) ? 'boolean' : 'number' }));
-    return fields.length ? [{ id: 'tags', label: 'Tags', fields }] : [];
+    return [...(fields.length ? [{ id: 'tags', label: 'Tags', fields }] : []), ...health];
   }
   return [];
 }

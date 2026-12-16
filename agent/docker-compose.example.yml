@@ -2,7 +2,7 @@
 # values from the Studio's Agents tab, then: docker compose up -d
 services:
   agent:
-    image: twin-agent:0.6.0
+    image: twin-agent:0.7.0
     restart: unless-stopped
     environment:
       TWIN_RELAY: ${TWIN_RELAY}

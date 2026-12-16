@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { DockColumn, FloatingPanels } from './Panel';
 import type { PanelId } from '../../store/useWorkspace';
 import { useTwinStore, type PresetId } from '../../store/useTwinStore';
@@ -96,10 +96,49 @@ function HoverChip() {
   );
 }
 
+/** Height of the map controls row plus the gap above it. */
+const MAP_NAV_ROOM = 60;
+
+/**
+ * True when the right column's cards leave room for the map controls below
+ * them (cards minimised, hidden or moved away): the controls then sit in the
+ * screen's bottom-right corner instead of beside the column.
+ */
+function useRightCornerFree(active: boolean) {
+  const [free, setFree] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const col = document.querySelector<HTMLElement>('[data-dock-col="right"]');
+    if (!col) return;
+    const measure = () => {
+      const cards = col.querySelectorAll<HTMLElement>(':scope > [data-panel]');
+      const top = col.getBoundingClientRect().top;
+      const end = Math.max(top, ...Array.from(cards, (c) => c.getBoundingClientRect().bottom));
+      setFree(col.getBoundingClientRect().bottom - end >= MAP_NAV_ROOM);
+    };
+    const sizes = new ResizeObserver(measure);
+    const watch = () => {
+      sizes.disconnect();
+      sizes.observe(col);
+      col.querySelectorAll(':scope > [data-panel]').forEach((c) => sizes.observe(c));
+      measure();
+    };
+    const cards = new MutationObserver(watch);
+    cards.observe(col, { childList: true });
+    watch();
+    return () => {
+      sizes.disconnect();
+      cards.disconnect();
+    };
+  }, [active]);
+  return active && free;
+}
+
 export function HUD() {
   useShortcuts();
   const ready = useTwinStore((s) => s.ready);
   const view = useTwinStore((s) => s.view);
+  const navInCorner = useRightCornerFree(view !== 'analytics');
   return (
     <div className={`pointer-events-none absolute inset-0 flex flex-col gap-3 p-3 ${view === 'analytics' ? 'bg-ink-950' : ''}`}>
       <MenuBar />
@@ -121,13 +160,20 @@ export function HUD() {
               <ObjectInspector />
               <span className="flex-1" />
               <CctvPip />
-              <div className="relative z-20 shrink-0">
-                <MapNav />
-              </div>
+              {!navInCorner && (
+                <div className="relative z-20 shrink-0">
+                  <MapNav />
+                </div>
+              )}
             </div>
           </div>
           <DockColumn side="right" render={renderPanel} />
           <FloatingPanels render={renderPanel} />
+          {navInCorner && (
+            <div className="absolute bottom-3 right-3 z-20">
+              <MapNav />
+            </div>
+          )}
         </div>
       )}
       <ContextMenu />

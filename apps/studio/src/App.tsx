@@ -40,7 +40,7 @@ type Step = { id: string; label: string; n?: number; icon: string; about: string
 const STEPS: Step[] = [
   {
     id: 'home',
-    label: 'Flow',
+    label: 'Overview',
     icon: 'flow',
     about: 'The whole twin on one canvas, from the systems it reads to what it shows and shares; and a checklist of what to do next.',
     pages: [
@@ -140,28 +140,14 @@ export function App() {
             <div className="text-[10.5px] text-ink-400">{WORKSPACE_LABEL}</div>
           </div>
         </div>
-        <button
-          onClick={() => setDialog('new-object')}
-          className="ml-4 inline-flex h-8 items-center gap-1.5 rounded-md border border-amber/50 px-3 text-[12.5px] font-medium text-ink-100 hover:border-amber hover:bg-amber/10"
-          title="Add a sensor, device, system or list: say what it is, how to reach it, and what it becomes"
-        >
-          <Icon name="plus" className="h-3.5 w-3.5 text-amber" />
-          New object
-        </button>
-        <button
-          onClick={() => setDialog('add-preview')}
-          className="ml-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-ink-600 px-2.5 text-[12px] text-ink-200 hover:border-amber hover:text-ink-100"
-          title="Preview of a simpler way to add things: what, where, connect, live. Nothing is saved."
-        >
-          Try the simpler Add
-          <span className="rounded bg-amber/15 px-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-amber">preview</span>
-        </button>
+        <AddButton onFull={() => setDialog('new-object')} onSimple={() => setDialog('add-preview')} />
         <button
           onClick={() => setDialog('search')}
-          className="ml-1 flex h-8 w-[320px] items-center gap-2 rounded-md border border-ink-700 bg-ink-850 px-2.5 text-[12px] text-ink-400 hover:border-ink-600"
+          title={`Search or ask, for example: ${VOCABULARY.searchHint}`}
+          className="flex h-8 w-[240px] items-center gap-2 rounded-md border border-ink-700 bg-ink-850 px-2.5 text-[12px] text-ink-400 hover:border-ink-600"
         >
           <Icon name="search" className="h-3.5 w-3.5" />
-          <span className="truncate">Search or ask: {VOCABULARY.searchHint}…</span>
+          <span className="truncate">Search or ask…</span>
           <kbd className="ml-auto rounded border border-ink-600 px-1 text-[10px]">⌘K</kbd>
         </button>
         <div className="ml-auto flex items-center gap-2">
@@ -241,6 +227,56 @@ export function App() {
   );
 }
 
+/**
+ * One Add button: the click opens the full New object wizard; the arrow
+ * offers the simpler Add, still a preview.
+ */
+function AddButton({ onFull, onSimple }: { onFull: () => void; onSimple: () => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [open]);
+  return (
+    <div className="relative ml-3 flex h-8 items-stretch rounded-md border border-amber/50 text-ink-100" onPointerDown={(e) => e.stopPropagation()}>
+      <button
+        onClick={onFull}
+        className="inline-flex items-center gap-1.5 rounded-l-md pl-2.5 pr-3 text-[12.5px] font-medium hover:bg-amber/10"
+        title="Add a sensor, device, system or list: say what it is, how to reach it, and what it becomes"
+      >
+        <Icon name="plus" className="h-3.5 w-3.5 text-amber" />
+        New object
+      </button>
+      <button
+        onClick={() => setOpen((x) => !x)}
+        aria-label="More ways to add"
+        aria-expanded={open}
+        title="More ways to add"
+        className="grid w-7 place-items-center rounded-r-md border-l border-amber/30 text-ink-300 hover:bg-amber/10 hover:text-ink-100"
+      >
+        <Icon name="chevron" className="h-3 w-3 rotate-90" />
+      </button>
+      {open && (
+        <div role="menu" className="panel absolute left-0 top-full z-40 mt-1 w-[280px] rounded-lg p-1 text-[12px]">
+          <button role="menuitem" onClick={() => (setOpen(false), onFull())} className="block w-full rounded-md px-2.5 py-2 text-left hover:bg-ink-700/70">
+            <div className="font-medium text-ink-100">New object</div>
+            <div className="text-[11px] text-ink-400">The full wizard: kind, connection, twin type and display.</div>
+          </button>
+          <button role="menuitem" onClick={() => (setOpen(false), onSimple())} className="block w-full rounded-md px-2.5 py-2 text-left hover:bg-ink-700/70">
+            <div className="flex items-center gap-1.5 font-medium text-ink-100">
+              Simpler Add
+              <span className="rounded bg-amber/15 px-1 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-amber">preview</span>
+            </div>
+            <div className="text-[11px] text-ink-400">What, where, connect, live. A mock-up: nothing is saved.</div>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The four steps, and the pages of the open step. */
 function StepNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
   const current = stepOf(tab);
@@ -256,12 +292,13 @@ function StepNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
         const on = s.id === current.id;
         return (
           <span key={s.id} className="flex items-end">
-            {i > 1 && <Icon name="chevron" className="mb-3.5 h-3 w-3 text-ink-500" />}
+            {i === 1 && <span aria-hidden className="mx-2 mb-3 h-4 w-px bg-ink-700" />}
+            {i > 1 && <Icon name="chevron" className="mb-3.5 h-3 w-3 text-ink-600" />}
             <button
               onClick={() => setTab((simple && s.pages.find((p) => p.id === last[s.id])?.advanced ? undefined : last[s.id]) ?? s.pages[0].id)}
               aria-current={on ? 'step' : undefined}
               title={s.about}
-              className={`flex items-center gap-2 border-b-2 px-3 pb-2.5 pt-2 text-[13px] transition ${on ? 'border-amber text-ink-100' : 'border-transparent text-ink-300 hover:text-ink-100'} ${i === 0 ? 'mr-3' : ''}`}
+              className={`flex items-center gap-2 border-b-2 px-3 pb-2.5 pt-2 text-[13px] transition ${on ? 'border-amber text-ink-100' : 'border-transparent text-ink-300 hover:text-ink-100'}`}
             >
               {s.n ? (
                 <span className={`grid h-[18px] w-[18px] place-items-center rounded-full text-[10.5px] font-semibold ${on ? 'bg-amber text-ink-950' : 'bg-ink-700 text-ink-200'}`}>{s.n}</span>
@@ -274,7 +311,7 @@ function StepNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
         );
       })}
       {pages.length > 1 && (
-        <div className="mb-1.5 ml-5 flex items-center gap-0.5 rounded-lg border border-ink-700 bg-ink-850 p-0.5" role="group" aria-label={`${current.label} pages`} title={current.about}>
+        <div className="mb-1.5 ml-auto flex items-center gap-0.5 rounded-lg bg-ink-850 p-0.5" role="group" aria-label={`${current.label} pages`} title={current.about}>
           {pages.map((p) => (
             <button
               key={p.id}

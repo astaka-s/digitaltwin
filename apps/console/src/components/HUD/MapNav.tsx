@@ -35,7 +35,7 @@ export function MapNav() {
   const btn = 'grid h-8 w-8 place-items-center text-ink-200 hover:bg-ink-700/70 hover:text-ink-100';
 
   return (
-    <div className="pointer-events-auto relative flex flex-col items-center gap-2" aria-label="Map controls" role="group">
+    <div className="pointer-events-auto relative flex items-center gap-2" aria-label="Map controls" role="group">
       <button
         aria-label={`Compass, heading ${deg}°: click for north up, drag to turn`}
         title={`Heading ${deg}° · click: north up · drag: turn`}
@@ -75,11 +75,11 @@ export function MapNav() {
       >
         {tilted ? '2D' : '3D'}
       </button>
-      <div className="panel flex flex-col overflow-hidden rounded-lg">
+      <div className="panel flex overflow-hidden rounded-lg">
         <button className={btn} onClick={() => twinApi.get()?.zoomBy(0.55)} aria-label="Zoom in" title="Zoom in · +">
           <Icon name="plus" className="h-4 w-4" />
         </button>
-        <span className="mx-1.5 h-px bg-ink-700" />
+        <span className="my-1.5 w-px bg-ink-700" />
         <button className={btn} onClick={() => twinApi.get()?.zoomBy(1 / 0.55)} aria-label="Zoom out" title="Zoom out · −">
           <Icon name="minus" className="h-4 w-4" />
         </button>
@@ -88,7 +88,7 @@ export function MapNav() {
         ?
       </button>
       {help && (
-        <div role="dialog" aria-label="Map controls help" className="panel absolute bottom-0 right-full mr-2 w-[300px] rounded-xl p-3 text-[11.5px] text-ink-200">
+        <div role="dialog" aria-label="Map controls help" className="panel absolute bottom-full right-0 mb-2 w-[300px] rounded-xl p-3 text-[11.5px] text-ink-200">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[12.5px] font-semibold text-ink-100">Moving the map</span>
             <button onClick={() => setHelp(false)} aria-label="Close" className="text-ink-400 hover:text-ink-100">

@@ -24,12 +24,13 @@ export function RulesEditor() {
     });
 
   return (
-    <div className="min-h-0 overflow-y-auto p-4 scroll-thin">
-      <div className="mb-3 flex items-center gap-2">
+    <div className="h-full min-h-0 overflow-y-auto p-4 pb-16 scroll-thin">
+      <div className="mx-auto max-w-[1100px]">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <Icon name="bell" className="h-5 w-5 text-amber" />
         <h2 className="text-[18px] font-semibold">Rules → alerts</h2>
-        <span className="ml-2 text-[12px] text-ink-400">An alert opens about the object when the condition has held for the time given; auto-clearing rules close it when it ends.</span>
-        <span className="ml-auto">
+        <span className="ml-2 min-w-0 flex-1 text-[12px] text-ink-400">An alert opens about the object when the condition has held for the time given; auto-clearing rules close it when it ends.</span>
+        <span className="ml-auto shrink-0">
           <Button kind="outline" icon="plus" onClick={add}>
             New rule
           </Button>
@@ -45,11 +46,13 @@ export function RulesEditor() {
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <input type="checkbox" checked={r.enabled} onChange={(e) => put(r.id, (x) => (x.enabled = e.target.checked))} className="accent-amber" aria-label={`Rule ${r.label} on`} />
                 <input value={r.label} onChange={(e) => put(r.id, (x) => (x.label = e.target.value))} className="min-w-0 flex-1 rounded bg-transparent text-[13px] font-medium outline-none hover:bg-ink-800/60 focus:bg-ink-800" aria-label="Rule name" />
-                <select value={r.severity} onChange={(e) => put(r.id, (x) => (x.severity = e.target.value as RuleDef['severity']))} className="field w-auto py-0.5 text-[11.5px]" aria-label="Severity">
-                  {['critical', 'warning', 'info'].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
+                <span className="w-[104px] shrink-0">
+                  <select value={r.severity} onChange={(e) => put(r.id, (x) => (x.severity = e.target.value as RuleDef['severity']))} className="field py-0.5 text-[11.5px]" aria-label="Severity">
+                    {['critical', 'warning', 'info'].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </span>
                 {st && (
                   <span className="flex items-center gap-1.5 text-[11px]">
                     <Chip tone={st.error ? 'alarm' : st.active ? 'warn' : 'ok'}>{st.error ? 'error' : `${st.active} active now`}</Chip>
@@ -100,6 +103,7 @@ export function RulesEditor() {
           );
         })}
       </ul>
+      </div>
     </div>
   );
 }

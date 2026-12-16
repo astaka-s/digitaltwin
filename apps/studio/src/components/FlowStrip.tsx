@@ -98,19 +98,18 @@ export function FlowStrip() {
   }
 
   return (
-    <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-ink-700/70 bg-ink-900/70 px-4 text-[11.5px] scroll-thin" aria-label="Data flow of the selection">
-      <span className="mr-1 shrink-0 text-[10px] uppercase tracking-[0.14em] text-ink-400">Flow</span>
+    <div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-ink-800 bg-ink-900/60 px-4 text-[12px] scroll-thin" aria-label="Data flow of the selection">
+      <span className="shrink-0 text-[11px] text-ink-400">Path of the selection</span>
       {steps.map((s, i) => (
-        <span key={i} className="flex shrink-0 items-center gap-1">
-          {i > 0 && <Icon name="arrow" className="h-3 w-3 text-ink-500" />}
+        <span key={i} className="flex shrink-0 items-center gap-2">
+          <Icon name="chevron" className="h-3 w-3 text-ink-600" />
           <button
             onClick={s.onClick ?? (() => setTab(s.tab))}
-            className={`flex items-center gap-1.5 rounded-md border px-2 py-0.5 transition hover:border-ink-500 ${
-              s.empty ? 'border-dashed border-ink-600 text-ink-400' : 'border-ink-700 bg-ink-800/70 text-ink-100'
-            }`}
+            title={`${s.layer}: ${s.label}`}
+            className={`flex items-baseline gap-1.5 rounded px-1 py-0.5 transition hover:bg-ink-800 ${s.empty ? 'text-ink-400 italic' : 'text-ink-100'}`}
           >
-            <span className="text-[10px] text-ink-400">{s.layer}</span>
-            <span className="max-w-[260px] truncate">{s.label}</span>
+            <span className="text-[10.5px] not-italic text-ink-400">{s.layer}</span>
+            <span className="max-w-[240px] truncate">{s.label}</span>
           </button>
         </span>
       ))}

@@ -6,7 +6,7 @@
 import type { PackageDef } from '@platform/contracts';
 import { exprProblem } from '@platform/runtime';
 import { coalMining, DEMO_SOURCE } from '@platform/coal-mining';
-import { buildFlow } from '../src/flow/graph.ts';
+import { buildFlow, pathOf } from '../src/flow/graph.ts';
 import { addMenu, connect, newType, nextSteps, removeEdge, removeNode } from '../src/flow/actions.ts';
 import type { ActionTypeDef, ErpSystemDef } from '@platform/contracts';
 
@@ -182,6 +182,20 @@ const fresh = (): PackageDef => structuredClone(coalMining);
   if (rm.kind === 'apply') rm.apply(d3);
   ok(!d3.integrations!.webhooks.at(-1)!.rules?.length, 'deleting a rule takes it off its webhooks');
   ok(addMenu().some((x) => x.run.kind === 'dialog' && x.run.dialog === 'tracker') && addMenu().some((x) => x.run.kind === 'dialog' && x.run.dialog === 'kit'), 'Add offers the kit templates');
+}
+
+// ── Phase 4: a node's path ──
+{
+  const def = fresh();
+  const g = buildFlow({ def, report: null, live: false, rates: {}, expanded: new Set(['dom:Vehicles', `src:${DEMO_SOURCE}`]) });
+  const p = pathOf(g, 'type:haul-truck');
+  const pipes = def.mappings.filter((m) => m.objectType === 'haul-truck').map((m) => `pipe:${m.id}`);
+  ok(pipes.every((x) => p.nodes.has(x)) && p.nodes.has(`src:${DEMO_SOURCE}`), 'upstream: its pipelines and source', [...p.nodes]);
+  ok(p.nodes.has('vision') && p.nodes.has('alerts') && p.nodes.has('dom:vehicles'), 'downstream: rules, alerts, Vision; its domain box stays lit', [...p.nodes]);
+  ok(!p.nodes.has('type:excavator') && !pipes.some((x) => x.includes('excavator')), 'other twin types are not on it');
+  ok(![...p.edges].some((id) => g.edges.find((e) => e.id === id)?.kind === 'relation'), 'relations are not followed');
+  const d = pathOf(g, 'dom:vehicles');
+  ok(d.nodes.has('type:excavator') && d.nodes.has('type:haul-truck'), 'an open domain lights all its types');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

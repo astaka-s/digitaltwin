@@ -557,3 +557,47 @@ export function buildFlow({ def, report, live, rates, expanded }: FlowInput): { 
     nodes.unshift({ id: `lane:${l.id}`, type: 'lane', position: { x: l.x - 14, y: 0 }, width: l.w + 28 + (l.id === 'intelligence' ? 290 : 0), height, data: { title: l.title, about: l.about, count: lanes[l.id].length } satisfies LaneData });
   return { nodes, edges };
 }
+
+/**
+ * Everything on a node's path: what feeds it (upstream, against the lines) and
+ * what it feeds (downstream, with them). Relations between types are not
+ * flow and are not followed. An open domain counts as on the path when one of
+ * its types is.
+ */
+export function pathOf(g: { nodes: GNode[]; edges: GEdge[] }, id: string): { nodes: Set<string>; edges: Set<string> } {
+  const flow = g.edges.filter((e) => e.kind !== 'relation');
+  const nodes = new Set([id]);
+  const edges = new Set<string>();
+  const walk = (start: string, forward: boolean) => {
+    const todo = [start];
+    const seen = new Set([start]);
+    while (todo.length) {
+      const n = todo.pop()!;
+      for (const e of flow) {
+        const from = forward ? e.source : e.target;
+        const to = forward ? e.target : e.source;
+        if (from !== n) continue;
+        edges.add(e.id);
+        nodes.add(to);
+        if (!seen.has(to)) {
+          seen.add(to);
+          todo.push(to);
+        }
+      }
+    }
+  };
+  const parent = new Map(g.nodes.filter((n) => n.parentId).map((n) => [n.id, n.parentId!]));
+  // An open domain: the paths of all its types.
+  const starts = [id, ...[...parent].filter(([, p]) => p === id).map(([c]) => c)];
+  for (const s of starts) {
+    nodes.add(s);
+    walk(s, true);
+    walk(s, false);
+  }
+  // A type inside an open domain keeps the domain box lit.
+  for (const n of [...nodes]) {
+    const p = parent.get(n);
+    if (p) nodes.add(p);
+  }
+  return { nodes, edges };
+}

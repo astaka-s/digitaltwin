@@ -4,6 +4,7 @@ import { compileExpr, EVENT_TYPES, exprProblem, fillMessage, isTruthy, previewPi
 import { Icon } from '@platform/ui';
 import { Chip, sampleText } from '../components/common';
 import { isLive, useStudio, useWorking } from '../state/studio';
+import { canTest, discoverSource, testSource } from '../lib/sources';
 import { ChecksEditor, ComputedEditor, ExprInput, FieldsEditor, FilterEditor, type EditMapping } from '../tabs/pipelines/editors';
 import { PreviewTable } from '../tabs/Pipelines';
 
@@ -159,6 +160,7 @@ function PipelineSettings({ m }: { m: MappingDef }) {
         <span className="text-[11.5px] text-ink-400">
           {src?.label} › {stream?.label ?? m.stream} → {type?.label ?? m.objectType}
         </span>
+        {src && <TestBar sourceId={src.id} />}
       </div>
       <Columns
         input={
@@ -342,7 +344,8 @@ function SourceSettings({ id }: { id: string }) {
   const st = report?.sources.find((x) => x.sourceId === id);
   const [stream, setStream] = useState(s.streams[0]?.id);
   const cur = s.streams.find((x) => x.id === stream);
-  const sample = stream ? st?.samples[stream] : undefined;
+  const fetched = useStudio((x) => x.discoveries[id]);
+  const sample = (stream && fetched?.samples.find((e) => e.type === stream)) || (stream ? st?.samples[stream] : undefined);
   const settings = Object.entries(s.settings).filter(([k]) => !/secret|password|token|key/i.test(k));
   return (
     <>
@@ -352,6 +355,7 @@ function SourceSettings({ id }: { id: string }) {
         <span className="text-[11.5px] text-ink-400">
           {s.connector} · {s.runsOn === 'agent' ? `runs on a site agent` : 'runs in the cloud'}
         </span>
+        <TestBar sourceId={s.id} />
       </div>
       <Columns
         input={
@@ -695,5 +699,55 @@ function WebhookSettings({ w }: { w: WebhookDef }) {
         }
       />
     </>
+  );
+}
+
+/**
+ * Test a source from here: check the connection, and fetch records now (the
+ * pipeline preview runs on them). Sources that only run elsewhere (the demo
+ * simulator in Vision, an agent that is not chosen) say so.
+ */
+function TestBar({ sourceId }: { sourceId: string }) {
+  const def = useWorking();
+  const setDiscovery = useStudio((x) => x.setDiscovery);
+  const fetched = useStudio((x) => x.discoveries[sourceId]);
+  const s = def.sources.find((x) => x.id === sourceId)!;
+  const agentId = s.runsOn === 'agent' ? s.agentId : undefined;
+  const [busy, setBusy] = useState<'test' | 'fetch' | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!canTest(s.connector, s.runsOn, agentId))
+    return <span className="ml-auto text-[11px] text-ink-500" title="This source runs where it is installed (the demo simulator runs inside Vision). The records shown are the latest from there.">Tested where it runs · showing Vision’s latest records</span>;
+  const go = async (what: 'test' | 'fetch') => {
+    setBusy(what);
+    setMsg(null);
+    try {
+      if (what === 'test') {
+        const r = await testSource(s.connector, s.settings, agentId);
+        setMsg({ ok: r.ok, text: r.message ?? (r.ok ? 'Connected' : 'Failed') });
+      } else {
+        const d = await discoverSource(s.connector, s.settings, agentId);
+        setDiscovery(s.id, d);
+        setMsg({ ok: true, text: `Fetched ${d.samples.length} record${d.samples.length === 1 ? '' : 's'} from ${d.streams.length} stream${d.streams.length === 1 ? '' : 's'}` });
+      }
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(null);
+  };
+  return (
+    <span className="ml-auto flex items-center gap-1.5">
+      {msg && (
+        <span className={`max-w-[320px] truncate text-[11.5px] ${msg.ok ? 'text-ok' : 'text-alarm'}`} title={msg.text} role="status">
+          {msg.text}
+        </span>
+      )}
+      {!msg && fetched && <span className="text-[11px] text-ink-400">using {fetched.samples.length} fetched records</span>}
+      <button disabled={!!busy} onClick={() => go('test')} className="rounded-md border border-ink-700 px-2.5 py-1 text-[12px] text-ink-200 hover:bg-ink-800 disabled:opacity-50">
+        {busy === 'test' ? 'Testing…' : 'Test connection'}
+      </button>
+      <button disabled={!!busy} onClick={() => go('fetch')} className="flex items-center gap-1 rounded-md bg-amber px-2.5 py-1 text-[12px] font-medium text-ink-950 hover:bg-amber/90 disabled:opacity-50">
+        <Icon name="play" className="h-3 w-3" /> {busy === 'fetch' ? 'Fetching…' : 'Fetch records'}
+      </button>
+    </span>
   );
 }

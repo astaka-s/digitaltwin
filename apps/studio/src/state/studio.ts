@@ -52,6 +52,11 @@ interface StudioState {
   select: (s: Selection, tab?: TabId) => void;
   /** Edit the draft (created from the published version on first edit). */
   edit: (fn: (d: PackageDef) => void) => void;
+  /** Earlier drafts, for undo (newest last), and undone ones, for redo. */
+  undoStack: (PackageDef | null)[];
+  redoStack: (PackageDef | null)[];
+  undo: () => boolean;
+  redo: () => boolean;
   discard: () => void;
   publish: (note: string) => PublishedVersion;
   rollback: (version: number) => void;
@@ -72,6 +77,9 @@ const fromHash = (): { tab: TabId; sel: Selection } => {
   if (tab === 'pipelines' && a) sel = { kind: 'pipeline', id: a };
   return { tab, sel };
 };
+
+const UNDO_MAX = 60;
+let lastEditAt = 0;
 
 export const useStudio = create<StudioState>((set, get) => ({
   tab: fromHash().tab,
@@ -102,12 +110,44 @@ export const useStudio = create<StudioState>((set, get) => ({
     set({ sel });
   },
   edit: (fn) => {
-    const base = structuredClone(get().draft ?? get().published.definition);
+    const before = get().draft;
+    const base = structuredClone(before ?? get().published.definition);
     fn(base);
+    // Typing makes many edits: a burst counts as one step to undo.
+    const now = Date.now();
+    if (now - lastEditAt > 800) set((s) => ({ undoStack: [...s.undoStack, before].slice(-UNDO_MAX), redoStack: [] }));
+    else if (get().redoStack.length) set({ redoStack: [] });
+    lastEditAt = now;
     registry.setDraft(base);
   },
-  discard: () => registry.setDraft(null),
-  publish: (note) => registry.publish(get().draft!, note || 'Published from Studio', 'studio admin'),
+  undoStack: [],
+  redoStack: [],
+  undo: () => {
+    const u = get().undoStack;
+    if (!u.length) return false;
+    const prev = u[u.length - 1];
+    set((s) => ({ undoStack: u.slice(0, -1), redoStack: [...s.redoStack, s.draft] }));
+    lastEditAt = 0;
+    registry.setDraft(prev ? structuredClone(prev) : null);
+    return true;
+  },
+  redo: () => {
+    const r = get().redoStack;
+    if (!r.length) return false;
+    const next = r[r.length - 1];
+    set((s) => ({ redoStack: r.slice(0, -1), undoStack: [...s.undoStack, s.draft] }));
+    lastEditAt = 0;
+    registry.setDraft(next ? structuredClone(next) : null);
+    return true;
+  },
+  discard: () => {
+    set({ undoStack: [], redoStack: [] });
+    registry.setDraft(null);
+  },
+  publish: (note) => {
+    set({ undoStack: [], redoStack: [] });
+    return registry.publish(get().draft!, note || 'Published from Studio', 'studio admin');
+  },
   rollback: (v) => {
     registry.rollback(v, 'studio admin');
     get().notify(`Rolled back: version ${v} is live again as version ${registry.current.version}`);

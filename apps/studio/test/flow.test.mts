@@ -188,10 +188,10 @@ const fresh = (): PackageDef => structuredClone(coalMining);
 // ── Phase 4: a node's path ──
 {
   const def = fresh();
-  const g = buildFlow({ def, report: null, live: false, rates: {}, expanded: new Set(['dom:Vehicles', `src:${DEMO_SOURCE}`]) });
+  const g = buildFlow({ def, report: null, live: false, rates: {}, expanded: new Set(['dom:Vehicles', 'src:demo-haul-truck']) });
   const p = pathOf(g, 'type:haul-truck');
   const pipes = def.mappings.filter((m) => m.objectType === 'haul-truck').map((m) => `pipe:${m.id}`);
-  ok(pipes.every((x) => p.nodes.has(x)) && p.nodes.has(`src:${DEMO_SOURCE}`), 'upstream: its pipelines and source', [...p.nodes]);
+  ok(pipes.every((x) => p.nodes.has(x)) && p.nodes.has('src:demo-haul-truck'), 'upstream: its pipelines and source', [...p.nodes]);
   ok(p.nodes.has('vision') && p.nodes.has('alerts') && p.nodes.has('dom:vehicles'), 'downstream: rules, alerts, Vision; its domain box stays lit', [...p.nodes]);
   ok(!p.nodes.has('type:excavator') && !pipes.some((x) => x.includes('excavator')), 'other twin types are not on it');
   ok(![...p.edges].some((id) => g.edges.find((e) => e.id === id)?.kind === 'relation'), 'relations are not followed');

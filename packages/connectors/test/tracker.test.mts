@@ -34,7 +34,7 @@ ok(def.objectTypes.find((t) => t.id === 'coal-tipper')!.interfaces!.includes(TRA
 const again = applyTrackerKit(def, opts);
 ok(again.def.sources.length === def.sources.length && again.def.mappings.length === def.mappings.length && again.def.rules.length === def.rules.length, 'applying twice changes nothing twice');
 
-def.sources = def.sources.filter((s) => s.id !== DEMO_SOURCE && s.id !== 'edge-ai');
+def.sources = def.sources.filter((s) => s.connector !== 'simulator' && s.id !== 'edge-ai');
 const p = new Platform({ seed: coalMining, storage: new MemoryRegistryStorage(), connectors: [trackerDemoConnector], functions, actor: 'test' });
 // The simulated truck the demo drives behind: moving east along z = 200, hot enough later.
 p.objects.upsert('coal-tipper', 'DT-05', { position: [0, 10, 200], direction: [1, 0, 0], speedKmh: 36 });

@@ -133,5 +133,15 @@ export const isVehicle = (id: string | undefined) => {
   return !!o && vehicleTypeIds().includes(o.type);
 };
 
-/** Demo-only: inject a fault through the industry's simulator source (Simulation panel, Settings menu). */
-export const triggerDemoFault = (kind: string) => (INDUSTRY_DEMO_SOURCE ? twin.command(INDUSTRY_DEMO_SOURCE, 'triggerFault', kind) : undefined);
+/**
+ * Demo-only: inject a fault through the industry's simulator (Simulation panel,
+ * Settings menu). The demo is split into several sources over one simulation:
+ * any of them that is running takes the command.
+ */
+export const triggerDemoFault = (kind: string) => {
+  if (!INDUSTRY_DEMO_SOURCE) return undefined;
+  const demo = twin.definition.sources.find((s) => s.id === INDUSTRY_DEMO_SOURCE)?.connector;
+  const running = new Set(twin.sourceStatus().filter((s) => s.state !== 'off' && s.state !== 'down').map((s) => s.sourceId));
+  const id = [INDUSTRY_DEMO_SOURCE, ...twin.definition.sources.filter((s) => s.connector === demo).map((s) => s.id)].find((x) => running.has(x));
+  return id ? twin.command(id, 'triggerFault', kind) : undefined;
+};

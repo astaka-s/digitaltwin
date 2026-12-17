@@ -7,57 +7,95 @@ import { heightAt, inPit } from '../scene/terrain/heightfield';
 import { NET_CAMERAS, NetworkSim } from '@platform/coal-mining';
 
 /**
- * The demo simulator as a connector plugin. It emits records on the streams
- * declared by the demo source (haul-truck-state, crusher, barge, alert …), the
- * same shape a real fleet system, PLC gateway or video-analytics engine would
- * send after its own connector. Mappings in the published definition turn them
- * into objects; replacing this source with real ones needs no app change.
+ * The demo simulator as a connector plugin. The package splits the demo into
+ * one source per site system (truck OBD, the CPP PLCs, the port …); every one
+ * of them runs this connector. They share one simulation, and each source
+ * gets only the records of the streams it declares, the same shape a real
+ * fleet system, PLC gateway or network manager would send. Mappings in the
+ * published definition turn them into objects; replacing a demo source with
+ * a real one needs no app change.
  */
 
 /** The running simulator, for demo-only controls and debugging. */
 export let simulator: MockTelemetryStream | null = null;
 
-export const simulatorConnector: Connector = {
-  manifest: simulatorManifest,
-  start(ctx) {
-    const sim = new MockTelemetryStream();
-    simulator = sim;
-    const emitter = new Emitter(sim, ctx);
-    const offs = [
+interface Member {
+  ctx: ConnectorContext;
+  streams: Set<string>;
+}
+
+/** The one simulation behind all the demo sources. */
+class Hub {
+  readonly sim = new MockTelemetryStream();
+  readonly members: Member[] = [];
+  readonly emitter = new Emitter(this.sim, (type) => this.members.find((m) => m.streams.has(type))?.ctx);
+  private offs: (() => void)[];
+  constructor() {
+    const sim = this.sim;
+    const em = this.emitter;
+    this.offs = [
       sim.subscribe('site/fleet/+/gps', (m) => {
         const id = m.topic.split('/')[2];
         const g = m.payload as { lat: number; lon: number; heading: number };
-        emitter.send(id.startsWith('HT-') ? 'haul-truck-gps' : 'tipper-gps', id, { lat: g.lat, lon: g.lon, heading: g.heading }, m.ts);
+        em.send(id.startsWith('HT-') ? 'haul-truck-gps' : 'tipper-gps', id, { lat: g.lat, lon: g.lon, heading: g.heading }, m.ts);
       }),
       sim.subscribe('site/alerts/#', (m) => {
         const a = m.payload as AlertEvent;
-        emitter.send('alert', a.entityId, { ...a, entityId: a.entityId ?? null } as unknown as Record<string, unknown>, a.ts);
+        em.send('alert', a.entityId, { ...a, entityId: a.entityId ?? null } as unknown as Record<string, unknown>, a.ts);
       }),
       sim.subscribe('site/alert-status/cleared', (m) => {
         const c = m.payload as AlertCleared;
-        emitter.send('alert-cleared', undefined, { ...c }, c.ts);
+        em.send('alert-cleared', undefined, { ...c }, c.ts);
       }),
       sim.subscribe('site/kpi/summary', (m) => {
-        emitter.send('site-kpi', 'SITE', { name: 'Block A · Pit-to-Port', ...(m.payload as Record<string, unknown>) }, m.ts);
+        em.send('site-kpi', 'SITE', { name: 'Block A · Pit-to-Port', ...(m.payload as Record<string, unknown>) }, m.ts);
       }),
     ];
-    // Initial snapshot, like a real source's first full read, so objects exist before the first tick.
-    emitter.all(0, true);
-    emitter.send('site-kpi', 'SITE', { name: 'Block A · Pit-to-Port', ...sim.kpiSnapshot() });
+  }
+  join(m: Member) {
+    this.members.push(m);
+    // Initial snapshot, like a real source's first full read, so its objects exist before the first tick.
+    this.emitter.only = m.ctx;
+    this.emitter.all(0, true);
+    this.emitter.send('site-kpi', 'SITE', { name: 'Block A · Pit-to-Port', ...this.sim.kpiSnapshot() });
+    this.emitter.only = undefined;
+  }
+  step(dt: number) {
+    this.sim.update(dt);
+    this.emitter.net.step(dt);
+    this.emitter.all(dt, false);
+  }
+  close() {
+    this.offs.forEach((o) => o());
+  }
+}
+
+let hub: Hub | null = null;
+
+export const simulatorConnector: Connector = {
+  manifest: simulatorManifest,
+  start(ctx) {
+    const h = (hub ??= new Hub());
+    simulator = h.sim;
+    const me: Member = { ctx, streams: new Set(ctx.source.streams.map((s) => s.id)) };
+    h.join(me);
     return {
       tick(dt) {
-        if (dt <= 0) return; // paused
-        sim.update(dt);
-        emitter.net.step(dt);
-        emitter.all(dt, false);
+        // The first running demo source moves the simulation; the others only receive.
+        if (dt <= 0 || h.members[0] !== me) return; // paused
+        h.step(dt);
       },
       command(name, args) {
-        if (name === 'triggerFault') return sim.triggerFault(args as FaultKind);
+        if (name === 'triggerFault') return h.sim.triggerFault(args as FaultKind);
         throw new Error(`Unknown simulator command "${name}"`);
       },
       stop() {
-        offs.forEach((o) => o());
-        if (simulator === sim) simulator = null;
+        const i = h.members.indexOf(me);
+        if (i >= 0) h.members.splice(i, 1);
+        if (h.members.length) return;
+        h.close();
+        if (hub === h) hub = null;
+        if (simulator === h.sim) simulator = null;
       },
     };
   },
@@ -72,15 +110,19 @@ class Emitter {
   private acc = new Map<string, number>();
   /** The demo's network management system. */
   readonly net = new NetworkSim(heightAt);
+  /** While set, records go only to this source (its first snapshot). */
+  only?: ConnectorContext;
   constructor(
     private sim: MockTelemetryStream,
-    private ctx: ConnectorContext,
+    private route: (type: string) => ConnectorContext | undefined,
   ) {}
 
   send(type: string, subject: string | undefined, data: Record<string, unknown>, time = Date.now()) {
+    const ctx = this.route(type);
+    if (!ctx || (this.only && ctx !== this.only)) return;
     if (subject && NETWORKED.has(type)) data = { ...data, ...this.net.attach(subject, data.position as number[] | undefined) };
-    const e: Envelope = { source: this.ctx.source.id, type, subject, time, data };
-    this.ctx.emit(e);
+    const e: Envelope = { source: ctx.source.id, type, subject, time, data };
+    ctx.emit(e);
   }
 
   /** True when a stream with this rate is due (always on the first call). */

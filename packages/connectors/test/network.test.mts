@@ -28,7 +28,9 @@ const net = new NetworkSim();
 const fake: Connector = {
   manifest: simulatorManifest,
   start(ctx) {
-    const send = (type: string, subject: string, data: Record<string, unknown>) => ctx.emit({ source: ctx.source.id, type, subject, time: Date.now(), data });
+    // One demo source per site system: each sends only its own streams, and the network source moves the network.
+    const mine = new Set(ctx.source.streams.map((s) => s.id));
+    const send = (type: string, subject: string, data: Record<string, unknown>) => mine.has(type) && ctx.emit({ source: ctx.source.id, type, subject, time: Date.now(), data });
     const tick = () => {
       send('haul-truck-state', 'HT-03', { model: '91 t', zone: 'Open Pit', position: [-500, 0, 0], ...net.attach('HT-03', [-500, 0, 0]) });
       send('tipper-state', 'DT-07', { model: '30 t', zone: 'Bunati Port', position: [2250, 0, 13300], ...net.attach('DT-07', [2250, 0, 13300]) });
@@ -39,7 +41,7 @@ const fake: Connector = {
     tick();
     return {
       tick(dt) {
-        net.step(dt);
+        if (mine.has('net-radio')) net.step(dt);
         tick();
       },
     };
@@ -131,9 +133,30 @@ const up = withNewSections(old, coalMining);
 ok(up.objectTypes.filter((t) => t.category === 'Network').length === 5, 'migration adds the network types', up.objectTypes.length);
 ok(up.objectTypes.find((t) => t.id === 'haul-truck')!.properties.some((x) => x.id === 'netRssi'), 'and the network values on trucks');
 ok(up.mappings.some((m) => m.stream === 'net-radio-link') && up.mappings.find((m) => m.id === 'crusher-to-crusher')!.fields.some((f) => f.property === 'uplink'), 'and the mappings', up.mappings.length);
-ok(up.sources[0].streams.some((s) => s.id === 'camera-net') && up.mappings.some((m) => m.stream === 'camera-net'), 'and the camera stream');
+ok(up.sources.find((s) => s.id === 'demo-network')!.streams.some((s) => s.id === 'camera-net') && up.mappings.some((m) => m.stream === 'camera-net'), 'and the camera stream');
 ok(up.rules.length === 5 && up.dataPackages!.some((d) => d.id === 'network'), 'and the rules and folders', [up.rules.length, up.dataPackages!.map((d) => d.id)]);
 ok(withNewSections(up, coalMining) === up, 'migrating again changes nothing');
+
+// A definition saved when the demo was one "Site simulator" source: it is split into one source per site system.
+{
+  const sims = coalMining.sources.filter((s) => s.connector === 'simulator');
+  const one: PackageDef = JSON.parse(JSON.stringify(coalMining));
+  one.sources = [{ ...sims[0], id: 'demo-simulator', label: 'Site simulator (demo)', streams: sims.flatMap((s) => s.streams) }, ...one.sources.filter((s) => s.connector !== 'simulator')];
+  one.mappings = one.mappings.map((m) => (sims.some((s) => s.id === m.source) ? { ...m, source: 'demo-simulator' } : m));
+  // A client edit on the old source: a renamed stream and a paused simulator.
+  one.sources[0].streams.find((s) => s.id === 'crusher')!.label = 'Crusher PLC (renamed)';
+  one.sources[0].enabled = false;
+  const split = withNewSections(one, coalMining);
+  const ids = split.sources.filter((s) => s.connector === 'simulator').map((s) => s.id);
+  ok(JSON.stringify(ids) === JSON.stringify(sims.map((s) => s.id)), 'one demo simulator becomes one source per site system, in the package order', ids);
+  ok(split.sources.find((s) => s.id === 'demo-cpp')!.streams.find((s) => s.id === 'crusher')!.label === 'Crusher PLC (renamed)', 'the client edits travel with their stream');
+  ok(split.sources.filter((s) => s.connector === 'simulator').every((s) => !s.enabled), 'and so does paused');
+  const cpp = split.mappings.find((m) => m.id === 'crusher-to-crusher')!;
+  ok(cpp.source === 'demo-cpp' && split.mappings.length === one.mappings.length, 'pipelines move with their streams, none lost or added', [cpp.source, split.mappings.length, one.mappings.length]);
+  ok(split.sources.find((s) => s.id === 'demo-simulator')!.label === 'Site KPIs and alerts (demo)' && split.sources.find((s) => s.id === 'demo-simulator')!.streams.every((s) => ['site-kpi', 'alert', 'alert-cleared'].includes(s.id)), 'the old source keeps only its own streams, under its new name');
+  ok(split.mappings.every((m) => split.sources.find((s) => s.id === m.source)?.streams.some((x) => x.id === m.stream)), 'every pipeline reads a stream of its source');
+  ok(withNewSections(split, coalMining) === split, 'splitting again changes nothing');
+}
 
 console.log(failed ? `${failed} FAILED` : 'ALL PASS');
 process.exit(failed ? 1 : 0);

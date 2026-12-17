@@ -80,7 +80,7 @@ const again = applyDmsKit(def, { feed: 'demo', objectTypes: ['haul-truck', 'coal
 ok(again.def.sources.filter((s) => s.id.startsWith('driver-monitoring')).length === 1 && again.def.mappings.length === def.mappings.length && again.def.objectTypes.find((t) => t.id === 'haul-truck')!.properties.length === def.objectTypes.find((t) => t.id === 'haul-truck')!.properties.length, 'applying twice changes nothing twice');
 
 // Busy feed so a short test sees events. The simulator is not running: trucks are placed by hand.
-def.sources = def.sources.filter((s) => s.id !== DEMO_SOURCE && s.id !== 'edge-ai');
+def.sources = def.sources.filter((s) => s.connector !== 'simulator' && s.id !== 'edge-ai');
 def.sources.find((s) => s.id === sourceId)!.settings.eventsPerHour = 600;
 const p = new Platform({ seed: coalMining, storage: new MemoryRegistryStorage(), connectors: [dmsDemoConnector], functions, actor: 'test' });
 for (const [i, id] of fleet.entries()) p.objects.upsert(id.startsWith('HT') ? 'haul-truck' : 'coal-tipper', id, { name: id, speedKmh: 30 + i, phase: 'hauling', loaded: true, zone: 'Haul Road', position: [i * 10, 0, 0] });

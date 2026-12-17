@@ -1,4 +1,4 @@
-import type { ObjectTypeDef, PackageDef, PublishedVersion } from '@platform/contracts';
+import type { ObjectTypeDef, PackageDef, PublishedVersion, SourceDef } from '@platform/contracts';
 
 /**
  * Storage port for definitions. The demo uses the browser (localStorage plus a
@@ -205,7 +205,7 @@ export class Registry {
  * its twin types and sources. Anything the client already has is kept.
  */
 export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
-  let out = d;
+  let out = splitSources(d, seed);
   if (d.cameras === undefined && seed.cameras) {
     const needSources = new Set((seed.vaEngines ?? []).map((e) => e.source));
     out = {
@@ -239,6 +239,40 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
     };
   // The site's name and time zone, for definitions saved before they existed.
   if (out.site && seed.site && out.site.name === undefined && seed.site.name) out = { ...out, site: { ...out.site, name: seed.site.name, timeZone: out.site.timeZone ?? seed.site.timeZone } };
+  return out;
+}
+
+/**
+ * A package source that was split in a later release (the one demo simulator
+ * became one source per site system): a saved definition gets the new
+ * sources, each taking its streams and pipelines from the old one with the
+ * client's edits kept. The old source keeps what is still its own.
+ */
+function splitSources(d: PackageDef, seed: PackageDef): PackageDef {
+  let out = d;
+  for (const ns of seed.sources) {
+    if (out.sources.some((x) => x.id === ns.id)) continue;
+    const ids = new Set(ns.streams.map((x) => x.id));
+    const old = out.sources.find((x) => x.connector === ns.connector && seed.sources.some((y) => y.id === x.id) && x.streams.some((st) => ids.has(st.id)));
+    if (!old) continue;
+    const kept = old.streams.filter((st) => !ids.has(st.id));
+    const oldSeed = seed.sources.find((y) => y.id === old.id)!;
+    const moved: SourceDef = {
+      ...ns,
+      enabled: old.enabled,
+      settings: old.settings,
+      streams: ns.streams.map((st) => old.streams.find((x) => x.id === st.id) ?? st),
+    };
+    const types = new Set(out.objectTypes.map((t) => t.id));
+    out = {
+      ...out,
+      sources: out.sources.flatMap((x) => (x.id === old.id ? [moved, { ...x, label: oldSeed.label, owner: oldSeed.owner, location: oldSeed.location, streams: kept }] : [x])),
+      mappings: [
+        ...out.mappings.map((m) => (m.source === old.id && ids.has(m.stream) ? { ...m, source: ns.id } : m)),
+        ...seed.mappings.filter((m) => m.source === ns.id && types.has(m.objectType) && !out.mappings.some((x) => x.id === m.id || (x.source === old.id && x.stream === m.stream))),
+      ],
+    };
+  }
   return out;
 }
 

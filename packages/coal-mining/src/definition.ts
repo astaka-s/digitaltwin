@@ -671,28 +671,55 @@ const streams: StreamSpec[] = [
   { id: 'camera-net', label: 'Network management · cameras', rateHz: 1, objectType: 'camera', mode: 'patch', fields: [['uplink', 'string'], ['netOnline', 'boolean']] },
 ];
 
-const demoSource: SourceDef = {
-  id: DEMO_SOURCE,
-  label: 'Site simulator (demo)',
+/**
+ * The demo site simulator, split the way a real site's systems are: one
+ * source per system (truck OBD, the plant PLCs, the port …), each with its
+ * own health, pipelines and owner. In Vision they share one simulation.
+ */
+export const SIM_SOURCES: { id: string; label: string; owner: string; location: string; streams: string[] }[] = [
+  { id: 'demo-haul-truck', label: 'Haul truck OBD (demo)', owner: 'Mine operations', location: 'Open pit · haul road HR-1', streams: ['haul-truck-state', 'haul-truck-gps'] },
+  { id: 'demo-coal-tipper', label: 'Coal tipper OBD (demo)', owner: 'Hauling contractor', location: 'Coal haul road CHR-1', streams: ['tipper-state', 'tipper-gps'] },
+  { id: 'demo-loading', label: 'Excavators and loader (demo)', owner: 'Mine operations', location: 'Open pit · CPP loadout', streams: ['excavator', 'wheel-loader'] },
+  { id: 'demo-cpp', label: 'CPP (demo)', owner: 'Plant team', location: 'Coal preparation plant', streams: ['crusher', 'hopper', 'screen', 'cyclone', 'thickener', 'conveyor'] },
+  { id: 'demo-stockpile', label: 'Stockpile survey and thermal (demo)', owner: 'Plant team', location: 'CPP and port stockyards', streams: ['stockpile'] },
+  { id: 'demo-pit', label: 'Slope radar and dewatering (demo)', owner: 'Geotechnical team', location: 'Open pit', streams: ['slope-radar', 'sump'] },
+  { id: 'demo-haul-road', label: 'Weighbridge, checkpoints and fuel (demo)', owner: 'Mine operations', location: 'Haul roads', streams: ['weighbridge', 'checkpoint', 'fuel-station'] },
+  { id: 'demo-port', label: 'Port and barge loading (demo)', owner: 'Port team', location: 'Bunati port · river jetty', streams: ['shiploader', 'barge', 'tug', 'transfer-tower', 'jetty'] },
+  { id: 'demo-network', label: 'Site network NMS (demo)', owner: 'IT', location: 'Block A', streams: [...NET_STREAMS.map((s) => s.id), 'camera-net'] },
+  { id: DEMO_SOURCE, label: 'Site KPIs and alerts (demo)', owner: 'Platform team', location: 'Block A · all areas', streams: ['site-kpi', 'alert', 'alert-cleared'] },
+];
+
+/** The demo source that sends a stream. */
+const simSourceOf = (stream: string) => {
+  const g = SIM_SOURCES.find((x) => x.streams.includes(stream));
+  if (!g) throw new Error(`Demo stream "${stream}" belongs to no demo source`);
+  return g.id;
+};
+
+const demoSources: SourceDef[] = SIM_SOURCES.map((g) => ({
+  id: g.id,
+  label: g.label,
   connector: 'simulator',
   settings: { speed: 1 },
   runsOn: 'browser',
-  owner: 'Platform team',
-  location: 'Block A · all areas',
+  owner: g.owner,
+  location: g.location,
   enabled: true,
-  streams: streams.map(
-    (s): StreamDef => ({
-      id: s.id,
-      label: s.label,
-      rateHz: s.rateHz,
-      fields: [...new Map(s.fields.map(([path, type, unit]) => [path, { path, type, unit }])).values()],
-    }),
-  ),
-};
+  streams: streams
+    .filter((s) => simSourceOf(s.id) === g.id)
+    .map(
+      (s): StreamDef => ({
+        id: s.id,
+        label: s.label,
+        rateHz: s.rateHz,
+        fields: [...new Map(s.fields.map(([path, type, unit]) => [path, { path, type, unit }])).values()],
+      }),
+    ),
+}));
 
 const mappings: MappingDef[] = streams.map((s) => ({
   id: `${s.id}-to-${s.objectType}`,
-  source: DEMO_SOURCE,
+  source: simSourceOf(s.id),
   stream: s.id,
   objectType: s.objectType,
   key: s.key ?? { from: 'subject' },
@@ -915,7 +942,7 @@ export const coalMining: PackageDef = {
   ],
   rules: NET_RULES,
   kpis,
-  sources: [demoSource, edgeAiSource],
+  sources: [...demoSources, edgeAiSource],
   mappings,
   cameras,
   vaEngines,

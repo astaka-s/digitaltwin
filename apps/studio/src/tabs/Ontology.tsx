@@ -201,9 +201,14 @@ function TypeEditor({ type }: { type: ObjectTypeDef }) {
           icon="layers"
           className="mb-4"
           right={
-            <Button kind="outline" icon="eye" onClick={() => useStudio.getState().openDisplay(type.id)} title="Its look on the 3D site, where its objects are, its tag, layer and card">
-              Show in Vision
-            </Button>
+            <span className="flex gap-1.5">
+              <Button kind="outline" icon="cube" onClick={() => useStudio.getState().openAsset(type.id)} title="Everything about this kind on one page: its objects, each value with where it comes from and what uses it">
+                Asset page
+              </Button>
+              <Button kind="outline" icon="eye" onClick={() => useStudio.getState().openDisplay(type.id)} title="Its look on the 3D site, where its objects are, its tag, layer and card">
+                Show in Vision
+              </Button>
+            </span>
           }
         >
           <div className="grid grid-cols-2 gap-x-6 px-3.5 py-2">

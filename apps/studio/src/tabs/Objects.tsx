@@ -303,8 +303,8 @@ function Detail({ row, now, rel, known }: { row: ObjectRow; now: number; rel: Re
             Open in Vision
           </a>
         )}
-        <Button kind="outline" icon="cube" onClick={() => select({ kind: 'type', id: row.type }, 'ontology')}>
-          Its twin type
+        <Button kind="outline" icon="cube" onClick={() => useStudio.getState().openAsset(row.type, row.id)} title="Everything about it on one page: each value with where it comes from and what uses it">
+          Asset page
         </Button>
         <Button kind="outline" icon="eye" onClick={() => openDisplay(row.type)} title="How objects of this type look and where they stand in Vision">
           Its look in Vision

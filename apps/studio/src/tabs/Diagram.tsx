@@ -12,8 +12,8 @@ import { buildSchema, cardHeight, CARD_HEAD, CARD_W, DEFAULT_LAYERS, FOOT_H, LAY
  * Atlas › Diagram: every twin type as a table card (attributes, telemetry,
  * calculated), with the relations between them, the kits and their parts,
  * and the shared property sets. Search finds a type or a property and takes
- * you to it; clicking lights up what it connects to; double-click opens it in
- * Twin types.
+ * you to it; clicking lights up what it connects to; double-click opens its
+ * asset page.
  */
 
 const POS_KEY = 'studio.diagram.positions';
@@ -210,7 +210,6 @@ const nodeTypes = { card: CardBox, area: AreaBox };
 function Canvas() {
   const def = useWorking();
   const report = useStudio((s) => s.report);
-  const select = useStudio((s) => s.select);
   const live = isLive(report);
   const [theme] = useTheme();
   const rf = useReactFlow();
@@ -378,10 +377,10 @@ function Canvas() {
     values,
     counts: report?.counts ?? {},
     pick: setFocus,
-    open: (card, row) => {
+    open: (card) => {
       const c = schema.cards.find((x) => x.id === card);
       if (c?.kind !== 'type') return;
-      select(row && row !== 'id' ? { kind: 'property', type: c.ref, id: row } : { kind: 'type', id: c.ref }, 'ontology');
+      useStudio.getState().openAsset(c.ref);
     },
     toggle,
   };
@@ -596,7 +595,7 @@ function FocusPanel({ card, row, schemaEdges, cards, onOpen, onClose }: { card: 
       )}
       {card.kind === 'type' && (
         <button onClick={onOpen} className="mt-2 text-[11.5px] text-cctv hover:underline">
-          Open in Twin types →
+          Open its asset page →
         </button>
       )}
     </div>

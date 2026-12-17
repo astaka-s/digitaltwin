@@ -10,6 +10,7 @@ import { VOCABULARY } from './lib/industry';
 import { diff } from './lib/model';
 import { isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
 import { OntologyTab } from './tabs/Ontology';
+import { AssetsTab } from './tabs/Assets';
 import { DiagramTab } from './tabs/Diagram';
 import { ObjectsTab } from './tabs/Objects';
 import { OverviewTab } from './tabs/Overview';
@@ -66,8 +67,9 @@ const STEPS: Step[] = [
     label: 'Atlas',
     n: 2,
     icon: 'graph',
-    about: 'What exists on the site and how it connects (the twin types), which records feed which twins, and every object the twin knows.',
+    about: 'What exists on the site and how it connects: every kind of asset and every object, what each knows and where each value comes from.',
     pages: [
+      { id: 'assets', label: 'Assets' },
       { id: 'pipelines', label: 'Mappings' },
       { id: 'ontology', label: 'Twin types' },
       { id: 'diagram', label: 'Diagram' },
@@ -181,6 +183,7 @@ export function App() {
         {tab === 'sources' && <SourcesTab />}
         {tab === 'pipelines' && <PipelinesTab />}
         {tab === 'ontology' && <OntologyTab />}
+        {tab === 'assets' && <AssetsTab />}
         {tab === 'diagram' && <DiagramTab />}
         {tab === 'objects' && <ObjectsTab />}
         {tab === 'integrations' && <IntegrationsTab />}

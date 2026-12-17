@@ -77,7 +77,7 @@ export const LAYERS: Layer[] = ['relations', 'kits', 'calc', 'kpis', 'rules', 's
 export const DEFAULT_LAYERS: Layer[] = ['relations', 'kits', 'calc', 'kpis', 'rules'];
 
 /** Area order on the canvas: where the operation's data starts, to where it ends. */
-const AREA_ORDER = ['Sources', 'Site', 'Vehicles', 'Devices', 'Plant', 'Storage', 'Port', 'Site services', 'Cameras', 'Network', 'Shared', 'KPIs and rules', 'Other'];
+export const AREA_ORDER = ['Sources', 'Site', 'Vehicles', 'Devices', 'Plant', 'Storage', 'Port', 'Site services', 'Cameras', 'Network', 'Shared', 'KPIs and rules', 'Other'];
 const OUT_AREA = 'KPIs and rules';
 export const areaOf = (t: ObjectTypeDef) => t.category ?? 'Other';
 

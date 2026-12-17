@@ -15,7 +15,7 @@ export const registry = new Registry(new BrowserRegistryStorage(WORKSPACE), INDU
 /** Function ids the installed packages provide (for derived properties and status levels). */
 export const FUNCTION_IDS = Object.keys(INDUSTRY_FUNCTIONS).sort();
 
-export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'diagram' | 'objects' | 'site3d' | 'rules' | 'integrations';
+export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'assets' | 'pipelines' | 'ontology' | 'diagram' | 'objects' | 'site3d' | 'rules' | 'integrations';
 
 export type Selection =
   | { kind: 'source'; id: string }
@@ -25,6 +25,11 @@ export type Selection =
   | { kind: 'kpi'; id: string }
   | { kind: 'pipeline'; id: string }
   | null;
+
+export interface AssetFocus {
+  type: string;
+  object?: string;
+}
 
 export interface DialogSeed {
   name?: string;
@@ -52,6 +57,9 @@ interface StudioState {
   /** The object picked on the Objects page (#objects/<id>). */
   objectFocus: string | null;
   openObject: (id: string | null) => void;
+  /** The asset page shown (#assets/<type>[/<object>]). */
+  asset: AssetFocus | null;
+  openAsset: (type: string, object?: string) => void;
   /** What a dialog opened from search starts with (a name, a kind, a vehicle type); read once. */
   seed: DialogSeed | null;
   /** The twin type whose look in Vision is being edited, if any. */
@@ -77,19 +85,19 @@ interface StudioState {
   notify: (msg: string) => void;
 }
 
-const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'diagram', 'objects', 'site3d', 'rules', 'integrations'];
+const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'assets', 'pipelines', 'ontology', 'diagram', 'objects', 'site3d', 'rules', 'integrations'];
 
 /** Deep links: #ontology/<type>/<property>, #sources/<source>/<stream>, #pipelines/<mapping id>. */
-const fromHash = (): { tab: TabId; sel: Selection; object: string | null } => {
+const fromHash = (): { tab: TabId; sel: Selection; object: string | null; asset: AssetFocus | null } => {
   const [t, a, b] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
   // Alert rules used to sit inside Pipelines; old links still land on them.
-  if (t === 'pipelines' && a === 'rules') return { tab: 'rules', sel: null, object: null };
+  if (t === 'pipelines' && a === 'rules') return { tab: 'rules', sel: null, object: null, asset: null };
   const tab = TABS.includes(t as TabId) ? (t as TabId) : 'flow';
   let sel: Selection = null;
   if (tab === 'ontology' && a) sel = b ? { kind: 'property', type: a, id: b } : { kind: 'type', id: a };
   if (tab === 'sources' && a) sel = b ? { kind: 'stream', source: a, id: b } : { kind: 'source', id: a };
   if (tab === 'pipelines' && a) sel = { kind: 'pipeline', id: a };
-  return { tab, sel, object: tab === 'objects' && a ? a : null };
+  return { tab, sel, object: tab === 'objects' && a ? a : null, asset: tab === 'assets' && a ? { type: a, ...(b ? { object: b } : {}) } : null };
 };
 
 const UNDO_MAX = 60;
@@ -110,6 +118,11 @@ export const useStudio = create<StudioState>((set, get) => ({
   openDialog: (dialog, seed) => set({ dialog, seed: seed ?? null }),
   seed: null,
   objectFocus: fromHash().object,
+  asset: fromHash().asset,
+  openAsset: (type, object) => {
+    set({ asset: { type, ...(object ? { object } : {}) }, tab: 'assets' });
+    history.replaceState(null, '', `#assets/${encodeURIComponent(type)}${object ? `/${encodeURIComponent(object)}` : ''}`);
+  },
   openObject: (objectFocus) => {
     set({ objectFocus });
     get().setTab('objects');
@@ -208,7 +221,7 @@ export const isLive = (r: RuntimeReport | null) => !!r && Date.now() - r.at < 80
 window.addEventListener('hashchange', () => {
   if (location.hash === '#new') return useStudio.setState({ dialog: 'new-object' });
   if (location.hash === '#add') return useStudio.setState({ dialog: 'add-preview' });
-  const { object, ...h } = fromHash();
-  useStudio.setState(h.sel ? h : h.tab === 'objects' ? { tab: h.tab, objectFocus: object } : { tab: h.tab });
+  const { object, asset, ...h } = fromHash();
+  useStudio.setState(h.sel ? h : h.tab === 'objects' ? { tab: h.tab, objectFocus: object } : h.tab === 'assets' ? { tab: h.tab, asset } : { tab: h.tab });
 });
 

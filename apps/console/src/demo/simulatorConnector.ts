@@ -5,6 +5,8 @@ import { MockTelemetryStream, type AlertCleared, type AlertEvent, type FaultKind
 import { JETTY } from '../data/siteLayout';
 import { heightAt, inPit } from '../scene/terrain/heightfield';
 import { NET_CAMERAS, NetworkSim } from '@platform/coal-mining';
+import { sceneToLatLon } from '../scene/core/geo';
+import { EXCAVATORS, excavatorPhase, excavatorPose, headingOfYaw, LOADER_CYCLE, loaderPose } from './machines';
 
 /**
  * The demo simulator as a connector plugin. The package splits the demo into
@@ -110,6 +112,9 @@ class Emitter {
   private acc = new Map<string, number>();
   /** The demo's network management system. */
   readonly net = new NetworkSim(heightAt);
+  /** The wheel loader's point in its pile → tipper cycle, and where it was last tick. */
+  private loaderPhase = 0;
+  private loaderAt?: { x: number; z: number };
   /** While set, records go only to this source (its first snapshot). */
   only?: ConnectorContext;
   constructor(
@@ -197,6 +202,31 @@ class Emitter {
         trim: b.trim,
         loadRate: b.active ? p.cv['CV-04'] : 0,
         loader: 'SL-01',
+      });
+    }
+
+    // GNSS on the loading machines: the excavators swing at the face (tracks still); the loader
+    // shuttles pile → tipper while one is loading. The 3D scene draws the same motion.
+    if (due('excavator-gnss', 1)) {
+      for (const ex of EXCAVATORS) {
+        const pose = excavatorPose(ex, excavatorPhase(ex, t));
+        const ll = sceneToLatLon(ex.x, ex.z);
+        this.send('excavator-gnss', ex.id, { position: [ex.x, heightAt(ex.x, ex.z), ex.z], speedKmh: 0, heading: Math.round(headingOfYaw(pose.yaw)), lat: +ll.lat.toFixed(7), lon: +ll.lon.toFixed(7) });
+      }
+    }
+    {
+      const loading = s.coalFleet.some((v) => v.phase === 'loading');
+      if (dt > 0 && (loading || this.loaderPhase % 1 > 0.02)) this.loaderPhase += dt / LOADER_CYCLE;
+      const lp = loaderPose(this.loaderPhase);
+      const moved = this.loaderAt ? Math.hypot(lp.x - this.loaderAt.x, lp.z - this.loaderAt.z) : 0;
+      this.loaderAt = { x: lp.x, z: lp.z };
+      const ll = sceneToLatLon(lp.x, lp.z);
+      this.send('wheel-loader-gnss', 'WL-01', {
+        position: [lp.x, heightAt(lp.x, lp.z), lp.z],
+        speedKmh: dt > 0 ? +((moved / dt) * 3.6).toFixed(1) : 0,
+        heading: Math.round(headingOfYaw(lp.yaw)),
+        lat: +ll.lat.toFixed(7),
+        lon: +ll.lon.toFixed(7),
       });
     }
 

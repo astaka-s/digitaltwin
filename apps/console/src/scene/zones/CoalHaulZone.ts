@@ -4,8 +4,10 @@ import { materials } from '../core/materials';
 import { box, cyl, makeLabel, snapToGround, tagPickable } from '../core/builders';
 import { buildContainerHut, buildLightTower } from '../core/props';
 import { heightAt } from '../terrain/heightfield';
-import { CHECKPOINTS, COAL_DUMP_POSE, COAL_LOAD_POSE, COAL_ROAD_CENTER, COAL_ROAD_WIDTH, LAYOUT, ZONE_LABELS } from '../../data/siteLayout';
+import { CHECKPOINTS, COAL_DUMP_POSE, COAL_LOAD_POSE, COAL_ROAD_CENTER, COAL_ROAD_WIDTH, ZONE_LABELS } from '../../data/siteLayout';
 import { sceneData, type VehicleView } from '../../twin/sceneData';
+import { twin } from '../../twin/platform';
+import { LOADER_CYCLE, LOADER_STATIONS, loaderPose, loaderProgress, yawOfHeading } from '../../demo/machines';
 import { TRUCK_SCALE } from './truckModel';
 import { tipperParts, TIPPER_HINGE, TIPPER_LOAD_BASE } from './tipperModel';
 import { DustSystem } from './dust';
@@ -159,12 +161,8 @@ export class CoalHaulZone implements Zone {
   private buildLoadout() {
     // Loader works between the clean coal stockpile toe and the tipper's flank.
     const L = COAL_LOAD_POSE;
-    const side = new THREE.Vector3(-L.dir.z, 0, L.dir.x).normalize();
-    const c = LAYOUT.cleanStockpile;
-    if (side.dot(new THREE.Vector3(c.x - L.pos.x, 0, c.z - L.pos.z)) < 0) side.negate();
-    this.loaderTruck.copy(L.pos).addScaledVector(side, 4.6);
-    const toTruck = new THREE.Vector3(this.loaderTruck.x - c.x, 0, this.loaderTruck.z - c.z).normalize();
-    this.loaderPile.set(c.x, 0, c.z).addScaledVector(toTruck, 30 + 2.5);
+    this.loaderTruck.set(LOADER_STATIONS.truck.x, 0, LOADER_STATIONS.truck.z);
+    this.loaderPile.set(LOADER_STATIONS.pile.x, 0, LOADER_STATIONS.pile.z);
     const lo = this.loader;
     lo.root.position.copy(this.loaderPile).setY(heightAt(this.loaderPile.x, this.loaderPile.z));
     tagPickable(lo.root, 'WL-01', 'machine');
@@ -253,24 +251,33 @@ export class CoalHaulZone implements Zone {
     this.updateLoader(dt, loading);
   }
 
-  /** WL-01 shuttles pile → tipper while one is loading; otherwise idles at the pile. */
+  /**
+   * WL-01 shuttles pile → tipper while one is loading; otherwise idles at the pile.
+   * Drawn where its GNSS says it is (the twin's position and heading); the arms
+   * and bucket follow how far along the pile → truck run it is. Without data
+   * (the demo source paused or removed) it runs the same motion on its own.
+   */
   private updateLoader(dt: number, loading: VehicleView | null) {
     const lo = this.loader;
-    const T = 5.5;
-    if (loading || this.loaderPhase % 1 > 0.02) this.loaderPhase += dt / T;
-    const ph = this.loaderPhase % 1;
-    const u = (1 - Math.cos(ph * Math.PI * 2)) / 2; // 0 at pile, 1 at truck
-    // Y-pattern: back out of the pile and swing round in an arc to face the
-    // truck's flank, then reverse and swing back to face the pile.
-    const dx = this.loaderTruck.x - this.loaderPile.x;
-    const dz = this.loaderTruck.z - this.loaderPile.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const arc = Math.sin(u * Math.PI) * 7;
-    const x = this.loaderPile.x + dx * u + (-dz / len) * arc;
-    const z = this.loaderPile.z + dz * u + (dx / len) * arc;
+    const o = twin.get('WL-01')?.props;
+    const pos = Array.isArray(o?.position) ? (o.position as number[]) : undefined;
+    let x: number, z: number, yaw: number, u: number, ph: number;
+    if (pos && typeof o?.heading === 'number') {
+      x = pos[0];
+      z = pos[2];
+      yaw = yawOfHeading(o.heading);
+      u = loaderProgress(x, z);
+      // Heading out to the truck with a full bucket, or back to the pile.
+      const out = u >= (this.prevU ?? u) && !(u > 0.97 && this.lastPh > 0.5);
+      ph = out ? u / 2 : 1 - u / 2;
+    } else {
+      if (loading || this.loaderPhase % 1 > 0.02) this.loaderPhase += dt / LOADER_CYCLE;
+      const p = loaderPose(this.loaderPhase);
+      ({ x, z, yaw, u, ph } = p);
+    }
+    this.lastPh = ph;
     lo.root.position.set(x, heightAt(x, z), z);
-    const toTruck = Math.atan2(-dz, dx);
-    lo.root.rotation.y = toTruck + Math.PI * (1 - THREE.MathUtils.smoothstep(u, 0.15, 0.85));
+    lo.root.rotation.y = yaw;
     const atTruck = THREE.MathUtils.smoothstep(u, 0.6, 0.95);
     lo.arms.rotation.z = THREE.MathUtils.lerp(-0.12, 0.62, atTruck);
     const dumping = ph > 0.42 && ph < 0.58;
@@ -280,6 +287,7 @@ export class CoalHaulZone implements Zone {
     this.prevU = u;
     for (const w of lo.wheels) w.rotation.y -= roll;
   }
+  private lastPh = 0;
   private prevU?: number;
 
   truckIdFromHit(obj: THREE.Object3D, instanceId: number | undefined) {

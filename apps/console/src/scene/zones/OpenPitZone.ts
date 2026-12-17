@@ -5,7 +5,8 @@ import { box, cyl, makeLabel, mesh, snapToGround, strut, tagPickable } from '../
 import { createWaterMaterial } from '../core/water';
 import { buildLightTower, buildWorker } from '../core/props';
 import { heightAt, PIT, pitInset, SUMP } from '../terrain/heightfield';
-import { LAYOUT, LOAD_POSE, ZONE_LABELS } from '../../data/siteLayout';
+import { LAYOUT, ZONE_LABELS } from '../../data/siteLayout';
+import { EX_SCALE, EXCAVATORS, excavatorPhase, excavatorPose } from '../../demo/machines';
 
 /**
  * Open pit: terraced benches come from the shared heightfield. This module adds
@@ -84,8 +85,6 @@ function buildExcavator(id: string): Excavator {
   return { id, root, upper, boom, stick, bucket, digYaw: 0, dumpYaw: 0, phase: 0, period: 16 };
 }
 
-const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
-
 export class OpenPitZone implements Zone {
   readonly name = 'pit';
   readonly root = new THREE.Group();
@@ -102,27 +101,16 @@ export class OpenPitZone implements Zone {
     const m = materials();
 
     // ── Excavators ───────────────────────────────────────────
-    const lp = LOAD_POSE.pos;
-    const right = new THREE.Vector3(-LOAD_POSE.dir.z, 0, LOAD_POSE.dir.x).normalize();
-    // Excavators are matched to the truck class (~0.7 of the authored ~200 t model).
-    const EX_SCALE = 0.7;
-    const exA = buildExcavator('EX-01');
-    exA.root.scale.setScalar(EX_SCALE);
-    const ex1x = lp.x + right.x * 11 * EX_SCALE;
-    const ex1z = lp.z + right.z * 11 * EX_SCALE;
-    snapToGround(exA.root, ex1x, ex1z, 3.8 * EX_SCALE, 2.9 * EX_SCALE);
-    exA.dumpYaw = Math.atan2(-(lp.z - ex1z), lp.x - ex1x);
-    exA.digYaw = exA.dumpYaw + 1.9;
-    exA.period = 15;
-
-    const exB = buildExcavator('EX-02');
-    exB.root.scale.setScalar(EX_SCALE);
+    // Where they stand and how they swing come from the demo's machine model, which the simulator
+    // also reports as their GNSS readings: what is drawn is what the twin says.
     const lf = LAYOUT.loadFace;
-    snapToGround(exB.root, lf.x - 75, lf.z - 35, 3.8 * EX_SCALE, 2.9 * EX_SCALE);
-    exB.dumpYaw = 0.6;
-    exB.digYaw = 2.3;
-    exB.period = 18;
-    exB.phase = 0.4;
+    const [s1, s2] = EXCAVATORS;
+    const exA = buildExcavator(s1.id);
+    exA.root.scale.setScalar(EX_SCALE);
+    snapToGround(exA.root, s1.x, s1.z, 3.8 * EX_SCALE, 2.9 * EX_SCALE);
+    const exB = buildExcavator(s2.id);
+    exB.root.scale.setScalar(EX_SCALE);
+    snapToGround(exB.root, s2.x, s2.z, 3.8 * EX_SCALE, 2.9 * EX_SCALE);
     this.excavators.push(exA, exB);
     for (const ex of this.excavators) {
       tagPickable(ex.root, ex.id, 'machine');
@@ -256,38 +244,8 @@ export class OpenPitZone implements Zone {
   update(dt: number, ctx: ZoneContext) {
     const plant = ctx.stream.plant;
     for (const ex of this.excavators) {
-      ex.phase = (ex.phase + dt / ex.period) % 1;
-      const p = ex.phase;
-      let yaw: number;
-      let boom: number;
-      let stick: number;
-      let bucket: number;
-      if (p < 0.35) {
-        // dig: boom lowers, stick crowds in, bucket curls
-        const t = ease(p / 0.35);
-        yaw = ex.digYaw;
-        boom = THREE.MathUtils.lerp(0.25, -0.35, Math.sin(t * Math.PI));
-        stick = THREE.MathUtils.lerp(-0.5, -1.9, t);
-        bucket = THREE.MathUtils.lerp(-0.2, -1.6, t);
-      } else if (p < 0.55) {
-        const t = ease((p - 0.35) / 0.2);
-        yaw = THREE.MathUtils.lerp(ex.digYaw, ex.dumpYaw, t);
-        boom = THREE.MathUtils.lerp(0.25, 0.55, t);
-        stick = -1.9 + t * 0.6;
-        bucket = -1.6;
-      } else if (p < 0.72) {
-        const t = (p - 0.55) / 0.17;
-        yaw = ex.dumpYaw;
-        boom = 0.55;
-        stick = -1.3 + Math.sin(t * Math.PI) * 0.3;
-        bucket = THREE.MathUtils.lerp(-1.6, 0.6, Math.min(1, t * 1.8));
-      } else {
-        const t = ease((p - 0.72) / 0.28);
-        yaw = THREE.MathUtils.lerp(ex.dumpYaw, ex.digYaw, t);
-        boom = THREE.MathUtils.lerp(0.55, 0.25, t);
-        stick = THREE.MathUtils.lerp(-1.3, -0.5, t);
-        bucket = THREE.MathUtils.lerp(0.6, -0.2, t);
-      }
+      const site = EXCAVATORS.find((e) => e.id === ex.id)!;
+      const { yaw, boom, stick, bucket } = excavatorPose(site, excavatorPhase(site, ctx.stream.simTime));
       ex.upper.rotation.y = yaw - ex.root.rotation.y;
       ex.boom.rotation.z = boom;
       ex.stick.rotation.z = stick;

@@ -156,6 +156,27 @@ ok(withNewSections(up, coalMining) === up, 'migrating again changes nothing');
   ok(split.sources.find((s) => s.id === 'demo-simulator')!.label === 'Site KPIs and alerts (demo)' && split.sources.find((s) => s.id === 'demo-simulator')!.streams.every((s) => ['site-kpi', 'alert', 'alert-cleared'].includes(s.id)), 'the old source keeps only its own streams, under its new name');
   ok(split.mappings.every((m) => split.sources.find((s) => s.id === m.source)?.streams.some((x) => x.id === m.stream)), 'every pipeline reads a stream of its source');
   ok(withNewSections(split, coalMining) === split, 'splitting again changes nothing');
+  const ex = split.objectTypes.find((t) => t.id === 'excavator')!;
+  ok(['heading', 'speedKmh', 'lat', 'lon'].every((p) => ex.properties.some((x) => x.id === p)) && split.mappings.some((m) => m.stream === 'excavator-gnss' && m.source === 'demo-loading'), 'and gets the GNSS readings the package added since, with their pipelines');
+}
+
+// A definition saved before the excavators and the wheel loader reported GNSS.
+{
+  const GNSS = ['excavator-gnss', 'wheel-loader-gnss'];
+  const old: PackageDef = JSON.parse(JSON.stringify(coalMining));
+  old.sources = old.sources.map((s) => ({ ...s, streams: s.streams.filter((x) => !GNSS.includes(x.id)) }));
+  old.mappings = old.mappings.filter((m) => !GNSS.includes(m.stream));
+  old.objectTypes = old.objectTypes.map((t) => (t.id === 'excavator' ? { ...t, properties: t.properties.filter((p) => !['heading', 'speedKmh', 'lat', 'lon'].includes(p.id)) } : t.id === 'wheel-loader' ? { ...t, properties: t.properties.filter((p) => !['position', 'heading', 'speedKmh', 'lat', 'lon'].includes(p.id)) } : t));
+  old.sources.find((s) => s.id === 'demo-loading')!.label = 'Loading fleet (renamed)';
+  const up = withNewSections(old, coalMining);
+  const wl = up.objectTypes.find((t) => t.id === 'wheel-loader')!;
+  ok(['position', 'heading', 'speedKmh', 'lat', 'lon'].every((p) => wl.properties.some((x) => x.id === p)), 'new package streams bring the properties they fill', wl.properties.map((p) => p.id));
+  const src = up.sources.find((s) => s.id === 'demo-loading')!;
+  ok(GNSS.every((g) => src.streams.some((x) => x.id === g) && up.mappings.some((m) => m.stream === g)) && src.label === 'Loading fleet (renamed)', 'with their streams and pipelines, the client edits kept');
+  ok(withNewSections(up, coalMining) === up, 'adding again changes nothing');
+  // A pipeline the client removed stays removed (its stream is still there).
+  const gone: PackageDef = { ...up, mappings: up.mappings.filter((m) => m.stream !== 'excavator-gnss') };
+  ok(!withNewSections(gone, coalMining).mappings.some((m) => m.stream === 'excavator-gnss'), 'a pipeline the client removed is not brought back');
 }
 
 console.log(failed ? `${failed} FAILED` : 'ALL PASS');

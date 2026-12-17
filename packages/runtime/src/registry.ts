@@ -237,6 +237,7 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
         return s ? { ...k, ...Object.fromEntries(SHOW.filter((f) => s[f] !== undefined).map((f) => [f, s[f]])) } : k;
       }),
     };
+  out = withNewStreams(out, seed);
   // What calculated values are worked out from (for lineage), for definitions saved before it was described.
   const inputsOf = (t: string, p: PropertyDef) => (p.derive && !p.inputs ? seed.objectTypes.find((x) => x.id === t)?.properties.find((x) => x.id === p.id && x.derive === p.derive)?.inputs : undefined);
   if (out.objectTypes.some((t) => t.properties.some((p) => inputsOf(t.id, p))))
@@ -277,6 +278,39 @@ function splitSources(d: PackageDef, seed: PackageDef): PackageDef {
       ],
     };
   }
+  return out;
+}
+
+/**
+ * Streams a package source gained in a later release (e.g. GNSS on the
+ * excavators and the wheel loader): a saved definition gets the stream, its
+ * pipeline and the properties that pipeline fills, on twin types it already
+ * has. Only streams whose pipeline it has never had; nothing it has is changed.
+ */
+function withNewStreams(d: PackageDef, seed: PackageDef): PackageDef {
+  const add = seed.mappings.filter((m) => {
+    const src = d.sources.find((x) => x.id === m.source);
+    return src && !src.streams.some((x) => x.id === m.stream) && !d.mappings.some((x) => x.id === m.id) && d.objectTypes.some((t) => t.id === m.objectType) && seed.sources.find((x) => x.id === m.source)?.streams.some((x) => x.id === m.stream);
+  });
+  let out = d;
+  if (add.length)
+    out = {
+      ...d,
+      sources: d.sources.map((src) => {
+        const ss = seed.sources.find((x) => x.id === src.id)!;
+        const more = add.filter((m) => m.source === src.id).map((m) => ss.streams.find((x) => x.id === m.stream)!);
+        return more.length ? { ...src, streams: [...src.streams, ...more.filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i)] } : src;
+      }),
+      mappings: [...d.mappings, ...add],
+    };
+  // Properties a package pipeline writes that the type does not have yet (new with that pipeline).
+  const missing = (t: ObjectTypeDef) => {
+    const st = seed.objectTypes.find((x) => x.id === t.id);
+    if (!st) return [];
+    const need = new Set(out.mappings.filter((m) => m.objectType === t.id && seed.mappings.some((x) => x.id === m.id)).flatMap((m) => m.fields.map((f) => f.property)));
+    return st.properties.filter((p) => need.has(p.id) && !t.properties.some((x) => x.id === p.id));
+  };
+  if (out.objectTypes.some((t) => missing(t).length)) out = { ...out, objectTypes: out.objectTypes.map((t) => (missing(t).length ? { ...t, properties: [...t.properties, ...missing(t)] } : t)) };
   return out;
 }
 

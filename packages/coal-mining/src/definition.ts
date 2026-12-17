@@ -82,6 +82,14 @@ const vehicleProps = (phases: [string, string][], extra: PropertyDef[]): Propert
   ...NET_VEHICLE_PROPS,
 ];
 
+/** GNSS on a loading machine (excavator, wheel loader): where it is, which way it faces, how fast it moves. */
+const machineGnss = (heading: string): PropertyDef[] => [
+  num('speedKmh', 'Speed', 'km/h', sensor({ decimals: 1 })),
+  num('heading', 'Heading', '°', sensor({ description: heading })),
+  num('lat', 'Latitude', '°', sensor({ decimals: 7 })),
+  num('lon', 'Longitude', '°', sensor({ decimals: 7 })),
+];
+
 // ───────────────────────── object types ─────────────────────────
 
 const objectTypes: ObjectTypeDef[] = [
@@ -188,6 +196,7 @@ const objectTypes: ObjectTypeDef[] = [
       str('engineHours', 'Engine hours', erp({ cardOrder: 5 })),
       num('maintHealth', 'Maint. health', '%', erp({ bar: { max: 100 }, thresholds: { warn: 90, alarm: 80, direction: 'below' }, cardOrder: 6 })),
       common.position,
+      ...machineGnss('Degrees from true north the upper structure faces (it swings between dig and dump; the tracks stay put).'),
     ],
   }),
   fixed({
@@ -201,6 +210,8 @@ const objectTypes: ObjectTypeDef[] = [
       num('haulRate', 'CHR-1 haul rate', 't/h', { cardOrder: 2 }),
       num('queued', 'Queued at loadout', '', { cardOrder: 3 }),
       num('fuel', 'Fuel', '%', sensor({ bar: { max: 100 }, cardOrder: 4 })),
+      common.position,
+      ...machineGnss('Degrees from true north the loader faces (it reverses out of the pile and swings round to the tipper).'),
     ],
   }),
   fixed({
@@ -609,6 +620,8 @@ const streams: StreamSpec[] = [
     objectType: 'excavator',
     fields: fixedFields(['activity', 'string'], ['digCycle', 'number', 's'], ['productivityCoal', 'number', 't/h'], ['productivityOb', 'number', 'bcm/h'], ['bucketFill', 'number'], ['hydOilTemp', 'number', '°C'], ['engineHours', 'string'], ['maintHealth', 'number', '%']),
   },
+  { id: 'excavator-gnss', label: 'Excavator GNSS', rateHz: 1, objectType: 'excavator', mode: 'patch', fields: [['position', 'vec3', 'm'], ['speedKmh', 'number', 'km/h'], ['heading', 'number', '°'], ['lat', 'number', '°'], ['lon', 'number', '°']] },
+  { id: 'wheel-loader-gnss', label: 'Wheel loader GNSS', rateHz: 30, objectType: 'wheel-loader', mode: 'patch', fields: [['position', 'vec3', 'm'], ['speedKmh', 'number', 'km/h'], ['heading', 'number', '°'], ['lat', 'number', '°'], ['lon', 'number', '°']] },
   { id: 'wheel-loader', label: 'Wheel loader monitoring', rateHz: 2, objectType: 'wheel-loader', fields: fixedFields(['loadsToday', 'integer'], ['haulRate', 'number', 't/h'], ['queued', 'integer'], ['fuel', 'number', '%']) },
   { id: 'crusher', label: 'Crusher PLC', rateHz: 30, objectType: 'crusher', fields: fixedFields(['amps', 'number', 'A'], ['throughput', 'number', 't/h'], ['bearingTemp', 'number', '°C'], ['vibration', 'number', 'mm/s'], ['nextPm', 'number', 'h']) },
   { id: 'hopper', label: 'Hopper PLC', rateHz: 2, objectType: 'hopper', fields: fixedFields(['level', 'number', '%'], ['feedRate', 'number', 't/h'], ['dumpsPerHour', 'number']) },
@@ -679,7 +692,7 @@ const streams: StreamSpec[] = [
 export const SIM_SOURCES: { id: string; label: string; owner: string; location: string; streams: string[] }[] = [
   { id: 'demo-haul-truck', label: 'Haul truck OBD (demo)', owner: 'Mine operations', location: 'Open pit · haul road HR-1', streams: ['haul-truck-state', 'haul-truck-gps'] },
   { id: 'demo-coal-tipper', label: 'Coal tipper OBD (demo)', owner: 'Hauling contractor', location: 'Coal haul road CHR-1', streams: ['tipper-state', 'tipper-gps'] },
-  { id: 'demo-loading', label: 'Excavators and loader (demo)', owner: 'Mine operations', location: 'Open pit · CPP loadout', streams: ['excavator', 'wheel-loader'] },
+  { id: 'demo-loading', label: 'Excavators and loader (demo)', owner: 'Mine operations', location: 'Open pit · CPP loadout', streams: ['excavator', 'excavator-gnss', 'wheel-loader', 'wheel-loader-gnss'] },
   { id: 'demo-cpp', label: 'CPP (demo)', owner: 'Plant team', location: 'Coal preparation plant', streams: ['crusher', 'hopper', 'screen', 'cyclone', 'thickener', 'conveyor'] },
   { id: 'demo-stockpile', label: 'Stockpile survey and thermal (demo)', owner: 'Plant team', location: 'CPP and port stockyards', streams: ['stockpile'] },
   { id: 'demo-pit', label: 'Slope radar and dewatering (demo)', owner: 'Geotechnical team', location: 'Open pit', streams: ['slope-radar', 'sump'] },

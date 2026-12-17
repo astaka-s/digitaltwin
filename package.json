@@ -15,6 +15,7 @@
     "test:edits": "node --import tsx packages/runtime/test/edits.test.mts",
     "test:register": "node --import tsx packages/runtime/test/register.test.mts",
     "test:relations": "node --import tsx packages/runtime/test/relations.test.mts",
+    "test:schema": "node --import tsx apps/studio/test/schema.test.mts",
     "test:register-studio": "node --import tsx apps/studio/test/register-studio.test.mts",
     "test:dms": "node --import tsx packages/connectors/test/dms.test.mts",
     "test:tracker": "node --import tsx packages/connectors/test/tracker.test.mts",

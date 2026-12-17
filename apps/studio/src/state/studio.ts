@@ -15,7 +15,7 @@ export const registry = new Registry(new BrowserRegistryStorage(WORKSPACE), INDU
 /** Function ids the installed packages provide (for derived properties and status levels). */
 export const FUNCTION_IDS = Object.keys(INDUSTRY_FUNCTIONS).sort();
 
-export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'objects' | 'site3d' | 'rules' | 'integrations';
+export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'diagram' | 'objects' | 'site3d' | 'rules' | 'integrations';
 
 export type Selection =
   | { kind: 'source'; id: string }
@@ -77,7 +77,7 @@ interface StudioState {
   notify: (msg: string) => void;
 }
 
-const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'objects', 'site3d', 'rules', 'integrations'];
+const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'pipelines', 'ontology', 'diagram', 'objects', 'site3d', 'rules', 'integrations'];
 
 /** Deep links: #ontology/<type>/<property>, #sources/<source>/<stream>, #pipelines/<mapping id>. */
 const fromHash = (): { tab: TabId; sel: Selection; object: string | null } => {

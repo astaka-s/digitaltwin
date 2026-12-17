@@ -1,0 +1,293 @@
+import type { KitDef, LinkTypeDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyKind } from '@platform/contracts';
+import { propertyKind } from '@platform/runtime';
+
+/**
+ * The Atlas as a schema diagram: one card per twin type with its attributes,
+ * telemetry and calculated values; cards for the shared property sets
+ * (interfaces) and the kits; lines for relations (with cardinality), kit
+ * parts and what a type inherits. Pure: the canvas draws what this returns.
+ */
+
+export type CardKind = 'type' | 'interface' | 'kit';
+export type Layer = 'relations' | 'kits' | 'inherits';
+
+export interface SchemaRow {
+  /** Handle key: the property id, "id" for the object id, or a kit slot. */
+  key: string;
+  label: string;
+  kind: PropertyKind | 'id' | 'slot';
+  type?: string;
+  unit?: string;
+  identifier?: boolean;
+  required?: boolean;
+  /** A relation starts here: the type it points to. */
+  ref?: string;
+  /** Telemetry: the sources that feed it. */
+  fedBy?: string[];
+  /** Calculated: the function that works it out. */
+  fn?: string;
+  /** Kit slot: the part's twin type. */
+  part?: string;
+}
+
+export interface SchemaCard {
+  id: string;
+  kind: CardKind;
+  /** Twin type id, interface id or kit id. */
+  ref: string;
+  label: string;
+  icon?: string;
+  area: string;
+  description?: string;
+  /** Every row; `shown` are the ones drawn when the card is folded. */
+  rows: SchemaRow[];
+  shown: SchemaRow[];
+  counts: Record<PropertyKind, number>;
+  expanded: boolean;
+}
+
+export interface SchemaEdge {
+  id: string;
+  layer: Layer;
+  from: string;
+  fromRow: string;
+  to: string;
+  toRow: string;
+  label: string;
+  /** Relation ends (crow's foot): many or one at each end. */
+  fromEnd?: 'one' | 'many';
+  toEnd?: 'one' | 'many';
+}
+
+export interface Schema {
+  cards: SchemaCard[];
+  edges: SchemaEdge[];
+  areas: string[];
+}
+
+export const LAYER_LABEL: Record<Layer, string> = { relations: 'Relations', kits: 'Kits and parts', inherits: 'Shared properties' };
+
+/** Area order on the canvas: where the operation's data starts, to where it ends. */
+const AREA_ORDER = ['Site', 'Vehicles', 'Devices', 'Plant', 'Storage', 'Port', 'Site services', 'Cameras', 'Network', 'Shared', 'Other'];
+export const areaOf = (t: ObjectTypeDef) => t.category ?? 'Other';
+
+export const cardId = (kind: CardKind, ref: string) => `${kind}:${ref}`;
+/** The card a relation end names: a twin type or a shared property set. */
+const endCard = (def: PackageDef, id: string) => (def.objectTypes.some((t) => t.id === id) ? cardId('type', id) : def.interfaces.some((i) => i.id === id) ? cardId('interface', id) : null);
+
+function propRow(def: PackageDef, t: ObjectTypeDef | undefined, p: PropertyDef, relations: LinkTypeDef[]): SchemaRow {
+  const kind = propertyKind(p);
+  const rel = relations.find((l) => l.resolve.by === 'property' && l.resolve.property === p.id);
+  const fedBy =
+    kind === 'telemetry' && t
+      ? [...new Set(def.mappings.filter((m) => (m.objectType === t.id || t.interfaces?.includes(m.objectType)) && m.fields.some((f) => f.property === p.id)).map((m) => def.sources.find((s) => s.id === m.source)?.label ?? m.source))]
+      : undefined;
+  return {
+    key: p.id,
+    label: p.label,
+    kind,
+    type: p.type,
+    unit: p.unit,
+    identifier: p.identifier,
+    required: kind === 'attribute' && !p.optional,
+    ref: rel?.to,
+    fedBy,
+    fn: p.derive,
+  };
+}
+
+const ID_ROW: SchemaRow = { key: 'id', label: 'id', kind: 'id', type: 'string', identifier: true };
+const KIND_ORDER: Record<string, number> = { id: 0, attribute: 1, telemetry: 2, calculated: 3, slot: 4 };
+
+export function buildSchema(def: PackageDef, opts: { expanded?: Set<string>; expandAll?: boolean } = {}): Schema {
+  const cards: SchemaCard[] = [];
+  const edges: SchemaEdge[] = [];
+  const isOpen = (id: string) => !!opts.expandAll || !!opts.expanded?.has(id);
+  const counts = (rows: SchemaRow[]) => ({
+    attribute: rows.filter((r) => r.kind === 'attribute').length,
+    telemetry: rows.filter((r) => r.kind === 'telemetry').length,
+    calculated: rows.filter((r) => r.kind === 'calculated').length,
+  });
+
+  for (const t of def.objectTypes) {
+    // Relations that start on this type, or on a property set it has.
+    const relations = def.linkTypes.filter((l) => l.from === t.id);
+    const rows: SchemaRow[] = [ID_ROW, ...t.properties.map((p) => propRow(def, t, p, relations))].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+    const id = cardId('type', t.id);
+    // Folded: the id, identifiers, required attributes and where relations start.
+    const shown = isOpen(id) ? rows : rows.filter((r) => r.kind === 'id' || r.identifier || r.ref || (r.kind === 'attribute' && r.required && r.key !== 'name'));
+    cards.push({ id, kind: 'type', ref: t.id, label: t.label, icon: t.icon, area: areaOf(t), description: t.description, rows, shown, counts: counts(rows), expanded: isOpen(id) });
+  }
+
+  for (const i of def.interfaces) {
+    const relations = def.linkTypes.filter((l) => l.from === i.id);
+    // The property as the first type that has it defines it.
+    const props = i.properties.map((pid) => def.objectTypes.flatMap((t) => (t.interfaces?.includes(i.id) ? t.properties : [])).find((p) => p.id === pid) ?? ({ id: pid, label: pid, type: 'string' } as PropertyDef));
+    const rows: SchemaRow[] = [ID_ROW, ...props.map((p) => ({ ...propRow(def, undefined, p, relations), fedBy: undefined }))].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+    const id = cardId('interface', i.id);
+    cards.push({ id, kind: 'interface', ref: i.id, label: i.label, area: 'Shared', description: i.description, rows, shown: rows, counts: counts(rows), expanded: true });
+  }
+
+  for (const k of def.kits ?? []) {
+    const rows: SchemaRow[] = k.parts.map((p): SchemaRow => ({ key: p.slot, label: p.label, kind: 'slot', part: p.type, required: p.required, type: def.objectTypes.find((t) => t.id === p.type)?.label ?? p.type, unit: partLinks(k, p.slot) }));
+    const id = cardId('kit', k.id);
+    cards.push({ id, kind: 'kit', ref: k.id, label: k.label, area: 'Devices', description: k.description, rows, shown: rows, counts: { attribute: 0, telemetry: 0, calculated: 0 }, expanded: true });
+  }
+
+  // Relations: from the property that holds the other object's id, to that object's id.
+  for (const l of def.linkTypes) {
+    const from = endCard(def, l.from);
+    const to = endCard(def, l.to);
+    if (!from || !to) continue;
+    const [fe, te] = l.cardinality.split('-to-') as ['one' | 'many', 'one' | 'many'];
+    edges.push({ id: `rel:${l.id}`, layer: 'relations', from, fromRow: l.resolve.by === 'property' ? l.resolve.property : 'id', to, toRow: 'id', label: l.label, fromEnd: fe, toEnd: te });
+  }
+
+  // Kits: the kit fits its hosts; each slot is a part of a twin type.
+  for (const k of def.kits ?? []) {
+    const kc = cardId('kit', k.id);
+    for (const h of k.appliesTo) {
+      const to = endCard(def, h);
+      if (to) edges.push({ id: `fits:${k.id}:${h}`, layer: 'kits', from: kc, fromRow: 'id', to, toRow: 'id', label: 'fitted to' });
+    }
+    for (const p of k.parts) {
+      if (def.objectTypes.some((t) => t.id === p.type)) edges.push({ id: `slot:${k.id}:${p.slot}`, layer: 'kits', from: kc, fromRow: p.slot, to: cardId('type', p.type), toRow: 'id', label: 'part' });
+    }
+  }
+
+  // Shared property sets a type has.
+  for (const t of def.objectTypes)
+    for (const i of t.interfaces ?? []) if (def.interfaces.some((x) => x.id === i)) edges.push({ id: `inh:${t.id}:${i}`, layer: 'inherits', from: cardId('type', t.id), fromRow: 'id', to: cardId('interface', i), toRow: 'id', label: 'has' });
+
+  // Folded cards still show the rows their lines start or end on.
+  for (const c of cards) {
+    if (c.expanded) continue;
+    const need = new Set(edges.flatMap((e) => [e.from === c.id ? e.fromRow : '', e.to === c.id ? e.toRow : '']).filter(Boolean));
+    c.shown = c.rows.filter((r) => c.shown.includes(r) || need.has(r.key));
+  }
+
+  const present = new Set(cards.map((c) => c.area));
+  const areas = [...AREA_ORDER.filter((a) => present.has(a)), ...[...present].filter((a) => !AREA_ORDER.includes(a))];
+  return { cards, edges, areas };
+}
+
+/** What a kit slot connects to, as short text: "depends on router (data)". */
+function partLinks(k: KitDef, slot: string) {
+  const p = k.parts.find((x) => x.slot === slot);
+  const links = (p?.links ?? []).filter((l) => l.to !== 'host');
+  return links.map((l) => `${l.kind.replace(/-/g, ' ')} ${l.to}${l.medium ? ` (${l.medium})` : ''}`).join(', ') || undefined;
+}
+
+// ───────────────────────── search ─────────────────────────
+
+export interface SchemaHit {
+  card: string;
+  row?: string;
+  /** "Haul truck", or "Haul truck › Payload". */
+  text: string;
+  /** What matched, e.g. "telemetry · t · fed by Haul truck OBD (demo)". */
+  detail: string;
+  score: number;
+}
+
+/**
+ * Find twin types, properties, shared sets, kits and sources by name, id,
+ * unit or kind. Best matches first: whole name, then start of a word, then
+ * anywhere; types before their properties.
+ */
+export function searchSchema(s: Schema, query: string, limit = 14): SchemaHit[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const words = q.split(/\s+/);
+  const score = (hay: string[]) => {
+    const text = hay.filter(Boolean).join(' ').toLowerCase();
+    if (!words.every((w) => text.includes(w))) return 0;
+    const first = (hay[0] ?? '').toLowerCase();
+    if (first === q) return 100;
+    if (first.startsWith(q)) return 80;
+    if (new RegExp(`\\b${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(first)) return 60;
+    return 30;
+  };
+  const hits: SchemaHit[] = [];
+  const KIND_NAME: Record<CardKind, string> = { type: 'twin type', interface: 'shared properties', kit: 'kit' };
+  for (const c of s.cards) {
+    const sc = score([c.label, c.ref, c.area, c.description ?? '']);
+    if (sc) hits.push({ card: c.id, text: c.label, detail: `${KIND_NAME[c.kind]} · ${c.area}`, score: sc + 5 });
+    for (const r of c.rows) {
+      if (r.kind === 'id') continue;
+      const rs = score([r.label, r.key, r.kind, r.unit ?? '', r.part ?? '', ...(r.fedBy ?? []), r.fn ?? '']);
+      if (!rs) continue;
+      const detail = [r.kind === 'slot' ? `part · ${r.type}` : r.kind, r.unit && r.kind !== 'slot' ? r.unit : '', r.fedBy?.length ? `fed by ${r.fedBy.join(', ')}` : ''].filter(Boolean).join(' · ');
+      hits.push({ card: c.id, row: r.key, text: `${c.label} › ${r.label}`, detail, score: rs });
+    }
+  }
+  return hits.sort((a, b) => b.score - a.score || a.text.localeCompare(b.text)).slice(0, limit);
+}
+
+// ───────────────────────── layout ─────────────────────────
+
+export const CARD_W = 270;
+export const CARD_HEAD = 46;
+export const ROW_H = 20;
+export const SECTION_H = 20;
+export const FOOT_H = 24;
+const GAP = 22;
+const AREA_PAD = 16;
+const AREA_HEAD = 30;
+const AREA_GAP = 60;
+const PER_COLUMN = 4;
+
+/** How tall a card is drawn: its header, section titles, rows and the folded-rows line. */
+export function cardHeight(c: SchemaCard) {
+  const sections = new Set(c.shown.map((r) => (r.kind === 'id' ? 'attribute' : r.kind))).size;
+  const hidden = c.rows.length - c.shown.length;
+  return CARD_HEAD + sections * SECTION_H + c.shown.length * ROW_H + (hidden ? FOOT_H : 6);
+}
+
+export interface Placed {
+  cards: Record<string, { x: number; y: number }>;
+  areas: { area: string; x: number; y: number; w: number; h: number }[];
+}
+
+/**
+ * Areas side by side, each a box of card columns (four cards a column),
+ * wrapping into a new band past `maxWidth`. Deterministic: the same
+ * definition always lands the same way.
+ */
+export function layoutSchema(s: Schema, visibleAreas: Set<string> = new Set(s.areas), maxWidth = 3400): Placed {
+  const out: Placed = { cards: {}, areas: [] };
+  let x = 0;
+  let y = 0;
+  let bandH = 0;
+  for (const area of s.areas) {
+    if (!visibleAreas.has(area)) continue;
+    const cs = s.cards.filter((c) => c.area === area);
+    if (!cs.length) continue;
+    const cols = Math.ceil(cs.length / PER_COLUMN);
+    const w = cols * CARD_W + (cols - 1) * GAP + AREA_PAD * 2;
+    if (x > 0 && x + w > maxWidth) {
+      x = 0;
+      y += bandH + AREA_GAP;
+      bandH = 0;
+    }
+    let h = 0;
+    for (let col = 0; col < cols; col++) {
+      let cy = AREA_HEAD + AREA_PAD;
+      for (const c of cs.slice(col * PER_COLUMN, (col + 1) * PER_COLUMN)) {
+        out.cards[c.id] = { x: x + AREA_PAD + col * (CARD_W + GAP), y: y + cy };
+        cy += cardHeight(c) + GAP;
+      }
+      h = Math.max(h, cy - GAP + AREA_PAD);
+    }
+    out.areas.push({ area, x, y, w, h });
+    x += w + AREA_GAP;
+    bandH = Math.max(bandH, h);
+  }
+  return out;
+}
+
+/** Cards and lines connected to a card (or one of its rows), for highlighting. */
+export function neighbours(s: Schema, card: string, row?: string, layers?: Set<Layer>) {
+  const lit = s.edges.filter((e) => (!layers || layers.has(e.layer)) && ((e.from === card && (!row || e.fromRow === row)) || (e.to === card && (!row || e.toRow === row))));
+  return { edges: new Set(lit.map((e) => e.id)), cards: new Set([card, ...lit.flatMap((e) => [e.from, e.to])]) };
+}

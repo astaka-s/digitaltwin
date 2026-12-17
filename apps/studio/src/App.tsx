@@ -10,6 +10,7 @@ import { VOCABULARY } from './lib/industry';
 import { diff } from './lib/model';
 import { isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
 import { OntologyTab } from './tabs/Ontology';
+import { DiagramTab } from './tabs/Diagram';
 import { ObjectsTab } from './tabs/Objects';
 import { OverviewTab } from './tabs/Overview';
 import { FlowTab } from './flow/FlowCanvas';
@@ -69,6 +70,7 @@ const STEPS: Step[] = [
     pages: [
       { id: 'pipelines', label: 'Mappings' },
       { id: 'ontology', label: 'Twin types' },
+      { id: 'diagram', label: 'Diagram' },
       { id: 'objects', label: 'Objects' },
     ],
   },
@@ -179,6 +181,7 @@ export function App() {
         {tab === 'sources' && <SourcesTab />}
         {tab === 'pipelines' && <PipelinesTab />}
         {tab === 'ontology' && <OntologyTab />}
+        {tab === 'diagram' && <DiagramTab />}
         {tab === 'objects' && <ObjectsTab />}
         {tab === 'integrations' && <IntegrationsTab />}
         {tab === 'cameras' && <CamerasTab />}

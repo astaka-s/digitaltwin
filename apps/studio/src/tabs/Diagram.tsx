@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Background, BackgroundVariant, Controls, getViewportForBounds, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
@@ -294,11 +294,25 @@ function Canvas() {
       });
   }, [schema, placed, layers, near, matches]);
 
-  const onNodesChange: OnNodesChange = (changes) => {
-    const upd: Record<string, { x: number; y: number }> = {};
-    for (const c of changes) if (c.type === 'position' && c.position && !c.id.startsWith('area:')) upd[c.id] = c.position;
-    if (Object.keys(upd).length) setMoved((m) => ({ ...m, ...upd }));
-  };
+  // React Flow keeps what it measured (sizes, where each row's line ends) on its own copy of the
+  // cards. Merge each new layout into that copy: cards rebuilt without their measurements count as
+  // not drawn yet, so they vanish and are measured again and again.
+  const [rfNodes, setRfNodes] = useState<Node[]>(nodes);
+  useEffect(() => {
+    setRfNodes((prev) => {
+      const old = new Map(prev.map((n) => [n.id, n]));
+      return nodes.map((n) => {
+        const o = old.get(n.id);
+        return o ? { ...n, measured: o.measured, ...(o.dragging ? { position: o.position, dragging: true } : {}) } : n;
+      });
+    });
+  }, [nodes]);
+  const onNodesChange: OnNodesChange<Node> = useCallback((changes) => setRfNodes((ns) => changes.applyTo(ns)), []);
+  // Where a card was put by hand is kept once the drag ends (not on every step of it).
+  const onNodeDragStop = useCallback((_: unknown, _n: Node, dragged: Node[]) => {
+    const cards = dragged.filter((x) => x.type === 'card');
+    if (cards.length) setMoved((m) => ({ ...m, ...Object.fromEntries(cards.map((x) => [x.id, { x: Math.round(x.position.x), y: Math.round(x.position.y) }])) }));
+  }, []);
 
   const toggle = (card: string) =>
     setExpanded((s) => {
@@ -516,10 +530,11 @@ function Canvas() {
             </defs>
           </svg>
           <ReactFlow
-            nodes={nodes}
+            nodes={rfNodes}
             edges={edges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
+            onNodeDragStop={onNodeDragStop}
             onPaneClick={() => setFocus(null)}
             onNodeClick={(_, n) => n.type === 'card' && setFocus({ card: n.id })}
             nodesConnectable={false}

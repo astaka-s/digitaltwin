@@ -238,6 +238,7 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
       }),
     };
   out = withNewStreams(out, seed);
+  out = withNewInterfaceLists(out, seed);
   // What calculated values are worked out from (for lineage), for definitions saved before it was described.
   const inputsOf = (t: string, p: PropertyDef) => (p.derive && !p.inputs ? seed.objectTypes.find((x) => x.id === t)?.properties.find((x) => x.id === p.id && x.derive === p.derive)?.inputs : undefined);
   if (out.objectTypes.some((t) => t.properties.some((p) => inputsOf(t.id, p))))
@@ -312,6 +313,32 @@ function withNewStreams(d: PackageDef, seed: PackageDef): PackageDef {
   };
   if (out.objectTypes.some((t) => missing(t).length)) out = { ...out, objectTypes: out.objectTypes.map((t) => (missing(t).length ? { ...t, properties: [...t.properties, ...missing(t)] } : t)) };
   return out;
+}
+
+/**
+ * A package interface whose property list changed in a later release (`formerly`):
+ * a saved definition still on an earlier list gets the new one, and the package
+ * types that implement it now (when they have its properties). An interface the
+ * client edited matches no earlier list, so it is left alone; after the upgrade
+ * it matches none either, so this runs once.
+ */
+function withNewInterfaceLists(d: PackageDef, seed: PackageDef): PackageDef {
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const due = (seed.interfaces ?? []).filter((si) => {
+    const mine = (d.interfaces ?? []).find((x) => x.id === si.id);
+    return mine && !same(mine.properties, si.properties) && si.formerly?.some((f) => same(f, mine.properties));
+  });
+  if (!due.length) return d;
+  const ids = new Set(due.map((i) => i.id));
+  return {
+    ...d,
+    interfaces: (d.interfaces ?? []).map((i) => (ids.has(i.id) ? { ...i, properties: due.find((x) => x.id === i.id)!.properties, formerly: due.find((x) => x.id === i.id)!.formerly } : i)),
+    objectTypes: d.objectTypes.map((t) => {
+      const st = seed.objectTypes.find((x) => x.id === t.id);
+      const add = due.filter((i) => st?.interfaces?.includes(i.id) && !t.interfaces?.includes(i.id) && i.properties.every((p) => t.properties.some((x) => x.id === p)));
+      return add.length ? { ...t, interfaces: [...(t.interfaces ?? []), ...add.map((i) => i.id)] } : t;
+    }),
+  };
 }
 
 const byId = <T extends { id: string }>(have: T[] | undefined, add: T[] | undefined) => [...(have ?? []), ...(add ?? []).filter((x) => !(have ?? []).some((y) => y.id === x.id))];

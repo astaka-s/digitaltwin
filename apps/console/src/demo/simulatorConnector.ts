@@ -7,6 +7,7 @@ import { heightAt, inPit } from '../scene/terrain/heightfield';
 import { NET_CAMERAS, NetworkSim } from '@platform/coal-mining';
 import { sceneToLatLon } from '../scene/core/geo';
 import { EXCAVATORS, excavatorPhase, excavatorPose, headingOfYaw, LOADER_CYCLE, loaderPose } from './machines';
+import { bargeStart, portHeading, portToScene, stepBarge, stepTug, tugStart, type Mover } from './port';
 
 /**
  * The demo simulator as a connector plugin. The package splits the demo into
@@ -115,6 +116,9 @@ class Emitter {
   /** The wheel loader's point in its pile → tipper cycle, and where it was last tick. */
   private loaderPhase = 0;
   private loaderAt?: { x: number; z: number };
+  /** The barges and the tug at the jetty (jetty-local). */
+  private bargeAt = new Map<string, Mover>();
+  private tugAt = tugStart();
   /** While set, records go only to this source (its first snapshot). */
   only?: ConnectorContext;
   constructor(
@@ -228,6 +232,23 @@ class Emitter {
         lat: +ll.lat.toFixed(7),
         lon: +ll.lon.toFixed(7),
       });
+    }
+
+    // GNSS on the barges and the tug: barges move between berth, mooring and departure; the tug escorts.
+    {
+      s.barges.forEach((b, i) => {
+        if (!this.bargeAt.has(b.id)) this.bargeAt.set(b.id, bargeStart(i));
+      });
+      for (const b of s.barges) stepBarge(this.bargeAt.get(b.id)!, b.status, dt);
+      const dep = s.barges.find((b) => b.status === 'departing');
+      stepTug(this.tugAt, dep && this.bargeAt.get(dep.id), dt);
+      const gnss = (type: string, id: string, m: Mover) => {
+        const at = portToScene(m.x, m.z);
+        const ll = sceneToLatLon(at.x, at.z);
+        this.send(type, id, { position: [at.x, JETTY.waterY, at.z], speedKmh: +(m.speed * 3.6).toFixed(1), heading: Math.round(portHeading(m.yaw)), lat: +ll.lat.toFixed(7), lon: +ll.lon.toFixed(7) });
+      };
+      for (const b of s.barges) gnss('barge-gnss', b.id, this.bargeAt.get(b.id)!);
+      gnss('tug-gnss', 'TB-01', this.tugAt);
     }
 
     if (due('stockpile', 4)) {

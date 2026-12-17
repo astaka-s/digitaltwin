@@ -160,23 +160,40 @@ ok(withNewSections(up, coalMining) === up, 'migrating again changes nothing');
   ok(['heading', 'speedKmh', 'lat', 'lon'].every((p) => ex.properties.some((x) => x.id === p)) && split.mappings.some((m) => m.stream === 'excavator-gnss' && m.source === 'demo-loading'), 'and gets the GNSS readings the package added since, with their pipelines');
 }
 
-// A definition saved before the excavators and the wheel loader reported GNSS.
+// A definition saved before the excavators, wheel loader, tug and barges reported GNSS (only the trucks were vehicles).
 {
-  const GNSS = ['excavator-gnss', 'wheel-loader-gnss'];
+  const GNSS = ['excavator-gnss', 'wheel-loader-gnss', 'tug-gnss', 'barge-gnss'];
+  const MOVERS = ['excavator', 'wheel-loader', 'tug', 'barge'];
   const old: PackageDef = JSON.parse(JSON.stringify(coalMining));
   old.sources = old.sources.map((s) => ({ ...s, streams: s.streams.filter((x) => !GNSS.includes(x.id)) }));
   old.mappings = old.mappings.filter((m) => !GNSS.includes(m.stream));
-  old.objectTypes = old.objectTypes.map((t) => (t.id === 'excavator' ? { ...t, properties: t.properties.filter((p) => !['heading', 'speedKmh', 'lat', 'lon'].includes(p.id)) } : t.id === 'wheel-loader' ? { ...t, properties: t.properties.filter((p) => !['position', 'heading', 'speedKmh', 'lat', 'lon'].includes(p.id)) } : t));
+  old.objectTypes = old.objectTypes.map((t) =>
+    t.id === 'excavator'
+      ? { ...t, interfaces: ['equipment'], properties: t.properties.filter((p) => !['heading', 'speedKmh', 'lat', 'lon'].includes(p.id)) }
+      : MOVERS.includes(t.id)
+        ? { ...t, interfaces: ['equipment'], properties: t.properties.filter((p) => !['position', 'heading', 'speedKmh', 'lat', 'lon'].includes(p.id)) }
+        : t,
+  );
+  const vehicle = old.interfaces.find((i) => i.id === 'vehicle')!;
+  vehicle.properties = ['position', 'direction', 'speedKmh', 'lat', 'lon', 'heading'];
+  delete vehicle.formerly;
   old.sources.find((s) => s.id === 'demo-loading')!.label = 'Loading fleet (renamed)';
   const up = withNewSections(old, coalMining);
-  const wl = up.objectTypes.find((t) => t.id === 'wheel-loader')!;
-  ok(['position', 'heading', 'speedKmh', 'lat', 'lon'].every((p) => wl.properties.some((x) => x.id === p)), 'new package streams bring the properties they fill', wl.properties.map((p) => p.id));
+  const types = MOVERS.map((id) => up.objectTypes.find((t) => t.id === id)!);
+  ok(types.every((t) => ['position', 'heading', 'speedKmh', 'lat', 'lon'].every((p) => t.properties.some((x) => x.id === p))), 'new package streams bring the properties they fill', types.map((t) => t.properties.map((p) => p.id).filter((p) => ['position', 'heading', 'speedKmh', 'lat', 'lon'].includes(p))));
   const src = up.sources.find((s) => s.id === 'demo-loading')!;
-  ok(GNSS.every((g) => src.streams.some((x) => x.id === g) && up.mappings.some((m) => m.stream === g)) && src.label === 'Loading fleet (renamed)', 'with their streams and pipelines, the client edits kept');
+  ok(GNSS.every((g) => up.sources.some((s) => s.streams.some((x) => x.id === g)) && up.mappings.some((m) => m.stream === g)) && src.label === 'Loading fleet (renamed)', 'with their streams and pipelines, the client edits kept');
+  ok(up.interfaces.find((i) => i.id === 'vehicle')!.properties.join() === 'position,speedKmh,heading,lat,lon', 'the Vehicle interface becomes the GNSS set', up.interfaces.find((i) => i.id === 'vehicle')!.properties);
+  ok(types.every((t) => t.interfaces?.includes('vehicle')) && up.objectTypes.filter((t) => t.interfaces?.includes('vehicle')).length === 6, 'and the machines and vessels become vehicles', types.map((t) => t.interfaces));
   ok(withNewSections(up, coalMining) === up, 'adding again changes nothing');
   // A pipeline the client removed stays removed (its stream is still there).
   const gone: PackageDef = { ...up, mappings: up.mappings.filter((m) => m.stream !== 'excavator-gnss') };
   ok(!withNewSections(gone, coalMining).mappings.some((m) => m.stream === 'excavator-gnss'), 'a pipeline the client removed is not brought back');
+  // A Vehicle interface the client edited is left alone, and no type is made a vehicle.
+  const edited: PackageDef = JSON.parse(JSON.stringify(old));
+  edited.interfaces.find((i) => i.id === 'vehicle')!.properties = ['position', 'speedKmh'];
+  const e2 = withNewSections(edited, coalMining);
+  ok(e2.interfaces.find((i) => i.id === 'vehicle')!.properties.join() === 'position,speedKmh' && !e2.objectTypes.find((t) => t.id === 'tug')!.interfaces?.includes('vehicle'), 'an interface the client edited is left alone');
 }
 
 console.log(failed ? `${failed} FAILED` : 'ALL PASS');

@@ -621,7 +621,7 @@ export class SceneManager {
       return;
     }
     if (!this.entityPosition(id, this.tmp)) return;
-    const d = distance ?? (isVehicle(id) ? 45 : id.startsWith('BG-') ? 110 : 75);
+    const d = distance ?? (id.startsWith('BG-') ? 110 : isVehicle(id) ? 45 : 75);
     this.flyToPoint(this.tmp.clone(), d);
     if (isVehicle(id)) this.follow = id;
   }
@@ -1517,8 +1517,8 @@ export class SceneManager {
 }
 
 export function kindOf(id: string): Selection['kind'] {
-  if (isVehicle(id)) return 'vehicle';
   if (id.startsWith('BG-')) return 'barge';
+  if (isVehicle(id)) return 'vehicle';
   if (id.startsWith('SP-')) return 'stockpile';
   if (id.startsWith('CAM-')) return 'camera';
   return 'machine';

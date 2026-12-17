@@ -82,8 +82,9 @@ const vehicleProps = (phases: [string, string][], extra: PropertyDef[]): Propert
   ...NET_VEHICLE_PROPS,
 ];
 
-/** GNSS on a loading machine (excavator, wheel loader): where it is, which way it faces, how fast it moves. */
-const machineGnss = (heading: string): PropertyDef[] => [
+/** GNSS on a machine or vessel that is not a haul vehicle: where it is, which way it faces, how fast it moves. */
+const gnssProps = (heading: string): PropertyDef[] => [
+  common.position,
   num('speedKmh', 'Speed', 'km/h', sensor({ decimals: 1 })),
   num('heading', 'Heading', '°', sensor({ description: heading })),
   num('lat', 'Latitude', '°', sensor({ decimals: 7 })),
@@ -183,6 +184,7 @@ const objectTypes: ObjectTypeDef[] = [
     label: 'Excavator',
     plural: 'Excavators',
     icon: 'pit',
+    interfaces: ['vehicle'],
     titleTemplate: 'Hydraulic Excavator {id}',
     statusProperty: 'activity',
     render3d: { kind: 'builtin', ref: 'face-shovel' },
@@ -195,8 +197,7 @@ const objectTypes: ObjectTypeDef[] = [
       num('hydOilTemp', 'Hydraulic oil temp', '°C', sensor({ decimals: 1, cardOrder: 4 })),
       str('engineHours', 'Engine hours', erp({ cardOrder: 5 })),
       num('maintHealth', 'Maint. health', '%', erp({ bar: { max: 100 }, thresholds: { warn: 90, alarm: 80, direction: 'below' }, cardOrder: 6 })),
-      common.position,
-      ...machineGnss('Degrees from true north the upper structure faces (it swings between dig and dump; the tracks stay put).'),
+      ...gnssProps('Degrees from true north the upper structure faces (it swings between dig and dump; the tracks stay put).'),
     ],
   }),
   fixed({
@@ -204,14 +205,14 @@ const objectTypes: ObjectTypeDef[] = [
     label: 'Wheel loader',
     plural: 'Wheel loaders',
     icon: 'truck',
+    interfaces: ['vehicle'],
     render3d: { kind: 'builtin', ref: 'wheel-loader' },
     properties: [
       num('loadsToday', 'Tippers loaded today', '', { cardOrder: 1 }),
       num('haulRate', 'CHR-1 haul rate', 't/h', { cardOrder: 2 }),
       num('queued', 'Queued at loadout', '', { cardOrder: 3 }),
       num('fuel', 'Fuel', '%', sensor({ bar: { max: 100 }, cardOrder: 4 })),
-      common.position,
-      ...machineGnss('Degrees from true north the loader faces (it reverses out of the pile and swings round to the tipper).'),
+      ...gnssProps('Degrees from true north the loader faces (it reverses out of the pile and swings round to the tipper).'),
     ],
   }),
   fixed({
@@ -355,10 +356,12 @@ const objectTypes: ObjectTypeDef[] = [
     label: 'Tug',
     plural: 'Tugs',
     icon: 'port',
+    interfaces: ['vehicle'],
     properties: [
       num('bollardPull', 'Bollard pull', 't', erp({ cardOrder: 1 })),
       num('fuel', 'Fuel', '%', sensor({ bar: { max: 100 }, cardOrder: 2 })),
       num('seaState', 'Sea state', 'm Hs', { decimals: 1, cardOrder: 3 }),
+      ...gnssProps('Degrees from true north the bow points'),
     ],
   }),
   fixed({
@@ -438,7 +441,7 @@ const objectTypes: ObjectTypeDef[] = [
     label: 'Barge',
     plural: 'Barges',
     icon: 'port',
-    interfaces: ['equipment'],
+    interfaces: ['equipment', 'vehicle'],
     titleTemplate: '{name}',
     kindProperty: 'model',
     zoneProperty: 'zone',
@@ -466,6 +469,7 @@ const objectTypes: ObjectTypeDef[] = [
       num('loadRate', 'Load rate', 't/h', sensor({ cardOrder: 4 })),
       num('etaFull', 'ETA full', 'min', { derive: 'barge.etaFull', inputs: ['active', 'capacity', 'tonnes', 'loadRate'], systemOfRecord: 'derived', cardOrder: 5 }),
       str('loader', 'Loaded by', { systemOfRecord: 'platform' }),
+      ...gnssProps('Degrees from true north the bow points (barges are towed and do not turn in the demo)'),
       ...NET_DEVICE_PROPS,
     ],
   },
@@ -597,6 +601,8 @@ const gpsFields: StreamSpec['fields'] = [
   ['lon', 'number', '°'],
   ['heading', 'number', '°'],
 ];
+/** A machine or vessel's own GNSS: position on the site, speed, heading and the raw fix. */
+const gnssFields: StreamSpec['fields'] = [['position', 'vec3', 'm'], ['speedKmh', 'number', 'km/h'], ['heading', 'number', '°'], ['lat', 'number', '°'], ['lon', 'number', '°']];
 const fixedFields = (...extra: StreamSpec['fields']): StreamSpec['fields'] => [
   ['name', 'string'],
   ['model', 'string'],
@@ -620,8 +626,8 @@ const streams: StreamSpec[] = [
     objectType: 'excavator',
     fields: fixedFields(['activity', 'string'], ['digCycle', 'number', 's'], ['productivityCoal', 'number', 't/h'], ['productivityOb', 'number', 'bcm/h'], ['bucketFill', 'number'], ['hydOilTemp', 'number', '°C'], ['engineHours', 'string'], ['maintHealth', 'number', '%']),
   },
-  { id: 'excavator-gnss', label: 'Excavator GNSS', rateHz: 1, objectType: 'excavator', mode: 'patch', fields: [['position', 'vec3', 'm'], ['speedKmh', 'number', 'km/h'], ['heading', 'number', '°'], ['lat', 'number', '°'], ['lon', 'number', '°']] },
-  { id: 'wheel-loader-gnss', label: 'Wheel loader GNSS', rateHz: 30, objectType: 'wheel-loader', mode: 'patch', fields: [['position', 'vec3', 'm'], ['speedKmh', 'number', 'km/h'], ['heading', 'number', '°'], ['lat', 'number', '°'], ['lon', 'number', '°']] },
+  { id: 'excavator-gnss', label: 'Excavator GNSS', rateHz: 1, objectType: 'excavator', mode: 'patch', fields: gnssFields },
+  { id: 'wheel-loader-gnss', label: 'Wheel loader GNSS', rateHz: 30, objectType: 'wheel-loader', mode: 'patch', fields: gnssFields },
   { id: 'wheel-loader', label: 'Wheel loader monitoring', rateHz: 2, objectType: 'wheel-loader', fields: fixedFields(['loadsToday', 'integer'], ['haulRate', 'number', 't/h'], ['queued', 'integer'], ['fuel', 'number', '%']) },
   { id: 'crusher', label: 'Crusher PLC', rateHz: 30, objectType: 'crusher', fields: fixedFields(['amps', 'number', 'A'], ['throughput', 'number', 't/h'], ['bearingTemp', 'number', '°C'], ['vibration', 'number', 'mm/s'], ['nextPm', 'number', 'h']) },
   { id: 'hopper', label: 'Hopper PLC', rateHz: 2, objectType: 'hopper', fields: fixedFields(['level', 'number', '%'], ['feedRate', 'number', 't/h'], ['dumpsPerHour', 'number']) },
@@ -635,6 +641,7 @@ const streams: StreamSpec[] = [
   { id: 'weighbridge', label: 'Weighbridge', rateHz: 1, objectType: 'weighbridge', fields: fixedFields(['trucksToday', 'integer'], ['avgPayload', 'number', 't'], ['calibration', 'string']) },
   { id: 'fuel-station', label: 'Fuel bay', rateHz: 0.2, objectType: 'fuel-station', fields: fixedFields(['tankA', 'number', '%'], ['tankB', 'number', '%'], ['issuedToday', 'number', 'L']) },
   { id: 'tug', label: 'Tug AIS and telemetry', rateHz: 0.2, objectType: 'tug', fields: fixedFields(['bollardPull', 'number', 't'], ['fuel', 'number', '%'], ['seaState', 'number', 'm']) },
+  { id: 'tug-gnss', label: 'Tug GNSS', rateHz: 30, objectType: 'tug', mode: 'patch', fields: gnssFields },
   { id: 'transfer-tower', label: 'Transfer tower', rateHz: 2, objectType: 'transfer-tower', fields: fixedFields(['beltLoad', 'number', 't/h'], ['linerWear', 'number', '%'], ['dustSuppression', 'string']) },
   { id: 'checkpoint', label: 'Road checkpoints (ANPR)', rateHz: 1, objectType: 'checkpoint', fields: fixedFields(['passesToday', 'integer'], ['nearNow', 'integer'], ['loadedEmpty', 'string']) },
   { id: 'jetty', label: 'Jetty', rateHz: 0.2, objectType: 'jetty', fields: fixedFields(['length', 'number', 'm'], ['berthDepth', 'number', 'm'], ['tide', 'string', 'm']) },
@@ -652,6 +659,7 @@ const streams: StreamSpec[] = [
     objectType: 'barge',
     fields: [['name', 'string'], ['model', 'string'], ['zone', 'string'], ['health', 'number', '%'], ['state', 'string'], ['active', 'boolean'], ['tonnes', 'number', 't'], ['capacity', 'number', 't'], ['draft', 'number', 'm'], ['trim', 'number', 'm'], ['loadRate', 'number', 't/h'], ['loader', 'string'], ['uplink', 'string'], ['netOnline', 'boolean']],
   },
+  { id: 'barge-gnss', label: 'Barge GNSS', rateHz: 30, objectType: 'barge', mode: 'patch', fields: gnssFields },
   {
     id: 'site-kpi',
     label: 'Production summary',
@@ -697,7 +705,7 @@ export const SIM_SOURCES: { id: string; label: string; owner: string; location: 
   { id: 'demo-stockpile', label: 'Stockpile survey and thermal (demo)', owner: 'Plant team', location: 'CPP and port stockyards', streams: ['stockpile'] },
   { id: 'demo-pit', label: 'Slope radar and dewatering (demo)', owner: 'Geotechnical team', location: 'Open pit', streams: ['slope-radar', 'sump'] },
   { id: 'demo-haul-road', label: 'Weighbridge, checkpoints and fuel (demo)', owner: 'Mine operations', location: 'Haul roads', streams: ['weighbridge', 'checkpoint', 'fuel-station'] },
-  { id: 'demo-port', label: 'Port and barge loading (demo)', owner: 'Port team', location: 'Bunati port · river jetty', streams: ['shiploader', 'barge', 'tug', 'transfer-tower', 'jetty'] },
+  { id: 'demo-port', label: 'Port and barge loading (demo)', owner: 'Port team', location: 'Bunati port · river jetty', streams: ['shiploader', 'barge', 'barge-gnss', 'tug', 'tug-gnss', 'transfer-tower', 'jetty'] },
   { id: 'demo-network', label: 'Site network NMS (demo)', owner: 'IT', location: 'Block A', streams: [...NET_STREAMS.map((s) => s.id), 'camera-net'] },
   { id: DEMO_SOURCE, label: 'Site KPIs and alerts (demo)', owner: 'Platform team', location: 'Block A · all areas', streams: ['site-kpi', 'alert', 'alert-cleared'] },
 ];
@@ -928,7 +936,7 @@ export const coalMining: PackageDef = {
   description: 'Open-pit coal: pit, haul road, coal preparation plant, road haulage and barge port. Equipment hierarchy and material flow follow ISA-95.',
   interfaces: [
     { id: 'equipment', label: 'Equipment', description: 'Any monitored asset with a health score.', properties: ['health'] },
-    { id: 'vehicle', label: 'Vehicle', description: 'A moving asset with a position from GNSS.', properties: ['position', 'direction', 'speedKmh', 'lat', 'lon', 'heading'] },
+    { id: 'vehicle', label: 'Vehicle', description: 'A moving asset with a position, speed and heading from GNSS.', properties: ['position', 'speedKmh', 'heading', 'lat', 'lon'], formerly: [['position', 'direction', 'speedKmh', 'lat', 'lon', 'heading']] },
     ...NET_INTERFACES,
   ],
   objectTypes: [...objectTypes.map((t) => ({ ...t, category: CATEGORY[t.id] ?? t.category })), ...NET_OBJECT_TYPES, ...PART_TYPES],

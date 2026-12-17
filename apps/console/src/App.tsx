@@ -26,7 +26,7 @@ function openFromLink(mgr: SceneManager) {
   const tryOpen = () => {
     const o = twin.get(id);
     if (o && useTwinStore.getState().ready) {
-      useTwinStore.getState().select({ id, kind: isVehicle(id) ? 'vehicle' : o.type === 'barge' ? 'barge' : o.type === 'stockpile' ? 'stockpile' : 'machine' });
+      useTwinStore.getState().select({ id, kind: o.type === 'barge' ? 'barge' : isVehicle(id) ? 'vehicle' : o.type === 'stockpile' ? 'stockpile' : 'machine' });
       mgr.flyToEntity(id);
     } else if (Date.now() - t0 < 60_000) setTimeout(tryOpen, 500);
   };

@@ -78,6 +78,12 @@ export interface InterfaceDef {
   description?: string;
   /** Property ids every implementing type must have. */
   properties: string[];
+  /**
+   * Earlier property lists of a package interface. A saved definition still on
+   * one of them (never edited) is upgraded: it gets this list, and the package
+   * types that implement the interface now.
+   */
+  formerly?: string[][];
 }
 
 /** Real dimensions of a machine (OEM spec sheet), metres. */

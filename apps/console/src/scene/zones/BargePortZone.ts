@@ -11,6 +11,8 @@ import { SITE_POINTS } from '../../data/sitePoints';
 import { SITE_BOUNDS } from '../terrain/siteData';
 import { JETTY, LAYOUT, PORT_PAD, ZONE_LABELS } from '../../data/siteLayout';
 import type { BargeView as BargeData, SceneData } from '../../twin/sceneData';
+import { twin } from '../../twin/platform';
+import { BARGE_L, BERTH as BERTH_AT, bargeStart, MOORING as MOORING_AT, portYawOfHeading, sceneToPort, stepBarge, stepTug, tugStart, type BargeStatus, type Mover } from '../../demo/port';
 
 /**
  * Bunati port: the sea, the North Stockpile on the hauling road, the port
@@ -26,12 +28,8 @@ import type { BargeView as BargeData, SceneData } from '../../twin/sceneData';
 const DECK_Y = JETTY.deckY;
 const WATER_Y = JETTY.waterY;
 // Jetty-local positions (relative to the shiploader).
-const BERTH = new THREE.Vector3(40, 0, -2);
-const MOORING = new THREE.Vector3(52, 0, 92);
-const TUG_HOME = new THREE.Vector3(76, 0, -50);
-// Barges lie along local z (parallel to the head face) and depart that way, along the coast.
-const DEPART = new THREE.Vector3(BERTH.x + 30, 0, -650);
-const BARGE_L = 78;
+const BERTH = new THREE.Vector3(BERTH_AT.x, 0, BERTH_AT.z);
+const MOORING = new THREE.Vector3(MOORING_AT.x, 0, MOORING_AT.z);
 const BARGE_B = 22;
 const HULL_H = 5.6;
 
@@ -43,6 +41,17 @@ interface BargeView {
   labelTimer: number;
   x: number;
   z: number;
+  /** Where the barge would be without GNSS readings (the demo's own motion). */
+  own: Mover;
+}
+
+/** Jetty-local position and heading from an object's GNSS readings, if it has any. */
+function gnssAt(id: string) {
+  const o = twin.get(id);
+  const p = o?.props.position as number[] | undefined;
+  if (!Array.isArray(p) || p.length < 3) return undefined;
+  const h = o!.props.heading;
+  return { ...sceneToPort(p[0], p[2]), yaw: typeof h === 'number' ? portYawOfHeading(h) : undefined };
 }
 
 function hullGeometry() {
@@ -84,7 +93,7 @@ export class BargePortZone implements Zone {
   private stream: THREE.InstancedMesh;
   private streamOffsets: Float32Array;
   private tug!: THREE.Group;
-  private tugPos = TUG_HOME.clone();
+  private tugOwn = tugStart();
   private tmp = new THREE.Vector3();
 
   constructor(private telemetry: SceneData) {
@@ -338,7 +347,7 @@ export class BargePortZone implements Zone {
       tagPickable(g, state.id, 'barge');
       label.userData.entityId = undefined;
       this.jetty.add(g);
-      this.barges.push({ state, group: g, load, label, labelTimer: 0, x: pos.x, z: pos.z });
+      this.barges.push({ state, group: g, load, label, labelTimer: 0, x: pos.x, z: pos.z, own: bargeStart(i) });
     });
   }
 
@@ -364,7 +373,7 @@ export class BargePortZone implements Zone {
     for (let x = -8; x <= 8; x += 2.2) g.add(cyl(0.55, 0.55, 0.6, m.rubber, 10, x, 2.2, 3.7).rotateX(Math.PI / 2));
     this.tug = g;
     g.userData.dynamic = true;
-    g.position.copy(this.tugPos);
+    g.position.set(this.tugOwn.x, 0, this.tugOwn.z);
     tagPickable(g, 'TB-01', 'machine');
     this.jetty.add(g);
   }
@@ -390,24 +399,13 @@ export class BargePortZone implements Zone {
     const luff = -0.12 + p.shiploaderBoom * 0.08;
     this.luff.rotation.z = THREE.MathUtils.lerp(this.luff.rotation.z, loading ? luff : 0.35, 0.03);
 
-    // Barges: float at draft, trim pitch, move between berth / mooring / departure.
+    // Barges: float at draft, trim pitch; placed where their GNSS says (berth / mooring / departure).
     for (const b of this.barges) {
       const st = b.state;
-      const target = st.status === 'loading' ? BERTH : st.status === 'departing' ? DEPART : MOORING;
-      const sp = st.status === 'departing' ? 4 : 2.5;
-      const dx = target.x - b.x;
-      const dz = target.z - b.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.05) {
-        const step = Math.min(d, sp * dt);
-        b.x += (dx / d) * step;
-        b.z += (dz / d) * step;
-      }
-      if (st.status === 'waiting' && b.z < -400) {
-        // Barge returns from the anchorage after departure.
-        b.x = MOORING.x + 20;
-        b.z = MOORING.z + 180;
-      }
+      stepBarge(b.own, st.status as BargeStatus, dt);
+      const at = gnssAt(st.id) ?? b.own;
+      b.x = at.x;
+      b.z = at.z;
       const bob = Math.sin(ctx.t * 0.8 + b.x) * 0.08;
       b.group.position.set(b.x, WATER_Y - st.draft + bob, b.z);
       b.group.rotation.x = THREE.MathUtils.lerp(b.group.rotation.x, -Math.atan2(st.trim, BARGE_L), 0.05);
@@ -442,19 +440,15 @@ export class BargePortZone implements Zone {
     }
     this.stream.instanceMatrix.needsUpdate = true;
 
-    // Tug escorts a departing barge, otherwise holds station.
+    // Tug: where its GNSS says (escorting a departing barge, otherwise on station).
     const departing = this.barges.find((b) => b.state.status === 'departing');
-    const tt = departing ? this.tmp.set(departing.x, 0, departing.z + BARGE_L / 2 + 14) : this.tugPos;
+    stepTug(this.tugOwn, departing?.own, dt);
     const tg = this.tug;
-    const ddx = tt.x - tg.position.x;
-    const ddz = tt.z - tg.position.z;
-    const dd = Math.hypot(ddx, ddz);
-    if (dd > 1) {
-      const step = Math.min(dd, 5 * dt);
-      tg.position.x += (ddx / dd) * step;
-      tg.position.z += (ddz / dd) * step;
-      tg.rotation.y = THREE.MathUtils.lerp(tg.rotation.y, Math.atan2(-ddz, ddx), 0.05);
-    }
+    const ta = gnssAt('TB-01');
+    tg.position.x = ta?.x ?? this.tugOwn.x;
+    tg.position.z = ta?.z ?? this.tugOwn.z;
+    const want = ta ? (ta.yaw ?? tg.rotation.y) : this.tugOwn.yaw;
+    tg.rotation.y += Math.atan2(Math.sin(want - tg.rotation.y), Math.cos(want - tg.rotation.y)) * Math.min(1, dt * 4);
     tg.position.y = WATER_Y - 2.0 + Math.sin(ctx.t * 1.1) * 0.12;
   }
 

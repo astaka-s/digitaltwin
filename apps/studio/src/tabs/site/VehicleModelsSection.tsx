@@ -13,7 +13,9 @@ import { ModelViewer } from './ModelViewer';
  */
 export function VehicleModelsSection() {
   const def = useWorking();
-  const types = vehicleTypes(def);
+  // Fleets drawn from a built-in model with real dimensions (the trucks); machines and vessels
+  // drawn by their own zone keep their built-in model, and other types are set in Show in Vision.
+  const types = vehicleTypes(def).filter((t) => (t.render3d?.kind === 'builtin' || t.render3d?.kind === 'model') && t.render3d.spec);
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-[12.5px] leading-relaxed text-ink-300">

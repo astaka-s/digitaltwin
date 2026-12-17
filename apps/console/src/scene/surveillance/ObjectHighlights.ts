@@ -69,14 +69,16 @@ export class ObjectHighlights {
     }
 
     const trucks = new Map<string, THREE.Color>();
-    for (const [id, sev] of want) if (isVehicle(id)) trucks.set(id, ALERT_COLORS[sev]);
+    // Instanced trucks are tinted by their fleet; a vehicle drawn as its own model (excavator, tug…) glows like any object.
+    const tinted = (id: string) => isVehicle(id) && !this.index.has(id);
+    for (const [id, sev] of want) if (tinted(id)) trucks.set(id, ALERT_COLORS[sev]);
     for (const f of this.fleets) f.truckAlerts = trucks;
 
     for (const [id, entry] of this.lit) {
       if (want.get(id) !== entry.severity) this.unlight(id);
     }
     for (const [id, sev] of want) {
-      if (isVehicle(id) || this.lit.has(id)) continue;
+      if (tinted(id) || this.lit.has(id)) continue;
       const meshes = this.index.get(id);
       if (!meshes) continue;
       const color = ALERT_COLORS[sev];

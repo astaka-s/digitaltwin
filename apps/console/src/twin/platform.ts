@@ -120,7 +120,7 @@ if (!IS_EMBED) {
   else becomePrimary();
 }
 
-/** Object types the 3D scene draws as moving vehicles: those with the vehicle interface. */
+/** Object types that move with a GNSS position (the vehicle interface): the scene follows them and tracks their alerts. */
 let vehicleCache: { def: unknown; ids: string[] } = { def: null, ids: [] };
 export const vehicleTypeIds = () => {
   const def = twin.definition;

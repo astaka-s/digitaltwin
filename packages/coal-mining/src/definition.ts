@@ -142,7 +142,7 @@ const objectTypes: ObjectTypeDef[] = [
         ['hauling', 'Hauling loaded'],
         ['dumping', 'Dumping at ROM hopper'],
       ],
-      [num('elevationRL', 'Elevation', 'm RL', { derive: 'vehicle.elevationRL', decimals: 1, systemOfRecord: 'derived', cardOrder: 8 })],
+      [num('elevationRL', 'Elevation', 'm RL', { derive: 'vehicle.elevationRL', inputs: ['position'], decimals: 1, systemOfRecord: 'derived', cardOrder: 8 })],
     ).map((p) => (p.id === 'engineTemp' ? { ...p, cardOrder: 5.5 } : p)),
   },
   {
@@ -211,7 +211,7 @@ const objectTypes: ObjectTypeDef[] = [
     render3d: { kind: 'builtin', ref: 'cpp-crusher' },
     properties: [
       num('amps', 'Motor current', 'A', sensor({ thresholds: { warn: 235, alarm: 245 }, bar: { max: 280 }, cardOrder: 1 })),
-      num('motorLoad', 'Motor load', '%', { derive: 'crusher.motorLoad', systemOfRecord: 'derived', cardOrder: 2 }),
+      num('motorLoad', 'Motor load', '%', { derive: 'crusher.motorLoad', inputs: ['amps'], systemOfRecord: 'derived', cardOrder: 2 }),
       num('throughput', 'Throughput', 't/h', sensor({ cardOrder: 3 })),
       num('bearingTemp', 'Bearing temp', '°C', sensor({ decimals: 1, cardOrder: 4 })),
       num('vibration', 'Vibration', 'mm/s', sensor({ decimals: 1, cardOrder: 5 })),
@@ -273,7 +273,7 @@ const objectTypes: ObjectTypeDef[] = [
     properties: [
       num('throughput', 'Throughput', 't/h', sensor({ bar: { max: 2400 }, levelFn: 'conveyor.throughputLevel', cardOrder: 1 })),
       num('beltSpeed', 'Belt speed', 'm/s', sensor({ decimals: 1, cardOrder: 2 })),
-      num('driveLoad', 'Drive load', '%', { derive: 'conveyor.driveLoad', systemOfRecord: 'derived', cardOrder: 3 }),
+      num('driveLoad', 'Drive load', '%', { derive: 'conveyor.driveLoad', inputs: ['throughput'], systemOfRecord: 'derived', cardOrder: 3 }),
       num('chuteFill', 'Chute fill', '%', sensor({ displayScale: 100, bar: { max: 1 }, thresholds: { warn: 0.6, alarm: 0.85 }, cardOrder: 4 })),
       prop('chuteBlocked', 'Chute blocked', 'boolean', sensor()),
       num('idlerTemp', 'Idler temp max', '°C', sensor({ cardOrder: 5 })),
@@ -405,13 +405,13 @@ const objectTypes: ObjectTypeDef[] = [
       num('tonnes', 'Inventory', 't', sensor({ bar: { max: 'capacity' }, cardOrder: 1 })),
       num('capacity', 'Capacity', 't', erp()),
       prop('hotspots', 'Thermal hotspots', 'json', sensor({ description: 'Hotspot positions (angle, radius fraction) and temperatures from thermal cameras' })),
-      num('maxTemp', 'Max surface temp', '°C', { derive: 'stockpile.maxTemp', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 2 }),
-      num('hotspot1', 'Hotspot H1', '°C', { derive: 'stockpile.hotspot1', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 3 }),
-      num('hotspot2', 'Hotspot H2', '°C', { derive: 'stockpile.hotspot2', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 4 }),
-      num('hotspot3', 'Hotspot H3', '°C', { derive: 'stockpile.hotspot3', systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 5 }),
+      num('maxTemp', 'Max surface temp', '°C', { derive: 'stockpile.maxTemp', inputs: ['hotspots'], systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 2 }),
+      num('hotspot1', 'Hotspot H1', '°C', { derive: 'stockpile.hotspot1', inputs: ['hotspots'], systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 3 }),
+      num('hotspot2', 'Hotspot H2', '°C', { derive: 'stockpile.hotspot2', inputs: ['hotspots'], systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 4 }),
+      num('hotspot3', 'Hotspot H3', '°C', { derive: 'stockpile.hotspot3', inputs: ['hotspots'], systemOfRecord: 'derived', decimals: 1, thresholds: { warn: 55, alarm: 65 }, cardOrder: 5 }),
       num('daysInStorage', 'Days in storage', '', { cardOrder: 6 }),
       prop('thermalState', 'Thermal state', 'enum', {
-        derive: 'stockpile.thermalState',
+        derive: 'stockpile.thermalState', inputs: ['hotspots'],
         systemOfRecord: 'derived',
         enum: [
           { value: 'normal', label: 'Normal', level: 'ok' },
@@ -419,7 +419,7 @@ const objectTypes: ObjectTypeDef[] = [
           { value: 'self-heating', label: 'SELF-HEATING', level: 'alarm' },
         ],
       }),
-      num('health', 'Health', '%', { derive: 'stockpile.health', systemOfRecord: 'derived' }),
+      num('health', 'Health', '%', { derive: 'stockpile.health', inputs: ['hotspots'], systemOfRecord: 'derived' }),
     ],
   },
   {
@@ -453,7 +453,7 @@ const objectTypes: ObjectTypeDef[] = [
       num('draft', 'Draft', 'm', sensor({ decimals: 2, thresholds: { warn: 4.7, alarm: 5.0 }, cardOrder: 2 })),
       num('trim', 'Trim (bow +)', 'm', sensor({ decimals: 2, levelFn: 'barge.trimLevel', cardOrder: 3 })),
       num('loadRate', 'Load rate', 't/h', sensor({ cardOrder: 4 })),
-      num('etaFull', 'ETA full', 'min', { derive: 'barge.etaFull', systemOfRecord: 'derived', cardOrder: 5 }),
+      num('etaFull', 'ETA full', 'min', { derive: 'barge.etaFull', inputs: ['active', 'capacity', 'tonnes', 'loadRate'], systemOfRecord: 'derived', cardOrder: 5 }),
       str('loader', 'Loaded by', { systemOfRecord: 'platform' }),
       ...NET_DEVICE_PROPS,
     ],

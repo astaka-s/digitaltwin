@@ -1,11 +1,12 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Background, BackgroundVariant, Controls, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react';
+import { Background, BackgroundVariant, Controls, getViewportForBounds, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { toPng } from 'html-to-image';
 import type { PropertyKind } from '@platform/contracts';
 import { KIND_LABELS } from '@platform/runtime';
 import { Icon, useTheme } from '@platform/ui';
 import { isLive, useStudio, useWorking } from '../state/studio';
-import { buildSchema, CARD_HEAD, CARD_W, FOOT_H, LAYER_LABEL, layoutSchema, neighbours, ROW_H, SECTION_H, searchSchema, type Layer, type SchemaCard, type SchemaHit, type SchemaRow } from '../lib/schema';
+import { buildSchema, cardHeight, CARD_HEAD, CARD_W, DEFAULT_LAYERS, FOOT_H, LAYER_LABEL, LAYERS, layoutSchema, neighbours, ROW_H, SECTION_H, searchSchema, type Layer, type SchemaCard, type SchemaHit, type SchemaRow } from '../lib/schema';
 
 /**
  * Atlas › Diagram: every twin type as a table card (attributes, telemetry,
@@ -17,9 +18,18 @@ import { buildSchema, CARD_HEAD, CARD_W, FOOT_H, LAYER_LABEL, layoutSchema, neig
 
 const POS_KEY = 'studio.diagram.positions';
 const OPEN_KEY = 'studio.diagram.expanded';
-const LAYERS: Layer[] = ['relations', 'kits', 'inherits'];
-const SECTION_TITLE: Record<PropertyKind | 'slot', string> = { ...KIND_LABELS, slot: 'Parts' } as Record<PropertyKind | 'slot', string>;
-const EDGE_COLOR: Record<Layer, string> = { relations: '#8b93a1', kits: '#c98a2b', inherits: '#566070' };
+type Section = PropertyKind | 'slot' | 'kpi' | 'rule' | 'stream';
+const SECTION_TITLE: Record<Section, string> = { ...KIND_LABELS, slot: 'Parts', kpi: 'KPIs', rule: 'Rules', stream: 'Streams' };
+const EDGE_COLOR: Record<Layer, string> = { relations: '#8b93a1', kits: '#c98a2b', calc: '#7c9cff', kpis: '#d4b44a', rules: '#e0705a', sources: '#4fa3a5', inherits: '#566070' };
+const DASH: Partial<Record<Layer, string>> = { kits: '6 4', calc: '3 3', sources: '8 3', inherits: '2 4' };
+const CARD_ICON: Record<string, string> = { kit: 'layers', interface: 'copy', kpis: 'gauge', rules: 'bell', source: 'database' };
+const CARD_KIND: Record<string, string> = { type: 'Twin type', kit: 'Kit', interface: 'Shared properties', kpis: 'KPIs', rules: 'Alert rules', source: 'Source' };
+/** A value as a short text for a row. */
+const short = (v: unknown, unit?: string) => {
+  if (v === undefined || v === null || v === '') return undefined;
+  const t = typeof v === 'number' ? (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Math.round(v * 100) / 100)) : typeof v === 'boolean' ? (v ? 'yes' : 'no') : Array.isArray(v) ? `[${v.length}]` : typeof v === 'object' ? '{…}' : String(v);
+  return `${t.length > 14 ? `${t.slice(0, 13)}…` : t}${unit && typeof v === 'number' ? ` ${unit}` : ''}`;
+};
 const LIT = '#2dd4bf';
 /** The areas the page opens on: the whole model at once is too small to read. */
 const FIRST_VIEW = ['Vehicles', 'Devices'];
@@ -35,6 +45,7 @@ interface DiagramCtx {
   matches: Map<string, Set<string>> | null;
   live: boolean;
   samples: Record<string, Record<string, unknown> | undefined>;
+  values: boolean;
   counts: Record<string, number>;
   pick: (f: Focus) => void;
   open: (card: string, row?: string) => void;
@@ -65,13 +76,16 @@ const AreaBox = memo(function AreaBox({ data }: NodeProps<AreaNode>) {
 });
 
 function RowLine({ card, r }: { card: SchemaCard; r: SchemaRow }) {
-  const { focus, matches, live, samples, pick, open } = useContext(Ctx);
+  const { focus, matches, live, samples, values, pick, open } = useContext(Ctx);
   const sel = focus?.card === card.id && focus.row === r.key;
   const hit = matches?.get(card.id)?.has(r.key);
   const sample = card.kind === 'type' ? samples[card.ref] : undefined;
   const fed = r.kind === 'telemetry' && live ? sample?.[r.key] !== undefined : undefined;
+  const value = values && live && sample && r.kind !== 'id' ? (r.kind === 'calculated' ? short((sample.__calc as Record<string, unknown> | undefined)?.[r.key], r.unit) : short(sample[r.key], r.unit)) : undefined;
   const tip = [
-    r.kind === 'slot' ? `Part: ${r.type}${r.required ? ' (required)' : ''}` : `${r.kind === 'id' ? 'Object id' : SECTION_TITLE[r.kind]} · ${r.type ?? ''}${r.unit ? ` · ${r.unit}` : ''}`,
+    r.kind === 'slot' ? `Part: ${r.type}${r.required ? ' (required)' : ''}` : r.kind === 'kpi' || r.kind === 'rule' || r.kind === 'stream' ? `${SECTION_TITLE[r.kind].replace(/s$/, '')}: ${r.detail ?? ''}${r.unit ? ` · ${r.unit}` : ''}` : `${r.kind === 'id' ? 'Object id' : SECTION_TITLE[r.kind]} · ${r.type ?? ''}${r.unit ? ` · ${r.unit}` : ''}`,
+    r.inputs?.length ? `Worked out from ${r.inputs.join(', ')}` : '',
+    value !== undefined ? `Now (${String(sample?.__id ?? '')}): ${value}` : '',
     r.identifier && r.kind !== 'id' ? 'Identifier: finds the object by this value' : '',
     r.required && r.kind === 'attribute' ? 'Required' : '',
     r.fedBy?.length ? `Fed by ${r.fedBy.join(', ')}` : r.kind === 'telemetry' ? 'No source feeds it yet' : '',
@@ -105,6 +119,12 @@ function RowLine({ card, r }: { card: SchemaCard; r: SchemaRow }) {
           <Icon name="link" className="h-3 w-3 text-ink-400" />
         ) : r.kind === 'slot' ? (
           <Icon name="chip" className="h-3 w-3 text-ink-400" />
+        ) : r.kind === 'kpi' ? (
+          <Icon name="gauge" className="h-3 w-3 text-ink-400" />
+        ) : r.kind === 'rule' ? (
+          <Icon name="bell" className={`h-3 w-3 ${r.unit === 'critical' ? 'text-alarm' : r.unit === 'warning' ? 'text-warn' : 'text-ink-400'}`} />
+        ) : r.kind === 'stream' ? (
+          <Icon name="wave" className="h-3 w-3 text-ink-400" />
         ) : (
           <span className="h-1 w-1 rounded-full bg-ink-500" />
         )}
@@ -112,8 +132,9 @@ function RowLine({ card, r }: { card: SchemaCard; r: SchemaRow }) {
       <span className={`truncate ${r.kind === 'id' ? 'font-mono text-ink-200' : 'text-ink-100'}`}>{r.label}</span>
       {r.required && r.kind === 'attribute' && <span className="text-[9.5px] text-ink-400">req</span>}
       {r.required && r.kind === 'slot' && <span className="text-[9.5px] text-ink-400">req</span>}
-      <span className="ml-auto truncate pl-2 font-mono text-[10px] text-ink-400">{r.kind === 'slot' ? r.type : r.ref ? `→ ${r.ref}` : (r.unit ?? r.type)}</span>
+      <span className={`ml-auto truncate pl-2 font-mono text-[10px] ${value !== undefined ? 'text-ink-100' : 'text-ink-400'}`}>{value ?? (r.kind === 'slot' ? r.type : r.ref ? `→ ${r.ref}` : r.kind === 'rule' ? r.detail : (r.unit ?? r.type))}</span>
       <Handle type="source" id={`s:${r.key}`} position={Position.Right} className="!h-1.5 !w-1.5 !min-w-0 !border-0 !bg-ink-500" isConnectable={false} />
+      {r.kind === 'calculated' && <Handle type="target" id={`c:${r.key}`} position={Position.Right} className="!h-1.5 !w-1.5 !min-w-0 !border-0 !bg-[#7c9cff]" isConnectable={false} />}
     </div>
   );
 }
@@ -137,15 +158,15 @@ const CardBox = memo(function CardBox({ data }: NodeProps<CardNode>) {
     <div
       className={`overflow-hidden rounded-lg border bg-ink-900 shadow-lg transition-opacity ${sel ? 'border-[#2dd4bf]' : card.kind === 'type' ? 'border-ink-600' : 'border-dashed border-ink-500'} ${dim ? 'opacity-25' : ''}`}
       style={{ width: CARD_W }}
-      aria-label={`${card.kind === 'type' ? 'Twin type' : card.kind === 'kit' ? 'Kit' : 'Shared properties'} ${card.label}`}
+      aria-label={`${CARD_KIND[card.kind]} ${card.label}`}
     >
       <div className={`relative flex items-center gap-2 border-b border-ink-700 px-3 ${card.kind === 'type' ? 'bg-ink-800' : 'bg-ink-850'}`} style={{ height: CARD_HEAD }} onClick={(e) => (e.stopPropagation(), pick({ card: card.id }))}>
         <Handle type="target" id="t:__h" position={Position.Left} className="!h-1.5 !w-1.5 !min-w-0 !border-0 !bg-ink-400" isConnectable={false} />
-        <Icon name={card.kind === 'kit' ? 'layers' : card.kind === 'interface' ? 'copy' : (card.icon ?? 'cube')} className="h-4 w-4 shrink-0 text-amber" />
+        <Icon name={CARD_ICON[card.kind] ?? card.icon ?? 'cube'} className="h-4 w-4 shrink-0 text-amber" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[12.5px] font-semibold text-ink-100">{card.label}</div>
           <div className="truncate text-[10px] text-ink-400">
-            {card.kind === 'type' ? `${card.counts.attribute} attr · ${card.counts.telemetry} telemetry · ${card.counts.calculated} calc` : card.kind === 'kit' ? `kit · ${card.rows.length} parts` : 'shared properties'}
+            {card.kind === 'type' ? `${card.counts.attribute} attr · ${card.counts.telemetry} telemetry · ${card.counts.calculated} calc` : card.kind === 'kit' ? `kit · ${card.rows.length} parts` : card.kind === 'interface' ? 'shared properties' : card.kind === 'source' ? `source · ${card.rows.length} stream${card.rows.length === 1 ? '' : 's'}` : `${card.rows.length} ${card.kind === 'kpis' ? 'KPIs' : 'rules'}`}
           </div>
         </div>
         {n !== undefined && live && (
@@ -163,7 +184,7 @@ const CardBox = memo(function CardBox({ data }: NodeProps<CardNode>) {
       {groups.map(([g, rows]) => (
         <div key={g}>
           <div className="flex items-center px-3 text-[9.5px] font-medium uppercase tracking-[0.12em] text-ink-500" style={{ height: SECTION_H }}>
-            {SECTION_TITLE[g as PropertyKind | 'slot']}
+            {SECTION_TITLE[g as Section]}
             {!card.expanded && rows.length < all(g) && <span className="ml-1 normal-case tracking-normal">· {rows.length} of {all(g)}</span>}
           </div>
           {rows.map((r) => (
@@ -196,7 +217,9 @@ function Canvas() {
 
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(load<string[]>(OPEN_KEY, [])));
   const [expandAll, setExpandAll] = useState(false);
-  const [layers, setLayers] = useState<Set<Layer>>(new Set(['relations', 'kits']));
+  const [layers, setLayers] = useState<Set<Layer>>(new Set(DEFAULT_LAYERS));
+  const [values, setValues] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [hiddenAreas, setHiddenAreas] = useState<Set<string>>(new Set());
   const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>(() => load(POS_KEY, {}));
   const [focus, setFocus] = useState<Focus | null>(null);
@@ -208,7 +231,16 @@ function Canvas() {
   useEffect(() => localStorage.setItem(OPEN_KEY, JSON.stringify([...expanded])), [expanded]);
   useEffect(() => localStorage.setItem(POS_KEY, JSON.stringify(moved)), [moved]);
 
-  const schema = useMemo(() => buildSchema(def, { expanded, expandAll }), [def, expanded, expandAll]);
+  // The twin type of each object a KPI reads, from the running twin (stable text, so the diagram only rebuilds when it changes).
+  const kpiTypes = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const k of def.kpis) for (const [t, ids] of Object.entries(report?.ids ?? {})) if (ids.includes(k.objectId)) out[k.objectId] = t;
+    return JSON.stringify(out);
+  }, [def.kpis, report?.ids]);
+  const schema = useMemo(() => {
+    const types = JSON.parse(kpiTypes) as Record<string, string>;
+    return buildSchema(def, { expanded, expandAll, typeOfObject: (id) => types[id] });
+  }, [def, expanded, expandAll, kpiTypes]);
   const visibleAreas = useMemo(() => new Set(schema.areas.filter((a) => !hiddenAreas.has(a))), [schema, hiddenAreas]);
   const placed = useMemo(() => layoutSchema(schema, visibleAreas), [schema, visibleAreas]);
   const hits = useMemo(() => searchSchema(schema, q, 400), [schema, q]);
@@ -248,7 +280,7 @@ function Canvas() {
           source: e.from,
           target: e.to,
           sourceHandle: rowShown(e.from, e.fromRow) ? `s:${e.fromRow}` : 's:__h',
-          targetHandle: rowShown(e.to, e.toRow) ? `t:${e.toRow}` : 't:__h',
+          targetHandle: e.layer === 'calc' ? `c:${e.toRow}` : rowShown(e.to, e.toRow) ? `t:${e.toRow}` : 't:__h',
           type: 'smoothstep',
           label: on || e.layer === 'relations' ? e.label : undefined,
           labelStyle: { fill: on ? LIT : '#a3abb8', fontSize: 10.5 },
@@ -256,7 +288,7 @@ function Canvas() {
           labelBgPadding: [4, 2],
           markerStart: e.fromEnd ? `cf-${e.fromEnd}${on ? '-lit' : ''}` : undefined,
           markerEnd: e.toEnd ? `cf-${e.toEnd}${on ? '-lit' : ''}` : undefined,
-          style: { stroke: color, strokeWidth: on ? 2 : 1.3, strokeDasharray: e.layer === 'kits' ? '6 4' : e.layer === 'inherits' ? '2 4' : undefined, opacity: off ? 0.12 : 1 },
+          style: { stroke: color, strokeWidth: on ? 2 : 1.3, strokeDasharray: DASH[e.layer], opacity: off ? 0.12 : 1 },
           zIndex: on ? 5 : 0,
         };
       });
@@ -276,6 +308,37 @@ function Canvas() {
       return n;
     });
 
+  const exportPng = async () => {
+    // Every card must be drawn (off-screen ones are skipped while browsing) and measured first.
+    setExporting(true);
+    await new Promise((r) => setTimeout(r, 600));
+    const el = document.querySelector<HTMLElement>('.diagram-canvas .react-flow__viewport');
+    if (!el) return setExporting(false);
+    // The drawing's extent from the layout (and any card moved by hand).
+    const boxes = [
+      ...placed.areas.map((x) => ({ x: x.x, y: x.y, w: x.w, h: x.h })),
+      ...schema.cards.filter((c) => placed.cards[c.id]).map((c) => ({ ...(moved[c.id] ?? placed.cards[c.id]), w: CARD_W, h: cardHeight(c) })),
+    ];
+    const x0 = Math.min(...boxes.map((x) => x.x));
+    const y0 = Math.min(...boxes.map((x) => x.y));
+    const b = { x: x0, y: y0, width: Math.max(...boxes.map((x) => x.x + x.w)) - x0, height: Math.max(...boxes.map((x) => x.y + x.h)) - y0 };
+    const w = Math.min(8000, Math.ceil(b.width + 80));
+    const h = Math.min(8000, Math.ceil(b.height + 80));
+    const vp = getViewportForBounds(b, w, h, 0.05, 2, 0.02);
+    const url = await toPng(el, {
+      pixelRatio: 1,
+      backgroundColor: getComputedStyle(document.body).backgroundColor,
+      width: w,
+      height: h,
+      style: { width: `${w}px`, height: `${h}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
+    });
+    setExporting(false);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(def.name ?? 'twin').replace(/[^\w-]+/g, '-')}-diagram.png`;
+    a.click();
+  };
+
   const goTo = (h: SchemaHit) => {
     const card = schema.cards.find((c) => c.id === h.card);
     if (!card) return;
@@ -283,8 +346,13 @@ function Canvas() {
     if (h.row && !card.shown.some((r) => r.key === h.row)) setExpanded((s) => new Set([...s, card.id]));
     setFocus({ card: h.card, row: h.row });
     setShowHits(false);
-    // After the card has its new size and place.
-    setTimeout(() => rf.fitView({ nodes: [{ id: h.card }], duration: 450, maxZoom: 1.15, padding: 0.5 }), 60);
+    // Centre on it from the layout (cards off screen are not drawn yet, so they cannot be measured).
+    const at = moved[h.card] ?? placed.cards[h.card];
+    if (at) {
+      const i = h.row ? Math.max(0, card.rows.findIndex((r) => r.key === h.row)) : 0;
+      const y = at.y + CARD_HEAD + (h.row ? i * ROW_H + SECTION_H * 2 : 120);
+      setTimeout(() => rf.setCenter(at.x + CARD_W / 2, y, { zoom: 1, duration: 450 }), 60);
+    }
   };
 
   const ctx: DiagramCtx = {
@@ -292,7 +360,8 @@ function Canvas() {
     lit: near?.cards ?? null,
     matches: focus ? null : matches,
     live,
-    samples: Object.fromEntries(Object.entries(report?.samples ?? {}).map(([t, s]) => [t, s.props])),
+    samples: Object.fromEntries(Object.entries(report?.samples ?? {}).map(([t, s]) => [t, { ...s.props, __calc: s.calc, __id: s.id }])),
+    values,
     counts: report?.counts ?? {},
     pick: setFocus,
     open: (card, row) => {
@@ -377,12 +446,19 @@ function Canvas() {
                   })
                 }
               />
-              <span className="inline-block w-4 border-t-2" style={{ borderColor: EDGE_COLOR[l], borderStyle: l === 'kits' ? 'dashed' : l === 'inherits' ? 'dotted' : 'solid' }} />
+              <span className="inline-block w-4 border-t-2" style={{ borderColor: EDGE_COLOR[l], borderStyle: DASH[l] ? (l === 'inherits' || l === 'calc' ? 'dotted' : 'dashed') : 'solid' }} />
               {LAYER_LABEL[l]}
             </label>
           ))}
           <span className="ml-auto flex items-center gap-1.5">
             {!live && <span className="mr-2 text-[11px] text-ink-500" title="With Vision open, cards show how many objects each type has, and a green dot on each reading that is arriving.">Open Vision for live counts</span>}
+            <label className="mr-1 flex cursor-pointer items-center gap-1.5 text-[11.5px] text-ink-300" title="Show the latest value of each property (from one object of the type) in place of its unit">
+              <input type="checkbox" checked={values} onChange={() => setValues((x) => !x)} disabled={!live} />
+              Values
+            </label>
+            <button className="rounded-md px-2 py-1 text-[11.5px] text-ink-300 hover:bg-ink-800 disabled:opacity-50" onClick={exportPng} disabled={exporting} title="Save the diagram as it is drawn now (all shown cards) as a PNG">
+              {exporting ? 'Saving…' : 'PNG'}
+            </button>
             <button className="rounded-md px-2 py-1 text-[11.5px] text-ink-300 hover:bg-ink-800" onClick={() => (setExpandAll((x) => !x), setExpanded(new Set()))}>
               {expandAll ? 'Fold all' : 'Show every property'}
             </button>
@@ -424,7 +500,7 @@ function Canvas() {
             </button>
           )}
         </div>
-        <div className="relative min-h-0 flex-1" aria-label="Diagram canvas">
+        <div className="diagram-canvas relative min-h-0 flex-1" aria-label="Diagram canvas">
           <svg className="absolute h-0 w-0" aria-hidden>
             <defs>
               {[false, true].map((lit) => (
@@ -454,7 +530,7 @@ function Canvas() {
             fitView
             fitViewOptions={{ padding: 0.06, nodes: schema.cards.filter((c) => FIRST_VIEW.includes(c.area)).map((c) => ({ id: c.id })) }}
             proOptions={{ hideAttribution: true }}
-            onlyRenderVisibleElements
+            onlyRenderVisibleElements={!exporting}
           >
             <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--color-ink-600)" />
             <Controls showInteractive={false} position="bottom-right" />
@@ -472,14 +548,18 @@ function Canvas() {
 }
 
 function FocusPanel({ card, row, schemaEdges, cards, onOpen, onClose }: { card: SchemaCard; row?: SchemaRow; schemaEdges: ReturnType<typeof buildSchema>['edges']; cards: SchemaCard[]; onOpen: () => void; onClose: () => void }) {
-  const name = (id: string) => cards.find((c) => c.id === id)?.label ?? id;
+  const name = (id: string, row: string) => {
+    const c = cards.find((x) => x.id === id);
+    const r = row !== 'id' ? c?.rows.find((x) => x.key === row) : undefined;
+    return `${c?.label ?? id}${r ? ` · ${r.label}` : ''}`;
+  };
   return (
     <div className="w-[340px] rounded-lg border border-ink-700 bg-ink-900/95 p-3 text-[12px] shadow-2xl" aria-label="Selected in the diagram">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{row ? `${card.label} › ${row.label}` : card.label}</div>
           <div className="text-[11px] text-ink-400">
-            {row ? (row.kind === 'id' ? 'Object id' : row.kind === 'slot' ? `Part: ${row.type}` : `${SECTION_TITLE[row.kind]} · ${row.type}${row.unit ? ` · ${row.unit}` : ''}`) : card.kind === 'type' ? `Twin type · ${card.area}` : card.kind === 'kit' ? 'Kit' : 'Shared properties'}
+            {row ? (row.kind === 'id' ? 'Object id' : row.kind === 'slot' ? `Part: ${row.type}` : row.detail ? `${SECTION_TITLE[row.kind].replace(/s$/, '')} · ${row.detail}` : `${SECTION_TITLE[row.kind]} · ${row.type}${row.unit ? ` · ${row.unit}` : ''}`) : `${CARD_KIND[card.kind]} · ${card.area}`}
           </div>
         </div>
         <button onClick={onClose} className="text-ink-400 hover:text-ink-100" aria-label="Clear selection">
@@ -488,13 +568,13 @@ function FocusPanel({ card, row, schemaEdges, cards, onOpen, onClose }: { card: 
       </div>
       {!row && card.description && <p className="mt-1.5 text-[11.5px] text-ink-300">{card.description}</p>}
       {row?.fedBy && <p className="mt-1.5 text-[11.5px] text-ink-300">{row.fedBy.length ? `Fed by ${row.fedBy.join(', ')}` : 'No source feeds it yet.'}</p>}
-      {row?.fn && <p className="mt-1.5 text-[11.5px] text-ink-300">Worked out by {row.fn}</p>}
+      {row?.fn && <p className="mt-1.5 text-[11.5px] text-ink-300">Worked out by {row.fn}{row.inputs?.length ? ` from ${row.inputs.join(', ')}` : ''}</p>}
       {row?.kind === 'slot' && row.unit && <p className="mt-1.5 text-[11.5px] text-ink-300">{row.unit}</p>}
       {schemaEdges.length > 0 && (
         <ul className="mt-2 max-h-[180px] space-y-0.5 overflow-y-auto border-t border-ink-800 pt-2 scroll-thin">
           {schemaEdges.map((e) => (
             <li key={e.id} className="truncate text-[11.5px] text-ink-300">
-              {name(e.from)} <span className="text-ink-500">{e.fromEnd ? `(${e.fromEnd})` : ''}</span> <span className="text-[#2dd4bf]">{e.label}</span> {name(e.to)} <span className="text-ink-500">{e.toEnd ? `(${e.toEnd})` : ''}</span>
+              {name(e.from, e.fromRow)} <span className="text-ink-500">{e.fromEnd ? `(${e.fromEnd})` : ''}</span> <span className="text-[#2dd4bf]">{e.label}</span> {name(e.to, e.toRow)} <span className="text-ink-500">{e.toEnd ? `(${e.toEnd})` : ''}</span>
             </li>
           ))}
         </ul>

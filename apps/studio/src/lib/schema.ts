@@ -8,14 +8,14 @@ import { propertyKind } from '@platform/runtime';
  * parts and what a type inherits. Pure: the canvas draws what this returns.
  */
 
-export type CardKind = 'type' | 'interface' | 'kit';
-export type Layer = 'relations' | 'kits' | 'inherits';
+export type CardKind = 'type' | 'interface' | 'kit' | 'kpis' | 'rules' | 'source';
+export type Layer = 'relations' | 'kits' | 'calc' | 'kpis' | 'rules' | 'sources' | 'inherits';
 
 export interface SchemaRow {
   /** Handle key: the property id, "id" for the object id, or a kit slot. */
   key: string;
   label: string;
-  kind: PropertyKind | 'id' | 'slot';
+  kind: PropertyKind | 'id' | 'slot' | 'kpi' | 'rule' | 'stream';
   type?: string;
   unit?: string;
   identifier?: boolean;
@@ -28,6 +28,10 @@ export interface SchemaRow {
   fn?: string;
   /** Kit slot: the part's twin type. */
   part?: string;
+  /** Calculated: the properties it is worked out from. */
+  inputs?: string[];
+  /** Rule: its condition. KPI: what it shows. Stream: its id. */
+  detail?: string;
 }
 
 export interface SchemaCard {
@@ -57,6 +61,8 @@ export interface SchemaEdge {
   /** Relation ends (crow's foot): many or one at each end. */
   fromEnd?: 'one' | 'many';
   toEnd?: 'one' | 'many';
+  /** Source lines: the properties of the target the stream fills (a property row lights them). */
+  props?: string[];
 }
 
 export interface Schema {
@@ -65,10 +71,14 @@ export interface Schema {
   areas: string[];
 }
 
-export const LAYER_LABEL: Record<Layer, string> = { relations: 'Relations', kits: 'Kits and parts', inherits: 'Shared properties' };
+export const LAYER_LABEL: Record<Layer, string> = { relations: 'Relations', kits: 'Kits and parts', calc: 'Calculations', kpis: 'KPIs', rules: 'Rules', sources: 'Sources', inherits: 'Shared properties' };
+export const LAYERS: Layer[] = ['relations', 'kits', 'calc', 'kpis', 'rules', 'sources', 'inherits'];
+/** Layers drawn when the page opens. */
+export const DEFAULT_LAYERS: Layer[] = ['relations', 'kits', 'calc', 'kpis', 'rules'];
 
 /** Area order on the canvas: where the operation's data starts, to where it ends. */
-const AREA_ORDER = ['Site', 'Vehicles', 'Devices', 'Plant', 'Storage', 'Port', 'Site services', 'Cameras', 'Network', 'Shared', 'Other'];
+const AREA_ORDER = ['Sources', 'Site', 'Vehicles', 'Devices', 'Plant', 'Storage', 'Port', 'Site services', 'Cameras', 'Network', 'Shared', 'KPIs and rules', 'Other'];
+const OUT_AREA = 'KPIs and rules';
 export const areaOf = (t: ObjectTypeDef) => t.category ?? 'Other';
 
 export const cardId = (kind: CardKind, ref: string) => `${kind}:${ref}`;
@@ -93,16 +103,18 @@ function propRow(def: PackageDef, t: ObjectTypeDef | undefined, p: PropertyDef, 
     ref: rel?.to,
     fedBy,
     fn: p.derive,
+    inputs: p.derive ? p.inputs : undefined,
   };
 }
 
 const ID_ROW: SchemaRow = { key: 'id', label: 'id', kind: 'id', type: 'string', identifier: true };
-const KIND_ORDER: Record<string, number> = { id: 0, attribute: 1, telemetry: 2, calculated: 3, slot: 4 };
+const KIND_ORDER: Record<string, number> = { id: 0, attribute: 1, telemetry: 2, calculated: 3, slot: 4, kpi: 5, rule: 5, stream: 5 };
 
-export function buildSchema(def: PackageDef, opts: { expanded?: Set<string>; expandAll?: boolean } = {}): Schema {
+export function buildSchema(def: PackageDef, opts: { expanded?: Set<string>; expandAll?: boolean; typeOfObject?: (id: string) => string | undefined } = {}): Schema {
   const cards: SchemaCard[] = [];
   const edges: SchemaEdge[] = [];
   const isOpen = (id: string) => !!opts.expandAll || !!opts.expanded?.has(id);
+  const none = { attribute: 0, telemetry: 0, calculated: 0 };
   const counts = (rows: SchemaRow[]) => ({
     attribute: rows.filter((r) => r.kind === 'attribute').length,
     telemetry: rows.filter((r) => r.kind === 'telemetry').length,
@@ -159,6 +171,49 @@ export function buildSchema(def: PackageDef, opts: { expanded?: Set<string>; exp
   for (const t of def.objectTypes)
     for (const i of t.interfaces ?? []) if (def.interfaces.some((x) => x.id === i)) edges.push({ id: `inh:${t.id}:${i}`, layer: 'inherits', from: cardId('type', t.id), fromRow: 'id', to: cardId('interface', i), toRow: 'id', label: 'has' });
 
+  // KPIs: each reads a property of one object (and maybe its plan, or an expression over its values).
+  const kpiType = (id: string) => opts.typeOfObject?.(id) ?? def.objects?.find((o) => o.id === id)?.type ?? def.objectTypes.find((t) => t.id === id.toLowerCase())?.id;
+  if (def.kpis.length) {
+    const id = 'kpis:all';
+    const rows: SchemaRow[] = def.kpis.map((k) => ({ key: k.id, label: k.label, kind: 'kpi', unit: k.unit, detail: `${k.objectId} · ${k.valueExpr ?? k.property}` }));
+    cards.push({ id, kind: 'kpis', ref: 'kpis', label: 'KPI bar', area: OUT_AREA, description: 'The KPIs at the top of Vision, each read from one object.', rows, shown: rows, counts: none, expanded: true });
+    for (const k of def.kpis) {
+      const t = kpiType(k.objectId);
+      const tc = t ? cardId('type', t) : null;
+      const type = def.objectTypes.find((x) => x.id === t);
+      if (!tc || !type) continue;
+      const reads = new Set([k.property, ...(typeof k.plan === 'string' ? [k.plan] : []), ...namesIn(k.valueExpr ?? '', type.properties.map((p) => p.id))]);
+      for (const prop of reads) if (type.properties.some((p) => p.id === prop)) edges.push({ id: `kpi:${k.id}:${prop}`, layer: 'kpis', from: tc, fromRow: prop, to: id, toRow: k.id, label: prop === k.plan ? 'plan' : 'shows' });
+    }
+  }
+
+  // Rules: what each watches (the properties its condition names), and the alerts it opens.
+  if (def.rules.length) {
+    const id = 'rules:all';
+    const rows: SchemaRow[] = def.rules.map((r) => ({ key: r.id, label: r.label, kind: 'rule', unit: r.severity, detail: r.when }));
+    cards.push({ id, kind: 'rules', ref: 'rules', label: 'Alert rules', area: OUT_AREA, description: 'Conditions on objects that open an alert.', rows, shown: rows, counts: none, expanded: true });
+    for (const r of def.rules) {
+      const on = endCard(def, r.objectType);
+      if (!on) continue;
+      const props = on.startsWith('type:') ? (def.objectTypes.find((t) => t.id === r.objectType)?.properties.map((p) => p.id) ?? []) : (def.interfaces.find((i) => i.id === r.objectType)?.properties ?? []);
+      for (const prop of namesIn(r.when, props)) edges.push({ id: `rule:${r.id}:${prop}`, layer: 'rules', from: on, fromRow: prop, to: id, toRow: r.id, label: 'watched by' });
+    }
+    if (def.objectTypes.some((t) => t.id === 'alert')) edges.push({ id: 'rules:alerts', layer: 'rules', from: id, fromRow: 'id', to: cardId('type', 'alert'), toRow: 'id', label: 'opens' });
+  }
+
+  // Sources: each stream to the twin types its pipelines fill.
+  for (const src of def.sources) {
+    const maps = def.mappings.filter((m) => m.source === src.id);
+    if (!maps.length) continue;
+    const id = cardId('source', src.id);
+    const rows: SchemaRow[] = src.streams.filter((st) => maps.some((m) => m.stream === st.id)).map((st) => ({ key: st.id, label: st.label, kind: 'stream', detail: st.id, unit: st.rateHz ? `${st.rateHz} Hz` : undefined }));
+    cards.push({ id, kind: 'source', ref: src.id, label: src.label, area: 'Sources', description: [src.owner, src.location].filter(Boolean).join(' · ') || undefined, rows, shown: rows, counts: none, expanded: true });
+    for (const m of maps) {
+      const to = endCard(def, m.objectType);
+      if (to && rows.some((r) => r.key === m.stream)) edges.push({ id: `src:${m.id}`, layer: 'sources', from: id, fromRow: m.stream, to, toRow: 'id', label: 'feeds', props: m.fields.map((f) => f.property) });
+    }
+  }
+
   // Folded cards still show the rows their lines start or end on.
   for (const c of cards) {
     if (c.expanded) continue;
@@ -166,9 +221,25 @@ export function buildSchema(def: PackageDef, opts: { expanded?: Set<string>; exp
     c.shown = c.rows.filter((r) => c.shown.includes(r) || need.has(r.key));
   }
 
+  // Calculations: from the inputs to the value, on cards open enough to show both.
+  for (const c of cards) {
+    for (const r of c.rows) {
+      for (const inp of r.inputs ?? []) {
+        if (!c.shown.some((x) => x.key === inp) || !c.shown.some((x) => x.key === r.key)) continue;
+        edges.push({ id: `calc:${c.ref}:${r.key}:${inp}`, layer: 'calc', from: c.id, fromRow: inp, to: c.id, toRow: r.key, label: 'worked into' });
+      }
+    }
+  }
+
   const present = new Set(cards.map((c) => c.area));
   const areas = [...AREA_ORDER.filter((a) => present.has(a)), ...[...present].filter((a) => !AREA_ORDER.includes(a))];
   return { cards, edges, areas };
+}
+
+/** Property ids named in an expression, e.g. "status != 'down' && rssiDbm < -68" → status, rssiDbm. */
+export function namesIn(expr: string, known: string[]) {
+  const words = new Set(expr.replace(/(['"]).*?\1/g, ' ').match(/[A-Za-z_][\w]*/g) ?? []);
+  return known.filter((k) => words.has(k));
 }
 
 /** What a kit slot connects to, as short text: "depends on router (data)". */
@@ -209,15 +280,15 @@ export function searchSchema(s: Schema, query: string, limit = 14): SchemaHit[] 
     return 30;
   };
   const hits: SchemaHit[] = [];
-  const KIND_NAME: Record<CardKind, string> = { type: 'twin type', interface: 'shared properties', kit: 'kit' };
+  const KIND_NAME: Record<CardKind, string> = { type: 'twin type', interface: 'shared properties', kit: 'kit', kpis: 'KPIs', rules: 'rules', source: 'source' };
   for (const c of s.cards) {
     const sc = score([c.label, c.ref, c.area, c.description ?? '']);
     if (sc) hits.push({ card: c.id, text: c.label, detail: `${KIND_NAME[c.kind]} · ${c.area}`, score: sc + 5 });
     for (const r of c.rows) {
       if (r.kind === 'id') continue;
-      const rs = score([r.label, r.key, r.kind, r.unit ?? '', r.part ?? '', ...(r.fedBy ?? []), r.fn ?? '']);
+      const rs = score([r.label, r.key, r.kind, r.unit ?? '', r.part ?? '', ...(r.fedBy ?? []), r.fn ?? '', r.detail ?? '']);
       if (!rs) continue;
-      const detail = [r.kind === 'slot' ? `part · ${r.type}` : r.kind, r.unit && r.kind !== 'slot' ? r.unit : '', r.fedBy?.length ? `fed by ${r.fedBy.join(', ')}` : ''].filter(Boolean).join(' · ');
+      const detail = [r.kind === 'slot' ? `part · ${r.type}` : r.kind, r.detail ?? '', r.unit && r.kind !== 'slot' ? r.unit : '', r.fedBy?.length ? `fed by ${r.fedBy.join(', ')}` : ''].filter(Boolean).join(' · ');
       hits.push({ card: c.id, row: r.key, text: `${c.label} › ${r.label}`, detail, score: rs });
     }
   }
@@ -288,6 +359,6 @@ export function layoutSchema(s: Schema, visibleAreas: Set<string> = new Set(s.ar
 
 /** Cards and lines connected to a card (or one of its rows), for highlighting. */
 export function neighbours(s: Schema, card: string, row?: string, layers?: Set<Layer>) {
-  const lit = s.edges.filter((e) => (!layers || layers.has(e.layer)) && ((e.from === card && (!row || e.fromRow === row)) || (e.to === card && (!row || e.toRow === row))));
+  const lit = s.edges.filter((e) => (!layers || layers.has(e.layer)) && ((e.from === card && (!row || e.fromRow === row)) || (e.to === card && (!row || e.toRow === row || !!e.props?.includes(row)))));
   return { edges: new Set(lit.map((e) => e.id)), cards: new Set([card, ...lit.flatMap((e) => [e.from, e.to])]) };
 }

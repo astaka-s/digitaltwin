@@ -51,6 +51,8 @@ export interface PropertyDef {
   displayScale?: number;
   /** Computed from other properties by a package function. */
   derive?: string;
+  /** Calculated: the properties of the same object it is worked out from (for lineage). */
+  inputs?: string[];
   systemOfRecord?: SystemOfRecord;
   /** Attribute, telemetry or calculated. Absent: follows `derive` and `systemOfRecord` (see propertyKind). */
   kind?: PropertyKind;

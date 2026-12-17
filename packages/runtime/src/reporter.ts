@@ -24,7 +24,7 @@ export interface RuntimeReport {
   sources: SourceStatus[];
   counts: Record<string, number>;
   /** One object per type: id and properties (JSON-safe), for previews. */
-  samples: Record<string, { id: string; props: Record<string, unknown> }>;
+  samples: Record<string, { id: string; props: Record<string, unknown>; calc?: Record<string, unknown> }>;
   /** Object ids per type (types with up to 300 objects, not alerts): so the Studio can tell a new id from a taken one. */
   ids?: Record<string, string[]>;
   /** When each of those objects last changed (ms), same types as `ids`. */
@@ -122,6 +122,14 @@ function jsonSafe<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
+const safeRead = (p: Platform, id: string, prop: string) => {
+  try {
+    return p.read(id, prop);
+  } catch {
+    return undefined;
+  }
+};
+
 export function buildReport(p: Platform, workspace: string, runtime: string, watch: string[] = []): RuntimeReport {
   const counts: Record<string, number> = {};
   const samples: RuntimeReport['samples'] = {};
@@ -137,7 +145,12 @@ export function buildReport(p: Platform, workspace: string, runtime: string, wat
     // The most recently updated object of the type is the most useful preview.
     let best = list[0];
     for (const o of list) if (o.updatedAt > best.updatedAt) best = o;
-    if (best) samples[t] = { id: best.id, props: best.props };
+    if (best) {
+      // Calculated values of the sample too: they are worked out on read, not stored.
+      const derived = p.registry.objectType(t)?.properties.filter((x) => x.derive) ?? [];
+      const calc = derived.length ? Object.fromEntries(derived.map((x) => [x.id, safeRead(p, best.id, x.id)])) : undefined;
+      samples[t] = { id: best.id, props: best.props, ...(calc ? { calc } : {}) };
+    }
   }
   return jsonSafe({
     at: Date.now(),

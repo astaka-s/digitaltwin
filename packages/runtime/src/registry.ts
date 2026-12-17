@@ -1,4 +1,4 @@
-import type { ObjectTypeDef, PackageDef, PublishedVersion, SourceDef } from '@platform/contracts';
+import type { ObjectTypeDef, PackageDef, PropertyDef, PublishedVersion, SourceDef } from '@platform/contracts';
 
 /**
  * Storage port for definitions. The demo uses the browser (localStorage plus a
@@ -237,6 +237,10 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
         return s ? { ...k, ...Object.fromEntries(SHOW.filter((f) => s[f] !== undefined).map((f) => [f, s[f]])) } : k;
       }),
     };
+  // What calculated values are worked out from (for lineage), for definitions saved before it was described.
+  const inputsOf = (t: string, p: PropertyDef) => (p.derive && !p.inputs ? seed.objectTypes.find((x) => x.id === t)?.properties.find((x) => x.id === p.id && x.derive === p.derive)?.inputs : undefined);
+  if (out.objectTypes.some((t) => t.properties.some((p) => inputsOf(t.id, p))))
+    out = { ...out, objectTypes: out.objectTypes.map((t) => (t.properties.some((p) => inputsOf(t.id, p)) ? { ...t, properties: t.properties.map((p) => (inputsOf(t.id, p) ? { ...p, inputs: inputsOf(t.id, p) } : p)) } : t)) };
   // The site's name and time zone, for definitions saved before they existed.
   if (out.site && seed.site && out.site.name === undefined && seed.site.name) out = { ...out, site: { ...out.site, name: seed.site.name, timeZone: out.site.timeZone ?? seed.site.timeZone } };
   return out;

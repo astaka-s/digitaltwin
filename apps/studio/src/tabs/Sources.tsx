@@ -315,6 +315,7 @@ function SourceDetail({ src }: { src: SourceDef }) {
                 </tr>
               </thead>
               <tbody>
+                {keyRow(def, src.id, stream.id, sample?.subject)}
                 {stream.fields.slice(0, showAll ? undefined : 18).map((f) => (
                   <tr key={f.path} className="border-b border-ink-800/80 last:border-0">
                     <td className="py-1.5 pl-3.5 font-mono text-[11.5px]">{f.path}</td>
@@ -333,7 +334,79 @@ function SourceDetail({ src }: { src: SourceDef }) {
           </Card>
         )}
       </div>
+      <SourceObjects src={src} />
     </div>
+  );
+}
+
+/** How a stream's records name their object: the record id (subject) or an id field. */
+function keyRow(def: ReturnType<typeof useWorking>, source: string, stream: string, subject: string | undefined) {
+  const mp = def.mappings.find((x) => x.source === source && x.stream === stream && x.mode !== 'patch') ?? def.mappings.find((x) => x.source === source && x.stream === stream);
+  if (!mp || mp.key.from !== 'subject') return null;
+  return (
+    <tr className="border-b border-ink-800/80 bg-ink-850/60" title="Each record carries the id of the object it is about. The pipeline uses it as the object id.">
+      <td className="py-1.5 pl-3.5 font-mono text-[11.5px]">id</td>
+      <td className="px-2 text-ink-300" colSpan={2}>
+        record id → object id
+      </td>
+      <td className="tabular pr-3.5 text-right font-mono text-[11px]">{subject ?? '—'}</td>
+    </tr>
+  );
+}
+
+/**
+ * The objects a source feeds, by twin type: their ids and when each last
+ * changed, from the running twin. Click one to open it in Atlas › Objects.
+ */
+function SourceObjects({ src }: { src: SourceDef }) {
+  const def = useWorking();
+  const report = useStudio((s) => s.report);
+  const openObject = useStudio((s) => s.openObject);
+  const live = isLive(report);
+  const types = [...new Set(def.mappings.filter((x) => x.source === src.id && x.objectType !== 'alert').map((x) => x.objectType))];
+  if (!types.length) return null;
+  const now = Date.now();
+  return (
+    <Card title="Objects it feeds" icon="layers" className="mt-4" right={<span className="text-[11px] text-ink-400">Click an id to open it in Atlas › Objects</span>}>
+      {!live ? (
+        <p className="px-3.5 py-3 text-[12px] text-ink-400">Open Vision to see the ids of the objects this source feeds.</p>
+      ) : (
+        <div className="divide-y divide-ink-800">
+          {types.map((t) => {
+            const type = def.objectTypes.find((x) => x.id === t);
+            const ids = [...(report?.ids?.[t] ?? [])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+            const count = report?.counts[t] ?? ids.length;
+            const seen = report?.seen?.[t] ?? {};
+            return (
+              <div key={t} className="flex gap-3 px-3.5 py-2.5">
+                <div className="w-[170px] shrink-0 text-[12px]">
+                  <div className="font-medium">{type?.plural ?? type?.label ?? t}</div>
+                  <div className="text-[11px] text-ink-400">{count.toLocaleString()} object{count === 1 ? '' : 's'}</div>
+                </div>
+                <div className="flex min-w-0 flex-wrap gap-1.5">
+                  {ids.map((id) => {
+                    const at = seen[id];
+                    const fresh = at !== undefined && now - at < 60_000;
+                    return (
+                      <button
+                        key={id}
+                        onClick={() => openObject(id)}
+                        title={at ? `Last changed ${ago(at)}` : undefined}
+                        className="flex items-center gap-1.5 rounded border border-ink-700 px-2 py-0.5 font-mono text-[11.5px] hover:border-ink-500 hover:bg-ink-800"
+                      >
+                        <Dot tone={fresh ? 'ok' : 'off'} />
+                        {id}
+                      </button>
+                    );
+                  })}
+                  {!ids.length && <span className="text-[11.5px] text-ink-400">{count ? 'Too many to list here; see Atlas › Objects.' : 'None yet.'}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
   );
 }
 

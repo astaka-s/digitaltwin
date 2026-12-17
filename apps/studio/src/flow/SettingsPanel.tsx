@@ -353,7 +353,7 @@ function SourceSettings({ id }: { id: string }) {
         <Icon name="database" className="h-4 w-4 text-amber" />
         <span className="text-[14px] font-semibold">{s.label}</span>
         <span className="text-[11.5px] text-ink-400">
-          {s.connector} · {s.runsOn === 'agent' ? `runs on a site agent` : 'runs in the cloud'}
+          {s.connector} · {s.runsOn === 'agent' ? 'runs on a site agent' : s.runsOn === 'browser' ? 'runs in Vision' : 'runs in the cloud'}
         </span>
         <TestBar sourceId={s.id} />
       </div>

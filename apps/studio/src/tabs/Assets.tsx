@@ -8,7 +8,7 @@ import { PartsTree, RelationsTable } from '../components/ObjectTables';
 import { assetAreas, describeAsset, GROUP_ABOUT, GROUP_LABEL, valueMatches, type AssetInfo, type Origin, type ValueGroup, type ValueInfo } from '../lib/asset';
 import { usesOf } from '../lib/model';
 import { ago, listObjects, STATE_ABOUT, STATE_LABEL, type ObjectRow, type ObjectState } from '../lib/objects';
-import { flatParts, partTree, registered } from '../lib/register';
+import { flatParts, partTree, registered, type PartNode } from '../lib/register';
 import { isLive, useStudio, useWorking, WORKSPACE } from '../state/studio';
 
 /**
@@ -76,6 +76,8 @@ function AssetTree({ def, rows, typeId, objectId, report, open }: { def: Package
   const [q, setQ] = useState('');
   const [opened, setOpened] = useState<Set<string>>(() => new Set(typeId ? [typeId] : []));
   const areas = useMemo(() => assetAreas(def), [def]);
+  // Parts installed in an object (a GPS tracker in a truck) hang under it.
+  const rel = useMemo(() => new Relations(def), [def]);
   const query = q.toLowerCase().trim();
   const byType = useMemo(() => {
     const m = new Map<string, ObjectRow[]>();
@@ -146,7 +148,9 @@ function AssetTree({ def, rows, typeId, objectId, report, open }: { def: Package
                               <button ref={sel ? active : undefined} onClick={() => open(t.id, r.id)} title={STATE_LABEL[r.state]} className={`flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-[12px] ${sel ? 'bg-ink-700/80 text-ink-100' : 'text-ink-300 hover:bg-ink-800'}`} aria-current={sel ? 'page' : undefined}>
                                 <Dot tone={TONE[r.state]} />
                                 <span className="truncate font-mono text-[11.5px]">{r.id}</span>
+                                {rel.hostOf(r.id) && <span className="ml-auto truncate text-[10.5px] text-ink-500">in {rel.hostOf(r.id)}</span>}
                               </button>
+                              <TreeParts nodes={partTree(rel, r.id)} def={def} rows={rows} typeId={typeId} objectId={objectId} open={open} active={active} />
                             </li>
                           );
                         })}
@@ -162,6 +166,36 @@ function AssetTree({ def, rows, typeId, objectId, report, open }: { def: Package
       </nav>
       <p className="border-t border-ink-800 px-3 py-2 text-[11px] text-ink-400">Numbers are the objects of each kind. A green dot: its data arrived in the last 2 minutes.</p>
     </aside>
+  );
+}
+
+/** An object's parts under it in the tree, each opening its own page. */
+function TreeParts({ nodes, def, rows, typeId, objectId, open, active }: { nodes: PartNode[]; def: PackageDef; rows: ObjectRow[]; typeId?: string; objectId?: string; open: (t: string, o?: string) => void; active: React.RefObject<HTMLButtonElement | null> }) {
+  if (!nodes.length) return null;
+  return (
+    <ul className="ml-3 border-l border-ink-800 pl-1.5">
+      {nodes.map((n) => {
+        const t = def.objectTypes.find((x) => x.id === n.type);
+        const r = rows.find((x) => x.id === n.id);
+        const sel = n.type === typeId && n.id === objectId;
+        return (
+          <li key={n.id}>
+            <button
+              ref={sel ? active : undefined}
+              onClick={() => open(n.type, n.id)}
+              title={`${t?.label ?? n.type}, ${n.how === 'runs-on' ? 'runs on' : 'installed in'} its parent${r ? ` · ${STATE_LABEL[r.state]}` : ''}`}
+              className={`flex w-full items-center gap-1.5 rounded px-2 py-0.5 text-left text-[11.5px] ${sel ? 'bg-ink-700/80 text-ink-100' : 'text-ink-400 hover:bg-ink-800 hover:text-ink-200'}`}
+              aria-current={sel ? 'page' : undefined}
+            >
+              <Icon name={t?.icon ?? 'chip'} className="h-3 w-3 shrink-0" />
+              <span className="truncate font-mono">{n.id}</span>
+              <span className="ml-auto truncate text-[10.5px] text-ink-500">{t?.label}</span>
+            </button>
+            <TreeParts nodes={n.children} def={def} rows={rows} typeId={typeId} objectId={objectId} open={open} active={active} />
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

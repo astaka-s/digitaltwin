@@ -15,7 +15,7 @@ export const registry = new Registry(new BrowserRegistryStorage(WORKSPACE), INDU
 /** Function ids the installed packages provide (for derived properties and status levels). */
 export const FUNCTION_IDS = Object.keys(INDUSTRY_FUNCTIONS).sort();
 
-export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'operations' | 'assets' | 'pipelines' | 'ontology' | 'diagram' | 'objects' | 'site3d' | 'rules' | 'integrations';
+export type TabId = 'flow' | 'overview' | 'sources' | 'agents' | 'cameras' | 'operations' | 'assets' | 'pipelines' | 'ontology' | 'map' | 'objects' | 'site3d' | 'rules' | 'integrations';
 
 export type Selection =
   | { kind: 'source'; id: string }
@@ -71,6 +71,9 @@ interface StudioState {
   setDiscovery: (source: string, d: Discovery) => void;
   openMapper: (m: { source: string; stream: string; objectType?: string } | null) => void;
   setTab: (t: TabId) => void;
+  /** Atlas › Map: the model (types and how they connect) or the data flow (the canvas). */
+  mapView: MapView;
+  setMapView: (v: MapView) => void;
   select: (s: Selection, tab?: TabId) => void;
   /** Edit the draft (created from the published version on first edit). */
   edit: (fn: (d: PackageDef) => void) => void;
@@ -85,11 +88,17 @@ interface StudioState {
   notify: (msg: string) => void;
 }
 
-const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'operations', 'assets', 'pipelines', 'ontology', 'diagram', 'objects', 'site3d', 'rules', 'integrations'];
+const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'operations', 'assets', 'pipelines', 'ontology', 'map', 'objects', 'site3d', 'rules', 'integrations'];
 
 /** Deep links: #ontology/<type>/<property>, #sources/<source>/<stream>, #pipelines/<mapping id>. */
-const fromHash = (): { tab: TabId; sel: Selection; object: string | null; asset: AssetFocus | null } => {
-  const [t, a, b] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
+export type MapView = 'model' | 'data';
+
+const fromHash = (): { tab: TabId; sel: Selection; object: string | null; asset: AssetFocus | null; mapView?: MapView } => {
+  const [t0, a, b] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
+  // The Diagram became Atlas › Map (its model view); old #diagram links land there.
+  const t = t0 === 'diagram' ? 'map' : t0;
+  if (t0 === 'diagram') history.replaceState(null, '', '#map');
+  if (t === 'map') return { tab: 'map', sel: null, object: null, asset: null, mapView: a === 'data' ? 'data' : 'model' };
   // Alert rules used to sit inside Pipelines; old links still land on them.
   if (t === 'pipelines' && a === 'rules') return { tab: 'rules', sel: null, object: null, asset: null };
   const tab = TABS.includes(t as TabId) ? (t as TabId) : 'flow';
@@ -138,8 +147,13 @@ export const useStudio = create<StudioState>((set, get) => ({
   setDiscovery: (source, d) => set((s) => ({ discoveries: { ...s.discoveries, [source]: d } })),
   openMapper: (mapping) => set({ mapping }),
   setTab: (tab) => {
-    history.replaceState(null, '', `#${tab}`);
+    history.replaceState(null, '', tab === 'map' && get().mapView === 'data' ? '#map/data' : `#${tab}`);
     set({ tab });
+  },
+  mapView: fromHash().mapView ?? 'model',
+  setMapView: (mapView) => {
+    history.replaceState(null, '', mapView === 'data' ? '#map/data' : '#map');
+    set({ mapView, tab: 'map' });
   },
   select: (sel, tab) => {
     if (tab) get().setTab(tab);
@@ -221,7 +235,7 @@ export const isLive = (r: RuntimeReport | null) => !!r && Date.now() - r.at < 80
 window.addEventListener('hashchange', () => {
   if (location.hash === '#new') return useStudio.setState({ dialog: 'new-object' });
   if (location.hash === '#add') return useStudio.setState({ dialog: 'add-preview' });
-  const { object, asset, ...h } = fromHash();
-  useStudio.setState(h.sel ? h : h.tab === 'objects' ? { tab: h.tab, objectFocus: object } : h.tab === 'assets' ? { tab: h.tab, asset } : { tab: h.tab });
+  const { object, asset, mapView, ...h } = fromHash();
+  useStudio.setState(h.sel ? h : h.tab === 'objects' ? { tab: h.tab, objectFocus: object } : h.tab === 'assets' ? { tab: h.tab, asset } : h.tab === 'map' ? { tab: h.tab, mapView } : { tab: h.tab });
 });
 

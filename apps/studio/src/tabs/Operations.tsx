@@ -6,7 +6,7 @@ import { Button, Chip, Dot, Empty } from '../components/common';
 import { consoleUrl } from '../components/Journey';
 import { describeOperations, type FigureView, type FlowView, type StageView } from '../lib/operations';
 import { isLive, useStudio, useWorking, WORKSPACE } from '../state/studio';
-import { fmt } from './Assets';
+import { fmt } from '../lib/asset';
 
 /**
  * Atlas › Operations: how the site works, stage by stage in the order the

@@ -29,6 +29,8 @@ export type Selection =
 export interface AssetFocus {
   type: string;
   object?: string;
+  /** A value to open on the page (#assets/<type>/<object>/<value>; the object may be empty). */
+  value?: string;
 }
 
 export interface DialogSeed {
@@ -59,7 +61,7 @@ interface StudioState {
   openObject: (id: string | null) => void;
   /** The asset page shown (#assets/<type>[/<object>]). */
   asset: AssetFocus | null;
-  openAsset: (type: string, object?: string) => void;
+  openAsset: (type: string, object?: string, value?: string) => void;
   /** What a dialog opened from search starts with (a name, a kind, a vehicle type); read once. */
   seed: DialogSeed | null;
   /** The twin type whose look in Vision is being edited, if any. */
@@ -94,7 +96,7 @@ const TABS: TabId[] = ['flow', 'overview', 'sources', 'agents', 'cameras', 'oper
 export type MapView = 'model' | 'data';
 
 const fromHash = (): { tab: TabId; sel: Selection; object: string | null; asset: AssetFocus | null; mapView?: MapView } => {
-  const [t0, a, b] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
+  const [t0, a, b, c] = location.hash.replace('#', '').split('/').map(decodeURIComponent);
   // The Diagram became Atlas › Map (its model view); old #diagram links land there.
   const t = t0 === 'diagram' ? 'map' : t0;
   if (t0 === 'diagram') history.replaceState(null, '', '#map');
@@ -106,7 +108,7 @@ const fromHash = (): { tab: TabId; sel: Selection; object: string | null; asset:
   if (tab === 'ontology' && a) sel = b ? { kind: 'property', type: a, id: b } : { kind: 'type', id: a };
   if (tab === 'sources' && a) sel = b ? { kind: 'stream', source: a, id: b } : { kind: 'source', id: a };
   if (tab === 'pipelines' && a) sel = { kind: 'pipeline', id: a };
-  return { tab, sel, object: tab === 'objects' && a ? a : null, asset: tab === 'assets' && a ? { type: a, ...(b ? { object: b } : {}) } : null };
+  return { tab, sel, object: tab === 'objects' && a ? a : null, asset: tab === 'assets' && a ? { type: a, ...(b ? { object: b } : {}), ...(c ? { value: c } : {}) } : null };
 };
 
 const UNDO_MAX = 60;
@@ -128,10 +130,12 @@ export const useStudio = create<StudioState>((set, get) => ({
   seed: null,
   objectFocus: fromHash().object,
   asset: fromHash().asset,
-  openAsset: (type, object) => {
-    set({ asset: { type, ...(object ? { object } : {}) }, tab: 'assets' });
-    history.replaceState(null, '', `#assets/${encodeURIComponent(type)}${object ? `/${encodeURIComponent(object)}` : ''}`);
+  openAsset: (type, object, value) => {
+    set({ asset: { type, ...(object ? { object } : {}), ...(value ? { value } : {}) }, tab: 'assets' });
+    const e = encodeURIComponent;
+    history.replaceState(null, '', `#assets/${e(type)}${object || value ? `/${object ? e(object) : ''}` : ''}${value ? `/${e(value)}` : ''}`);
   },
+
   openObject: (objectFocus) => {
     set({ objectFocus });
     get().setTab('objects');

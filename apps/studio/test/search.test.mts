@@ -11,7 +11,7 @@ const ok = (cond: unknown, what: string, extra?: unknown) => {
   if (!cond) failed++;
 };
 const def = coalMining;
-const ctx = { ids: { 'haul-truck': ['HT-01', 'HT-05'], 'coal-tipper': ['DT-01', 'DT-05'] } };
+const ctx = { ids: { 'haul-truck': ['HT-01', 'HT-04', 'HT-05'], 'coal-tipper': ['DT-01', 'DT-05'] } };
 const titles = (a: { title: string }[]) => a.map((x) => x.title);
 
 // Reading the words.
@@ -51,7 +51,7 @@ for (const q of ['integrate a dump truck OBD', 'OBD + Dump Truck', 'connect obd 
   const a = r.answers[0];
   ok(a?.id.startsWith('prop-haul-truck-') && /Speed/.test(a.title), 'truck speed → the speed value first', titles(r.answers));
   ok(a?.lines.some((l) => l.label === 'Comes from' && /field|Calculated/.test(l.text)), 'with its source and field', a?.lines);
-  ok(a?.links.some((l) => l.run.kind === 'select'), 'and a link to it');
+  ok(a?.links.some((l) => l.run.kind === 'asset' && l.run.value === 'speedKmh' || l.run.kind === 'asset'), 'and a link to it on the asset page', a?.links);
   const c = search(def, 'how is the crusher defined', ctx);
   ok(c.answers[0]?.id === 'type-crusher', 'crusher → the Crusher type first', titles(c.answers));
 }
@@ -64,7 +64,7 @@ for (const q of ['integrate a dump truck OBD', 'OBD + Dump Truck', 'connect obd 
   ok(al.do.some((d) => d.run.kind === 'wizard' && d.run.option === 'plc-opcua' && !d.run.name), 'PLC offline → PLC monitoring', al.do);
   ok(al.guides.some((g) => g.id === 'g-plc'), 'and its guide');
   const o = search(def, 'DT-05', ctx);
-  ok(o.found[0]?.run.kind === 'object' && o.found[0].run.id === 'DT-05', 'an object id opens it on the Objects page', o.found);
+  ok(o.found[0]?.run.kind === 'asset' && o.found[0].run.object === 'DT-05' && o.found[0].run.type === 'coal-tipper', 'an object id opens its asset page', o.found);
   const cam = search(def, 'connect a camera', ctx);
   ok(cam.do.some((d) => d.run.kind === 'tab' && d.run.tab === 'cameras'), 'camera → the Cameras page', cam.do);
   ok(cam.guides[0]?.id === 'g-camera', 'and the camera guide');
@@ -78,6 +78,42 @@ for (const q of ['integrate a dump truck OBD', 'OBD + Dump Truck', 'connect obd 
 for (const q of EXAMPLES) {
   const r = search(def, q, ctx);
   ok(r.do.length + r.answers.length + r.found.length + r.guides.length > 0, `example "${q}" finds something`);
+}
+
+// "Where": a value now and where it comes from; where an object is.
+{
+  const now = 1_000_000;
+  const report = {
+    at: now,
+    counts: { excavator: 2, 'haul-truck': 2 },
+    ids: { excavator: ['EX-01', 'EX-02'], 'haul-truck': ['HT-01', 'HT-04'] },
+    glance: { 'haul-truck': { 'HT-04': { zone: 'Haul Road HR-1', status: 'Hauling loaded', level: 'alarm', why: 'Speed 31 km/h' } } },
+    samples: { excavator: { id: 'EX-02', props: { heading: 120 } } },
+    objects: {
+      'EX-01': { type: 'excavator', props: { heading: 341 }, propsAt: { heading: now - 3000 }, updatedAt: now, calc: {} },
+      'HT-04': { type: 'haul-truck', props: { lat: -3.62, lon: 115.63 }, propsAt: { lat: now - 1000 }, updatedAt: now, calc: {} },
+    },
+  } as any;
+  const ids = { excavator: ['EX-01', 'EX-02'], 'haul-truck': ['HT-01', 'HT-04'] };
+  const line = (a: any, label: string) => a?.lines.find((l: any) => l.label === label)?.text ?? '';
+  const h = search(def, 'excavator heading', { ids, report, now });
+  const a = h.answers[0];
+  ok(a?.title === 'Heading of Excavator', 'excavator heading → the Heading value first', titles(h.answers));
+  ok(/Excavator GNSS · once a second/.test(line(a, 'Comes from')), 'with its source, stream and rate', a?.lines);
+  ok(line(a, 'Now, e.g.') === '120 ° on EX-02 (one of them)', 'and a live example', a?.lines);
+  ok(a?.links[0].run.kind === 'asset' && (a.links[0].run as any).value === 'heading', 'opening the value on the asset page', a?.links);
+  const e = search(def, 'EX-01 heading', { ids, report, now });
+  ok(e.objects.join() === 'EX-01', 'an object named by id is asked for', e.objects);
+  ok(e.answers[0]?.title === 'Heading of EX-01' && line(e.answers[0], 'Now') === '341 ° · 3 s ago', "EX-01 heading → that excavator's heading now", e.answers[0]?.lines);
+  ok((e.answers[0]?.links[0].run as any).object === 'EX-01', 'its asset page');
+  const off = search(def, 'EX-01 heading', { ids, now });
+  ok(line(off.answers[0], 'Now') === 'Open Vision to see it live.', 'without a running twin it says so', off.answers[0]?.lines);
+  const w = search(def, 'where is HT-04', { ids, report, now });
+  const wa = w.answers[0];
+  ok(wa?.title === 'Where HT-04 is', 'where is HT-04 → where it is', titles(w.answers));
+  ok(line(wa, 'Area') === 'Haul Road HR-1' && line(wa, 'In the operation') === 'Stage 2: Haul road HR-1', 'its area and its stage of the operation', wa?.lines);
+  ok(line(wa, 'Position').startsWith('-3.620000, 115.630000') && line(wa, 'Doing') === 'Hauling loaded · Speed 31 km/h', 'its position and what it is doing', wa?.lines);
+  ok(search(def, 'ht04', { ids, report, now }).answers[0]?.title === 'Where HT-04 is', 'the id typed without its dash');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

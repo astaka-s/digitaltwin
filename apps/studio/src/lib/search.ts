@@ -1,7 +1,10 @@
-import type { ObjectTypeDef, PackageDef } from '@platform/contracts';
+import type { ObjectTypeDef, PackageDef, PropertyDef } from '@platform/contracts';
+import type { RuntimeReport } from '@platform/runtime';
+import { describeAsset, fmt } from './asset';
+import { describeOperations } from './operations';
 import { familyOf, OPTIONS, type Option } from './families';
 import { VOCABULARY, vehicleTypes } from './industry';
-import { feedsOf, usesOf } from './model';
+import { feedsOf } from './model';
 
 /**
  * The Studio's search: people type what they want in their own words
@@ -17,7 +20,8 @@ export type Run =
   | { kind: 'wizard'; name?: string; option?: string }
   | { kind: 'dialog'; dialog: 'tracker' | 'kit' | 'add-source' | 'publish'; objectType?: string }
   | { kind: 'select'; sel: { kind: 'type'; id: string } | { kind: 'property'; type: string; id: string } | { kind: 'source'; id: string } | { kind: 'stream'; source: string; id: string } | { kind: 'kpi'; id: string } | { kind: 'pipeline'; id: string }; tab: 'ontology' | 'sources' | 'pipelines' }
-  | { kind: 'tab'; tab: 'flow' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'site3d' | 'rules' | 'integrations' | 'overview' }
+  | { kind: 'tab'; tab: 'flow' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'site3d' | 'rules' | 'integrations' | 'overview' | 'operations' }
+  | { kind: 'asset'; type: string; object?: string; value?: string }
   | { kind: 'display'; type: string }
   | { kind: 'console'; object?: string }
   | { kind: 'object'; id: string };
@@ -78,6 +82,8 @@ export interface SearchOutcome {
   answers: AnswerResult[];
   found: FoundResult[];
   guides: GuideResult[];
+  /** Objects the query names by id ("EX-01 heading"): the twin is asked for their values. */
+  objects: string[];
 }
 
 // ───────────────────────── understanding the words ─────────────────────────
@@ -329,12 +335,23 @@ export interface SearchContext {
   ids?: Record<string, string[]>;
   /** "type/id" → its state in words ("Live", "Waiting for data"). */
   states?: Record<string, string>;
+  /** The running twin's latest report (only while it is live): values now, where things are. */
+  report?: RuntimeReport | null;
+  /** For "3 s ago" (tests pass a fixed time). */
+  now?: number;
 }
 
 export function search(def: PackageDef, q: string, ctx: SearchContext = {}): SearchOutcome {
   const { intent, terms } = parse(q);
-  const out: SearchOutcome = { intent, understood: understood(intent, terms), do: [], answers: [], found: [], guides: [] };
+  const out: SearchOutcome = { intent, understood: understood(intent, terms), do: [], answers: [], found: [], guides: [], objects: [] };
   if (!terms.length && !intent) return out;
+
+  // Objects named by their id ("EX-01 heading", "where is HT-04").
+  const named: { type: string; id: string }[] = [];
+  for (const [type, ids] of Object.entries(ctx.ids ?? {}))
+    for (const id of ids) if (idKey(id).length >= 3 && terms.some((x) => idKey(x.word) === idKey(id))) named.push({ type, id });
+  out.objects = named.map((n) => n.id);
+  const valueTerms = terms.filter((x) => !named.some((n) => idKey(n.id) === idKey(x.word)));
 
   // Twin types and how well each matches.
   const types = def.objectTypes
@@ -374,66 +391,36 @@ export function search(def: PackageDef, q: string, ctx: SearchContext = {}): Sea
 
   // ── answers: what a type is, where its data comes from, how it shows
   for (const { t, score: s } of topTypes) out.answers.push(answerFor(def, t, ctx, s + (intent === 'explain' ? 10 : intent === 'find' ? 2 : 0)));
-  // Values: "vehicle speed" → Speed of each vehicle type, with where it comes from.
-  const plain = terms.map((t) => ({ word: t.word, alts: [] }));
-  const props = def.objectTypes
-    .filter((t) => t.id !== 'alert')
-    .flatMap((t) => {
-      const ts = score(`${t.label} ${t.plural} ${t.id.replace(/-/g, ' ')}`, terms);
-      return t.properties.map((p) => {
-        // A value must be named itself ("speed"), not only through a synonym ("OBD" → fuel).
-        const ps = score(`${p.label} ${p.id.replace(/([A-Z])/g, ' $1')}`, plain);
-        const own = ps.score >= 1.5 ? ps.matched : 0;
-        // A value whose type was not named ranks below the types that were.
-        // On the card: the value people see, ahead of a helper value of the same name.
-        return { t, p, score: ps.score + ts.score * 0.8 - (ts.matched ? 0 : 4) + (p.cardOrder !== undefined ? 0.5 : 0), own, matched: own + ts.matched };
-      });
-    })
-    .filter((x) => x.own > 0 && x.matched >= Math.min(2, terms.length) && (intent !== 'add' || x.matched > 1))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-  for (const x of props) {
-    const feeds = feedsOf(def, x.t.id, x.p.id);
-    const uses = usesOf(def, x.t, x.p.id);
-    const rules = def.rules.filter((r) => r.objectType === x.t.id && r.when.includes(x.p.id));
-    out.answers.push({
-      kind: 'answer',
-      id: `prop-${x.t.id}-${x.p.id}`,
-      title: `${x.p.label} of ${x.t.label}`,
-      icon: 'layers',
-      lines: [
-        { label: 'What it is', text: `${x.p.type}${x.p.unit ? ` in ${x.p.unit}` : ''}${x.p.description ? `: ${x.p.description}` : ''}${x.p.thresholds ? ` · warn ${x.p.thresholds.direction === 'below' ? '<' : '>'} ${x.p.thresholds.warn}, alarm ${x.p.thresholds.direction === 'below' ? '<' : '>'} ${x.p.thresholds.alarm}` : ''}` },
-        {
-          label: 'Comes from',
-          text: x.p.derive
-            ? `Calculated (${x.p.derive}).`
-            : feeds.length
-              ? feeds
-                  .slice(0, 3)
-                  .map((f) => {
-                    const src = def.sources.find((s) => s.id === f.mapping.source);
-                    return `${src?.label ?? f.mapping.source} › ${src?.streams.find((x) => x.id === f.mapping.stream)?.label ?? f.mapping.stream}, field ${f.from}${f.transform ? ` (${f.transform})` : ''}`;
-                  })
-                  .join('; ')
-              : 'Nothing writes it yet: no pipeline brings it, and it is not calculated.',
-        },
-        { label: 'Used in', text: uses.length ? uses.map((u) => u.where).join(', ') : 'Not on the card or in 3D.' },
-        ...(rules.length ? [{ label: 'Alerts', text: rules.map((r) => `${r.label} (${r.when})`).join('; ') }] : []),
-      ],
-      links: [
-        { label: 'Open in the Atlas', run: { kind: 'select', sel: { kind: 'property', type: x.t.id, id: x.p.id }, tab: 'ontology' } },
-        ...(feeds[0] ? [{ label: 'Open its pipeline', run: { kind: 'select', sel: { kind: 'pipeline', id: feeds[0].mapping.id }, tab: 'pipelines' } } as Link] : []),
-      ],
-      score: x.score + (intent === 'explain' ? 12 : 3),
-    });
-  }
+  // Values: "vehicle speed" → Speed of each vehicle type; "EX-01 heading" → that excavator's heading now.
+  const plain = valueTerms.map((t) => ({ word: t.word, alts: [] }));
+  const candidates = named.length ? named.map((n) => ({ t: def.objectTypes.find((x) => x.id === n.type), id: n.id })).filter((x): x is { t: ObjectTypeDef; id: string } => !!x.t) : def.objectTypes.filter((t) => t.id !== 'alert').map((t) => ({ t, id: undefined as string | undefined }));
+  const props = plain.length
+    ? candidates
+        .flatMap(({ t, id }) => {
+          const ts = id ? { score: 3, matched: 1 } : score(`${t.label} ${t.plural} ${t.id.replace(/-/g, ' ')}`, terms);
+          return t.properties.map((p) => {
+            // A value must be named itself ("speed"), not only through a synonym ("OBD" → fuel).
+            const ps = score(`${p.label} ${p.id.replace(/([A-Z])/g, ' $1')}`, plain);
+            const own = ps.score >= 1.5 ? ps.matched : 0;
+            // A value whose type was not named ranks below the types that were.
+            // On the card: the value people see, ahead of a helper value of the same name.
+            return { t, p, id, score: ps.score + ts.score * 0.8 - (ts.matched ? 0 : 4) + (p.cardOrder !== undefined ? 0.5 : 0), own, matched: own + ts.matched };
+          });
+        })
+        .filter((x) => x.own > 0 && x.matched >= Math.min(2, terms.length) && (intent !== 'add' || x.matched > 1))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+    : [];
+  for (const x of props) out.answers.push(valueAnswer(def, x.t, x.p, ctx, x.id, x.score + (intent === 'explain' || x.id ? 12 : 3)));
+  // "where is HT-04", or just "HT-04": where it is and what it is doing.
+  if (!props.length) for (const n of named.slice(0, 2)) out.answers.push(whereAnswer(def, n.type, n.id, ctx, intent === 'find' || intent === 'explain' ? 30 : 14));
 
   // ── found
   const add = (r: Omit<FoundResult, 'kind' | 'score'>, text: string, bonus = 0) => {
     const s = score(text, terms);
     if (s.matched && s.matched >= Math.ceil(terms.length / 2)) out.found.push({ kind: 'found', ...r, score: s.score + bonus + s.matched });
   };
-  for (const t of def.objectTypes) add({ id: `t-${t.id}`, what: 'Twin type', title: t.label, sub: `${t.category ?? ''} · ${t.properties.length} values`, icon: 'cube', run: { kind: 'select', sel: { kind: 'type', id: t.id }, tab: 'ontology' } }, `${t.label} ${t.plural} ${t.id.replace(/-/g, ' ')}`, 1);
+  for (const t of def.objectTypes) add({ id: `t-${t.id}`, what: 'Asset', title: t.label, sub: `${t.category ?? ''} · ${t.properties.length} values`, icon: t.icon ?? 'cube', run: { kind: 'asset', type: t.id } }, `${t.label} ${t.plural} ${t.id.replace(/-/g, ' ')}`, 1);
   for (const s of def.sources) {
     add({ id: `s-${s.id}`, what: 'Source', title: s.label, sub: s.connector, icon: 'database', run: { kind: 'select', sel: { kind: 'source', id: s.id }, tab: 'sources' } }, `${s.label} ${s.connector} ${s.id}`);
     for (const st of s.streams) add({ id: `st-${s.id}-${st.id}`, what: 'Stream', title: st.label, sub: s.label, icon: 'wave', run: { kind: 'select', sel: { kind: 'stream', source: s.id, id: st.id }, tab: 'sources' } }, `${st.label} ${st.id} ${s.label}`, -0.5);
@@ -447,7 +434,7 @@ export function search(def: PackageDef, q: string, ctx: SearchContext = {}): Sea
     const t = def.objectTypes.find((x) => x.id === type);
     for (const id of ids) {
       const s = score(`${id} ${id.replace(/-/g, ' ')}`, terms);
-      if (s.score >= 3 * terms.length * 0.5 && terms.some((x) => id.toLowerCase().includes(x.word.replace(/\s/g, '')))) out.found.push({ kind: 'found', id: `o-${type}-${id}`, what: 'Object', title: id, sub: `${t?.label ?? type}${ctx.states?.[`${type}/${id}`] ? ` · ${ctx.states[`${type}/${id}`]}` : ''}`, icon: t?.icon ?? 'cube', run: { kind: 'object', id }, score: s.score + 6 });
+      if (s.score >= 3 * terms.length * 0.5 && terms.some((x) => id.toLowerCase().includes(x.word.replace(/\s/g, '')))) out.found.push({ kind: 'found', id: `o-${type}-${id}`, what: 'Object', title: id, sub: `${t?.label ?? type}${ctx.states?.[`${type}/${id}`] ? ` · ${ctx.states[`${type}/${id}`]}` : ''}`, icon: t?.icon ?? 'cube', run: { kind: 'asset', type, object: id }, score: s.score + 6 });
     }
   }
 
@@ -464,6 +451,110 @@ export function search(def: PackageDef, q: string, ctx: SearchContext = {}): Sea
   out.found = by(out.found).slice(0, 12);
   out.guides = by(out.guides).slice(0, intent === 'explain' || intent === 'add' ? 3 : 2);
   return out;
+}
+
+const idKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const ago = (at: number, now: number) => {
+  const sec = Math.max(0, Math.round((now - at) / 1000));
+  return sec < 60 ? `${sec} s ago` : sec < 3600 ? `${Math.round(sec / 60)} min ago` : `${Math.round(sec / 3600)} h ago`;
+};
+
+/** A value: what it is, its value now, where it comes from and what uses it. For one object when `id` is given. */
+function valueAnswer(def: PackageDef, t: ObjectTypeDef, p: PropertyDef, ctx: SearchContext, id: string | undefined, s: number): AnswerResult {
+  const a = describeAsset(def, t.id);
+  const v = a && [...a.values.readings, ...a.values.calculated, ...a.values.details].find((x) => x.prop.id === p.id);
+  const r = ctx.report;
+  const now = ctx.now ?? Date.now();
+  const w = id ? r?.objects?.[id] : undefined;
+  const sample = r?.samples[t.id];
+  let value: string;
+  if (w) {
+    const x = w.props[p.id] ?? w.calc[p.id];
+    value = x === undefined ? 'No value yet' : `${fmt(p, x)}${w.propsAt[p.id] ? ` · ${ago(w.propsAt[p.id], now)}` : ''}`;
+  } else if (id && r) value = 'Asking the running twin for it: a moment.';
+  else if (sample && (!id || sample.id === id)) {
+    const x = sample.props[p.id] ?? sample.calc?.[p.id];
+    value = x === undefined ? 'No value yet' : `${fmt(p, x)} on ${sample.id}${id ? '' : ' (one of them)'}`;
+  } else value = 'Open Vision to see it live.';
+  const origins = v?.origins ?? [];
+  const uses = [
+    ...(v?.onCard ? ['its card in Vision'] : []),
+    ...(v?.relation ? [`the link to ${v.relation.toLabel}`] : []),
+    ...(v?.feeds.length ? [`worked into ${v.feeds.map((f) => f.label).join(', ')}`] : []),
+    ...(v?.rules ?? []).map((x) => `rule “${x.label}”`),
+    ...(v?.kpis ?? []).map((x) => `KPI ${x.label}`),
+  ];
+  const stream = origins.find((o) => o.kind === 'stream');
+  const shown = id ?? sample?.id;
+  return {
+    kind: 'answer',
+    id: `prop-${t.id}-${p.id}${id ? `-${id}` : ''}`,
+    title: `${p.label} of ${id ?? t.label}`,
+    icon: 'layers',
+    lines: [
+      { label: id ? 'Now' : 'Now, e.g.', text: value },
+      { label: 'What it is', text: `${p.type}${p.unit ? ` in ${p.unit}` : ''}${p.description ? `: ${p.description}` : ''}${p.thresholds ? ` · warn ${p.thresholds.direction === 'below' ? '<' : '>'} ${p.thresholds.warn}, alarm ${p.thresholds.direction === 'below' ? '<' : '>'} ${p.thresholds.alarm}` : ''}` },
+      {
+        label: 'Comes from',
+        text: origins.length
+          ? origins
+              .slice(0, 3)
+              .map((o) => `${o.text}${o.rate ? ` · ${o.rate}` : ''}${o.kind === 'stream' && o.from ? `, field ${o.from}` : ''}`)
+              .join('; ')
+          : 'Nothing writes it yet: no pipeline brings it, and it is not calculated.',
+      },
+      { label: 'Used by', text: uses.length ? uses.join(', ') : 'Nothing yet: not on the card, in a rule or a KPI.' },
+    ],
+    links: [
+      { label: 'Open it on the asset page', run: { kind: 'asset', type: t.id, ...(id ? { object: id } : {}), value: p.id } },
+      ...(shown && r ? [{ label: `See ${shown} in Vision`, run: { kind: 'console', object: shown } } as Link] : []),
+      ...(stream?.mapping ? [{ label: 'How it is read', run: { kind: 'select', sel: { kind: 'pipeline', id: stream.mapping }, tab: 'pipelines' } } as Link] : []),
+      { label: 'Edit the value', run: { kind: 'select', sel: { kind: 'property', type: t.id, id: p.id }, tab: 'ontology' } },
+    ],
+    score: s,
+  };
+}
+
+/** Where an object is now: its area, its stage of the operation, its position and what it is doing. */
+function whereAnswer(def: PackageDef, type: string, id: string, ctx: SearchContext, s: number): AnswerResult {
+  const t = def.objectTypes.find((x) => x.id === type);
+  const r = ctx.report;
+  const g = r?.glance?.[type]?.[id];
+  const w = r?.objects?.[id];
+  const reg = def.objects?.find((o) => o.id === id);
+  const ops = r ? describeOperations(def, r) : null;
+  const si = ops ? ops.stages.findIndex((st) => st.members.some((m) => m.ids?.includes(id))) : -1;
+  const lat = w?.props.lat;
+  const lon = w?.props.lon;
+  const pos = w?.props.position;
+  const zone = g?.zone ?? (w?.props.zone as string | undefined) ?? (reg?.attributes?.zone as string | undefined);
+  const lines = [
+    { label: 'Kind', text: t?.label ?? type },
+    { label: 'Area', text: zone ?? (r ? 'Not reported' : 'Open Vision to see where it is now.') },
+    ...(si >= 0 ? [{ label: 'In the operation', text: `Stage ${si + 1}: ${ops!.stages[si].label}` }] : []),
+    ...(typeof lat === 'number' && typeof lon === 'number'
+      ? [{ label: 'Position', text: `${lat.toFixed(6)}, ${lon.toFixed(6)}${w?.propsAt.lat ? ` · ${ago(w.propsAt.lat, ctx.now ?? Date.now())}` : ''}` }]
+      : Array.isArray(pos)
+        ? [{ label: 'Position', text: `${(pos as number[]).map((x) => Math.round(x)).join(', ')} m on the site grid` }]
+        : r && !w
+          ? [{ label: 'Position', text: 'Asking the running twin for it: a moment.' }]
+          : []),
+    ...(g?.status || g?.why ? [{ label: 'Doing', text: [g.status, g.why].filter(Boolean).join(' · ') }] : []),
+  ];
+  return {
+    kind: 'answer',
+    id: `where-${id}`,
+    title: `Where ${id} is`,
+    icon: t?.icon ?? 'target',
+    lines,
+    links: [
+      { label: 'Open its asset page', run: { kind: 'asset', type, object: id } },
+      { label: 'See it in Vision', run: { kind: 'console', object: id } },
+      ...(si >= 0 ? [{ label: 'Operations', run: { kind: 'tab', tab: 'operations' } } as Link] : []),
+    ],
+    score: s,
+  };
 }
 
 const dedupe = <T extends { id: string }>(a: T[]) => a.filter((x, i) => a.findIndex((y) => y.id === x.id) === i);

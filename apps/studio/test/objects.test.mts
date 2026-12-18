@@ -49,7 +49,7 @@ const ids: Record<string, string[]> = {};
 for (const o of listObjects(def, def, null, false, now)) (ids[o.type] ??= []).push(o.id);
 for (const q of ['DT-ABL089', 'dt-abl089', 'ABL089']) {
   const f = search(def, q, { ids }).found[0];
-  ok(f?.run.kind === 'object' && f.run.id === 'DT-ABL089', `search "${q}" finds the truck`, f);
+  ok(f?.run.kind === 'asset' && f.run.object === 'DT-ABL089', `search "${q}" finds the truck`, f);
 }
 
 // Removing: two trackers, take one out.

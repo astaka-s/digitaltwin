@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@platform/ui';
-import { isLive, useStudio, useWorking } from '../state/studio';
+import { watchMore } from '@platform/runtime';
+import { isLive, useStudio, useWorking, WORKSPACE } from '../state/studio';
 import { listObjects, STATE_LABEL } from '../lib/objects';
 import { EXAMPLES, search, type Result, type Run } from '../lib/search';
 import { VOCABULARY } from '../lib/industry';
@@ -30,8 +31,13 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
       (ids[o.type] ??= []).push(o.id);
       states[`${o.type}/${o.id}`] = STATE_LABEL[o.state];
     }
-    return search(def, q, { ids, states });
-  }, [def, q, objects]);
+    return search(def, q, { ids, states, report: isLive(report) ? report : null });
+  }, [def, q, objects, report]);
+  // An object named in the question ("EX-01 heading"): ask the running twin for its values.
+  const asked = out.objects.join(',');
+  useEffect(() => {
+    if (asked) watchMore(WORKSPACE, asked.split(','));
+  }, [asked]);
   const sections: { title: string; items: Result[] }[] = [
     { title: 'Do it', items: out.do },
     { title: 'Answers', items: out.answers },
@@ -64,6 +70,8 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         return;
       case 'object':
         return st.openObject(r.id);
+      case 'asset':
+        return st.openAsset(r.type, r.object, r.value);
     }
   };
   const primary = (r: Result): Run => (r.kind === 'answer' ? r.links[0].run : r.run);
@@ -84,7 +92,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
               if (e.key === 'Enter' && active) run(primary(active));
               if (e.key === 'Escape') onClose();
             }}
-            placeholder={`Search or ask: ${VOCABULARY.searchHint}, where does a value come from…`}
+            placeholder={`Search or ask: ${VOCABULARY.searchHint}, excavator heading, where is a truck…`}
             aria-label="Search or ask"
             className="h-12 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-500"
           />
@@ -105,7 +113,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         <div ref={list} className="max-h-[62vh] overflow-y-auto pb-2 scroll-thin">
           {!q.trim() && (
             <div className="px-3.5 py-3">
-              <div className="mb-2 text-[12px] text-ink-300">Type what you want in your own words: to add something, to find it, or to understand how it is defined, where its data comes from and how it shows.</div>
+              <div className="mb-2 text-[12px] text-ink-300">Type what you want in your own words: to add something, to find it, to see a value now and where it comes from (“excavator heading”, “EX-01 heading”), or where something is (“where is HT-04”).</div>
               <div className="flex flex-wrap gap-1.5">
                 {EXAMPLES.map((x) => (
                   <button key={x} onClick={() => (setQ(x), setI(0), input.current?.focus())} className="rounded-full border border-ink-600 px-2.5 py-1 text-[11.5px] text-ink-200 hover:border-amber/60 hover:text-amber">

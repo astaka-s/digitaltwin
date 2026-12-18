@@ -198,3 +198,18 @@ export function assetAreas(def: PackageDef): { area: string; types: ObjectTypeDe
 
 /** Does a value match a search ("speed", "heading", "imei")? */
 export const valueMatches = (v: ValueInfo, q: string) => `${v.prop.label} ${v.prop.id} ${v.prop.description ?? ''}`.toLowerCase().includes(q);
+
+/** A value as people read it: its own decimals and unit; positions as x, y, z. */
+export function fmt(p: PropertyDef, v: unknown): string {
+  if (v === undefined || v === null || v === '') return '—';
+  if (Array.isArray(v) && v.every((x) => typeof x === 'number')) return `${v.map((x) => (Math.round(x * 10) / 10).toLocaleString()).join(', ')}${p.unit ? ` ${p.unit}` : ''}`;
+  if (typeof v === 'number') {
+    const x = p.displayScale ? v * p.displayScale : v;
+    const d = p.decimals ?? (Number.isInteger(x) ? 0 : Math.abs(x) < 10 ? 2 : Math.abs(x) < 1000 ? 1 : 0);
+    return `${x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })}${p.unit ? ` ${p.unit}` : ''}`;
+  }
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (typeof v === 'object') return JSON.stringify(v).slice(0, 80);
+  const e = p.enum?.find((x) => x.value === v);
+  return `${e?.label ?? String(v)}${p.unit && typeof v !== 'string' ? ` ${p.unit}` : ''}`;
+}

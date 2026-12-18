@@ -97,6 +97,14 @@ export function watchObjects(workspace: string, ids: string[]) {
   }
 }
 
+/** Watch these too, keeping what is already watched (a search asking about an object over a page that shows others). */
+export function watchMore(workspace: string, ids: string[]) {
+  const now = watched(workspace);
+  const add = ids.filter((id) => !now.includes(id));
+  // The newest asked for go first: they survive the limit.
+  if (add.length) watchObjects(workspace, [...add, ...now]);
+}
+
 function watched(workspace: string): string[] {
   try {
     const w = JSON.parse(localStorage.getItem(watchKey(workspace)) ?? 'null') as { ids: string[]; at: number } | null;

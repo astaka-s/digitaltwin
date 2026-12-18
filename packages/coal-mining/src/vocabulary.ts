@@ -62,7 +62,7 @@ export const coalMiningVocabulary: IndustryVocabulary = {
     ['pump', 'pumps', 'dewatering', 'sump', 'sumps'],
     ['payload', 'load', 'tonnes', 'tons'],
   ],
-  examples: ['integrate a dump truck OBD', 'OBD + dump truck', 'where does truck speed come from', 'how is the crusher defined'],
+  examples: ['excavator heading', 'where is HT-04', 'integrate a dump truck OBD', 'where does truck speed come from', 'how is the crusher defined'],
   searchHint: 'integrate a dump truck OBD',
   thingsExample: 'trucks, crushers, barges',
   recipes,

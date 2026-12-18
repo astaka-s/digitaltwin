@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ObjectTypeDef, PackageDef, PropertyDef } from '@platform/contracts';
+import type { ObjectTypeDef, PackageDef } from '@platform/contracts';
 import { boundProperties, calculatedState, Relations, telemetryState, watchObjects, type WatchedObject } from '@platform/runtime';
 import { Icon } from '@platform/ui';
 import { Button, Chip, Dot, Empty } from '../components/common';
 import { consoleUrl } from '../components/Journey';
 import { PartsTree, RelationsTable } from '../components/ObjectTables';
-import { assetAreas, describeAsset, GROUP_ABOUT, GROUP_LABEL, valueMatches, type AssetInfo, type Origin, type ValueGroup, type ValueInfo } from '../lib/asset';
+import { assetAreas, describeAsset, fmt, GROUP_ABOUT, GROUP_LABEL, valueMatches, type AssetInfo, type Origin, type ValueGroup, type ValueInfo } from '../lib/asset';
 import { usesOf } from '../lib/model';
 import { ago, listObjects, STATE_ABOUT, STATE_LABEL, type ObjectRow, type ObjectState } from '../lib/objects';
 import { flatParts, partTree, registered, type PartNode } from '../lib/register';
@@ -21,20 +21,7 @@ import { isLive, useStudio, useWorking, WORKSPACE } from '../state/studio';
 const TONE: Record<ObjectState, 'ok' | 'warn' | 'alarm' | 'off'> = { live: 'ok', quiet: 'warn', waiting: 'off', draft: 'off', unknown: 'off', removed: 'alarm' };
 const GROUPS: ValueGroup[] = ['readings', 'calculated', 'details'];
 
-/** A value as people read it: its own decimals and unit; positions as x, y, z. */
-export function fmt(p: PropertyDef, v: unknown): string {
-  if (v === undefined || v === null || v === '') return '—';
-  if (Array.isArray(v) && v.every((x) => typeof x === 'number')) return `${v.map((x) => (Math.round(x * 10) / 10).toLocaleString()).join(', ')}${p.unit ? ` ${p.unit}` : ''}`;
-  if (typeof v === 'number') {
-    const x = p.displayScale ? v * p.displayScale : v;
-    const d = p.decimals ?? (Number.isInteger(x) ? 0 : Math.abs(x) < 10 ? 2 : Math.abs(x) < 1000 ? 1 : 0);
-    return `${x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })}${p.unit ? ` ${p.unit}` : ''}`;
-  }
-  if (typeof v === 'boolean') return v ? 'yes' : 'no';
-  if (typeof v === 'object') return JSON.stringify(v).slice(0, 80);
-  const e = p.enum?.find((x) => x.value === v);
-  return `${e?.label ?? String(v)}${p.unit && typeof v !== 'string' ? ` ${p.unit}` : ''}`;
-}
+export { fmt };
 
 export function AssetsTab() {
   const def = useWorking();
@@ -398,7 +385,12 @@ type Mode = { kind: 'type'; sample?: { id: string; props: Record<string, unknown
 function Values({ a, mode, now }: { a: AssetInfo; mode: Mode; now: number }) {
   const def = useWorking();
   const [q, setQ] = useState('');
-  const [openRow, setOpenRow] = useState<string | null>(null);
+  // A link may name a value to open (from search: "excavator heading").
+  const focus = useStudio((s) => s.asset?.value);
+  const [openRow, setOpenRow] = useState<string | null>(focus ?? null);
+  useEffect(() => {
+    if (focus) setOpenRow(focus);
+  }, [focus]);
   const bound = useMemo(() => boundProperties(def, a.type), [def, a.type]);
   const query = q.toLowerCase().trim();
   const total = GROUPS.reduce((n, g) => n + a.values[g].length, 0);

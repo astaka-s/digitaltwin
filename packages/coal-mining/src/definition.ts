@@ -1,4 +1,4 @@
-import type { CameraDef, DataPackageDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SiteDef, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
+import type { CameraDef, DataPackageDef, OperationsDef, FieldMapping, KpiDef, MappingDef, ObjectTypeDef, PackageDef, PropertyDef, PropertyType, SiteDef, SourceDef, StreamDef, Transform, VaEngineDef } from '@platform/contracts';
 import { KITS, PART_TYPES } from './parts';
 import { NET_DATA_PACKAGES, NET_DEVICE_PROPS, NET_INTERFACES, NET_LINK_TYPES, NET_OBJECT_TYPES, NET_RULES, NET_STREAMS, NET_VEHICLE_PROPS } from './network';
 
@@ -890,6 +890,62 @@ const kpis: KpiDef[] = [
   kpi('heat', 'Stockpile max', 'maxStockpileC', '°C', { decimals: 1, thresholds: { warn: 55, alarm: 65 }, sub: 'Self-heat limit 65°C', roles: ['hse', 'manager'] }),
 ];
 
+// ───────────────────────── operations ─────────────────────────
+
+const site$ = (property: string, label?: string) => ({ objectId: 'SITE', property, ...(label ? { label } : {}) });
+const zoneIs = (type: string, matches: string) => ({ type, where: { property: 'zone', matches } });
+
+/**
+ * Pit to port, in the order coal moves. Haul trucks belong to the pit or the
+ * haul road by where they are now; stockpiles and conveyors by their area.
+ */
+const operations: OperationsDef = {
+  stages: [
+    {
+      id: 'pit',
+      label: 'Open pit',
+      description: 'Coal and overburden are dug by excavators and loaded onto haul trucks. A radar watches the highwall; pumps keep the pit dry.',
+      members: [{ type: 'excavator' }, zoneIs('haul-truck', 'pit'), { type: 'slope-radar' }, { type: 'sump' }],
+      figures: [site$('tonnesToday'), site$('obToday'), site$('srToday')],
+    },
+    {
+      id: 'haul',
+      label: 'Haul road HR-1',
+      description: 'Loaded trucks climb the ramp, cross the weighbridge and tip at the plant hopper, then return empty.',
+      members: [zoneIs('haul-truck', 'haul'), { type: 'weighbridge' }, { type: 'fuel-station' }],
+      figures: [site$('fleetActive'), site$('fleetAvailability')],
+    },
+    {
+      id: 'plant',
+      label: 'Coal preparation plant',
+      description: 'ROM coal is crushed, screened and washed. Clean coal goes up the conveyors to the product stockpile.',
+      members: [{ type: 'hopper' }, { type: 'crusher' }, { type: 'screen' }, { type: 'cyclone' }, { type: 'thickener' }, zoneIs('conveyor', 'CPP'), zoneIs('stockpile', '^CPP')],
+      figures: [site$('plantFeedTph'), site$('yieldPct'), site$('crusherAmps')],
+    },
+    {
+      id: 'chr',
+      label: 'Coal haul road CHR-1',
+      description: 'A wheel loader fills contractor tippers at the plant; they drive the coal haul road past the checkpoints to the port.',
+      members: [{ type: 'wheel-loader' }, { type: 'coal-tipper' }, { type: 'checkpoint' }, zoneIs('stockpile', 'CHR')],
+      figures: [site$('coalActive'), site$('hauledToPortToday')],
+    },
+    {
+      id: 'port',
+      label: 'Port',
+      description: 'Coal is stockpiled at the port, conveyed along the jetty and loaded into barges; a tug moves the barges.',
+      members: [zoneIs('stockpile', 'port'), { type: 'transfer-tower' }, zoneIs('conveyor', 'jetty'), { type: 'jetty' }, { type: 'shiploader' }, { type: 'barge' }, { type: 'tug' }],
+      figures: [site$('bargeId'), site$('bargePct'), site$('bargedToday')],
+    },
+  ],
+  flows: [
+    { from: 'pit', to: 'haul', label: 'ROM coal', total: site$('tonnesToday', 'Mined today'), carriedBy: ['haul-truck'] },
+    { from: 'haul', to: 'plant', label: 'ROM coal', rate: site$('romTph', 'Into the hopper'), carriedBy: ['haul-truck'] },
+    { from: 'plant', to: 'chr', label: 'Clean coal', rate: site$('cleanTph', 'Clean coal out') },
+    { from: 'chr', to: 'port', label: 'Clean coal', rate: site$('chrTph', 'Trucked to port'), total: site$('hauledToPortToday', 'Today'), carriedBy: ['coal-tipper'] },
+    { from: 'port', label: 'Barged coal', total: site$('bargedToday', 'Barged today'), carriedBy: ['barge'] },
+  ],
+};
+
 /** Top folders of the data browser. */
 const CATEGORY: Record<string, string> = {
   site: 'Site',
@@ -968,4 +1024,5 @@ export const coalMining: PackageDef = {
   cameras,
   vaEngines,
   site,
+  operations,
 };

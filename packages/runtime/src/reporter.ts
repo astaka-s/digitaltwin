@@ -3,7 +3,7 @@ import type { RuleStats } from './rules';
 import type { HistorianStats } from './historian';
 import type { AgentLive, RelayStatus } from './agents';
 import { steadyInterval } from './timer';
-import type { AuditEntry, OutboxItem, OwnerConflict, PipelineStats, SourceStatus, VaDetection, WebhookDelivery } from '@platform/contracts';
+import type { AuditEntry, Level, OutboxItem, OwnerConflict, PipelineStats, SourceStatus, VaDetection, WebhookDelivery } from '@platform/contracts';
 import type { VaEngineStats } from './video';
 import type { ApiLogEntry } from './api';
 import type { WebhookStats } from './webhooks';
@@ -29,6 +29,10 @@ export interface RuntimeReport {
   ids?: Record<string, string[]>;
   /** When each of those objects last changed (ms), same types as `ids`. */
   seen?: Record<string, Record<string, number>>;
+  /** Each object at a glance (same types as `ids`): its area, its status and the worst level on its card. */
+  glance?: Record<string, Record<string, ObjectGlance>>;
+  /** Open alerts (newest first, at most 60): what they are about and how bad. */
+  openAlerts?: { id: string; entityId?: string; severity?: string; title?: string }[];
   /** The objects the Studio is looking at (watchObjects): values, when each was set, and calculated values. */
   objects?: Record<string, WatchedObject>;
   unmapped: [string, number][];
@@ -55,6 +59,14 @@ export interface RuntimeReport {
   historian?: HistorianStats;
   /** The relay link and every on-site agent: state, pairing requests, health. */
   agents?: { relay: RelayStatus; agents: Record<string, AgentLive> };
+}
+
+export interface ObjectGlance {
+  zone?: string;
+  status?: string;
+  level?: Level;
+  /** When a reading on the card is worse than the status: which, e.g. "Speed 25.6 km/h". */
+  why?: string;
 }
 
 export interface WatchedObject {
@@ -130,17 +142,40 @@ const safeRead = (p: Platform, id: string, prop: string) => {
   }
 };
 
+const RANK: Record<Level, number> = { ok: 0, warn: 1, alarm: 2 };
+
+/** An object's area, status and worst level, as its card in Vision shows them. */
+function glanceOf(p: Platform, id: string): ObjectGlance {
+  let c;
+  try {
+    c = p.describe(id);
+  } catch {
+    return {};
+  }
+  if (!c) return {};
+  let level = c.statusLevel;
+  let why: string | undefined;
+  for (const m of c.metrics)
+    if (m.level && (!level || RANK[m.level] > RANK[level])) {
+      level = m.level;
+      if (m.level !== 'ok') why = `${m.label} ${m.value}${m.unit ? ` ${m.unit}` : ''}`;
+    }
+  return { ...(c.zone ? { zone: c.zone } : {}), ...(c.status ? { status: c.status } : {}), ...(level ? { level } : {}), ...(why ? { why } : {}) };
+}
+
 export function buildReport(p: Platform, workspace: string, runtime: string, watch: string[] = []): RuntimeReport {
   const counts: Record<string, number> = {};
   const samples: RuntimeReport['samples'] = {};
   const ids: Record<string, string[]> = {};
   const seen: Record<string, Record<string, number>> = {};
+  const glance: Record<string, Record<string, ObjectGlance>> = {};
   for (const t of p.objects.types()) {
     const list = p.objects.list(t);
     counts[t] = list.length;
     if (t !== 'alert' && list.length <= 300) {
       ids[t] = list.map((o) => o.id);
       seen[t] = Object.fromEntries(list.map((o) => [o.id, o.updatedAt]));
+      glance[t] = Object.fromEntries(list.map((o) => [o.id, glanceOf(p, o.id)]));
     }
     // The most recently updated object of the type is the most useful preview.
     let best = list[0];
@@ -162,6 +197,13 @@ export function buildReport(p: Platform, workspace: string, runtime: string, wat
     samples,
     ids,
     seen,
+    glance,
+    openAlerts: p.objects
+      .list('alert')
+      .filter((a) => a.props.status === 'open')
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 60)
+      .map((a) => ({ id: a.id, entityId: a.props.entityId as string | undefined, severity: a.props.severity as string | undefined, title: a.props.title as string | undefined })),
     ...(watch.length ? { objects: watchedObjects(p, watch) } : {}),
     unmapped: [...p.mapping.unmapped.entries()],
     conflicts: [...p.mapping.conflicts.entries()],

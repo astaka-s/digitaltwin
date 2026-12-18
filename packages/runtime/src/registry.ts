@@ -217,6 +217,7 @@ export function withNewSections(d: PackageDef, seed: PackageDef): PackageDef {
     };
   }
   if (out.site === undefined && seed.site) out = { ...out, site: seed.site };
+  if (out.operations === undefined && seed.operations) out = { ...out, operations: seed.operations };
   // Data browser: built-in folders and categories, for definitions published before they existed.
   if (out.dataPackages === undefined && seed.dataPackages) out = { ...out, dataPackages: seed.dataPackages };
   if (out.objectTypes.some((t) => t.category === undefined && seed.objectTypes.some((x) => x.id === t.id && x.category)))

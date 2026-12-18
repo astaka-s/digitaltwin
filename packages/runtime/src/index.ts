@@ -8,7 +8,7 @@ export { Registry, BrowserRegistryStorage, MemoryRegistryStorage, type RegistryS
 export { describeObject, formatValue, levelOf, readProperty, type CardMetric, type FunctionContext, type ObjectCard, type PackageFunction } from './describe';
 export { Platform, type ActionResult, type PlatformOptions, type EditInfo, type EditableProperty } from './platform';
 export { steadyInterval } from './timer';
-export { buildReport, startBrowserReporter, readRuntimeReport, onRuntimeReport, watchObjects, type RuntimeReport, type WatchedObject } from './reporter';
+export { buildReport, startBrowserReporter, readRuntimeReport, onRuntimeReport, watchObjects, type ObjectGlance, type RuntimeReport, type WatchedObject } from './reporter';
 export { resolveSettings, noEnv, type ConnectorEnv } from './connectors';
 export { BrowserSecretStore, BrowserFileStore, envFrom, type SecretStore, type FileStore, type FileMeta } from './stores';
 export { getPath, inferFields, norm, toId, toLabel, parseCsv } from './infer';

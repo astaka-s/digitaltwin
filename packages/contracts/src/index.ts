@@ -918,6 +918,45 @@ export interface PackageDef {
   /** On-site agents and the relay they connect through. */
   agents?: AgentDef[];
   relay?: RelayDef;
+  /** How the site operates: its stages in order and what moves between them (the Studio's Operations view). */
+  operations?: OperationsDef;
+}
+
+/** A value read from one object, shown with that property's own label and unit unless given here. */
+export interface OperationFigure {
+  objectId: string;
+  property: string;
+  label?: string;
+}
+
+/** One stage of the operation (a pit, a plant, a port) and what works there. */
+export interface OperationStageDef {
+  id: string;
+  label: string;
+  description?: string;
+  /** What works here: every object of a type, or only those whose property matches a pattern (case-insensitive). */
+  members: { type: string; where?: { property: string; matches: string } }[];
+  /** Figures for the stage, e.g. coal mined today. */
+  figures?: OperationFigure[];
+}
+
+/** What moves from one stage to the next (or off the site when `to` is left out). */
+export interface OperationFlowDef {
+  from: string;
+  to?: string;
+  /** The material, e.g. "ROM coal". */
+  label: string;
+  /** How fast it moves now. */
+  rate?: OperationFigure;
+  /** How much has moved today. */
+  total?: OperationFigure;
+  /** The types that carry it. */
+  carriedBy?: string[];
+}
+
+export interface OperationsDef {
+  stages: OperationStageDef[];
+  flows: OperationFlowDef[];
 }
 
 /** A published, immutable version of a workspace's definitions. */

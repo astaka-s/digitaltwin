@@ -11,6 +11,7 @@ import { diff } from './lib/model';
 import { isLive, useStudio, WORKSPACE_LABEL, type TabId } from './state/studio';
 import { OntologyTab } from './tabs/Ontology';
 import { AssetsTab } from './tabs/Assets';
+import { OperationsTab } from './tabs/Operations';
 import { DiagramTab } from './tabs/Diagram';
 import { ObjectsTab } from './tabs/Objects';
 import { OverviewTab } from './tabs/Overview';
@@ -67,8 +68,9 @@ const STEPS: Step[] = [
     label: 'Atlas',
     n: 2,
     icon: 'graph',
-    about: 'What exists on the site and how it connects: every kind of asset and every object, what each knows and where each value comes from.',
+    about: 'How the site operates, what exists on it and how it connects: every kind of asset and every object, what each knows and where each value comes from.',
     pages: [
+      { id: 'operations', label: 'Operations' },
       { id: 'assets', label: 'Assets' },
       { id: 'pipelines', label: 'Mappings' },
       { id: 'ontology', label: 'Twin types' },
@@ -183,6 +185,7 @@ export function App() {
         {tab === 'sources' && <SourcesTab />}
         {tab === 'pipelines' && <PipelinesTab />}
         {tab === 'ontology' && <OntologyTab />}
+        {tab === 'operations' && <OperationsTab />}
         {tab === 'assets' && <AssetsTab />}
         {tab === 'diagram' && <DiagramTab />}
         {tab === 'objects' && <ObjectsTab />}

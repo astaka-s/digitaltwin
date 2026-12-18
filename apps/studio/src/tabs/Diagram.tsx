@@ -1,10 +1,11 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Background, BackgroundVariant, Controls, getViewportForBounds, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react';
+import { Background, BackgroundVariant, Controls, getViewportForBounds, Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow, useUpdateNodeInternals, type Edge, type Node, type NodeProps, type OnConnectEnd, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import type { PropertyKind } from '@platform/contracts';
 import { KIND_LABELS } from '@platform/runtime';
 import { Icon, useTheme } from '@platform/ui';
+import { impactOf, newKind, newRelation, newValue, remove, type EditResult, type Target } from '../lib/modelEdit';
 import { isLive, useStudio, useWorking } from '../state/studio';
 import { buildSchema, cardHeight, CARD_HEAD, CARD_W, DEFAULT_LAYERS, FOOT_H, LAYER_LABEL, LAYERS, layoutSchema, neighbours, ROW_H, SECTION_H, searchSchema, type Layer, type SchemaCard, type SchemaHit, type SchemaRow } from '../lib/schema';
 
@@ -13,7 +14,9 @@ import { buildSchema, cardHeight, CARD_HEAD, CARD_W, DEFAULT_LAYERS, FOOT_H, LAY
  * calculated), with the relations between them, the kits and their parts,
  * and the shared property sets. Search finds a type or a property and takes
  * you to it; clicking lights up what it connects to; double-click opens its
- * asset page.
+ * asset page. Editing: drag a text value's dot onto another kind to make a
+ * relation; the panel of a selected kind or value adds, links and removes
+ * (listing what goes with it first). Every edit goes into the draft.
  */
 
 const POS_KEY = 'studio.diagram.positions';
@@ -79,6 +82,8 @@ function RowLine({ card, r }: { card: SchemaCard; r: SchemaRow }) {
   const { focus, matches, live, samples, values, pick, open } = useContext(Ctx);
   const sel = focus?.card === card.id && focus.row === r.key;
   const hit = matches?.get(card.id)?.has(r.key);
+  // A text value that does not link yet can be dragged onto another kind to make a relation.
+  const linkable = card.kind === 'type' && (r.kind === 'attribute' || r.kind === 'telemetry') && r.type === 'string' && !r.ref && !r.identifier && r.key !== 'name';
   const sample = card.kind === 'type' ? samples[card.ref] : undefined;
   const fed = r.kind === 'telemetry' && live ? sample?.[r.key] !== undefined : undefined;
   const value = values && live && sample && r.kind !== 'id' ? (r.kind === 'calculated' ? short((sample.__calc as Record<string, unknown> | undefined)?.[r.key], r.unit) : short(sample[r.key], r.unit)) : undefined;
@@ -98,7 +103,7 @@ function RowLine({ card, r }: { card: SchemaCard; r: SchemaRow }) {
     .join('\n');
   return (
     <div
-      className={`nodrag relative flex cursor-pointer items-center gap-1.5 px-3 text-[11.5px] ${sel ? 'bg-[#2dd4bf]/15' : hit ? 'bg-amber/15' : 'hover:bg-ink-800/80'}`}
+      className={`nodrag group relative flex cursor-pointer items-center gap-1.5 pl-3 ${linkable ? 'pr-6' : 'pr-3'} text-[11.5px] ${sel ? 'bg-[#2dd4bf]/15' : hit ? 'bg-amber/15' : 'hover:bg-ink-800/80'}`}
       style={{ height: ROW_H }}
       title={tip}
       onClick={(e) => (e.stopPropagation(), pick({ card: card.id, row: r.key }))}
@@ -133,14 +138,25 @@ function RowLine({ card, r }: { card: SchemaCard; r: SchemaRow }) {
       {r.required && r.kind === 'attribute' && <span className="text-[9.5px] text-ink-400">req</span>}
       {r.required && r.kind === 'slot' && <span className="text-[9.5px] text-ink-400">req</span>}
       <span className={`ml-auto truncate pl-2 font-mono text-[10px] ${value !== undefined ? 'text-ink-100' : 'text-ink-400'}`}>{value ?? (r.kind === 'slot' ? r.type : r.ref ? `→ ${r.ref}` : r.kind === 'rule' ? r.detail : (r.unit ?? r.type))}</span>
-      <Handle type="source" id={`s:${r.key}`} position={Position.Right} className="!h-1.5 !w-1.5 !min-w-0 !border-0 !bg-ink-500" isConnectable={false} />
+      <Handle
+        type="source"
+        id={`s:${r.key}`}
+        position={Position.Right}
+        className={linkable ? '!right-2 !h-3 !w-3 !min-w-0 !cursor-crosshair !border !border-ink-500 !bg-ink-900 group-hover:!border-amber hover:!bg-amber' : '!h-1.5 !w-1.5 !min-w-0 !border-0 !bg-ink-500'}
+        isConnectable={linkable}
+        title={linkable ? 'Drag onto another kind to link them' : undefined}
+      />
       {r.kind === 'calculated' && <Handle type="target" id={`c:${r.key}`} position={Position.Right} className="!h-1.5 !w-1.5 !min-w-0 !border-0 !bg-[#7c9cff]" isConnectable={false} />}
     </div>
   );
 }
 
-const CardBox = memo(function CardBox({ data }: NodeProps<CardNode>) {
+const CardBox = memo(function CardBox({ id, data }: NodeProps<CardNode>) {
   const { card } = data;
+  // A value added or shown since the card was measured: measure its dots again, or a drag from it cannot start.
+  const remeasure = useUpdateNodeInternals();
+  const rowKeys = card.shown.map((r) => r.key).join();
+  useEffect(() => remeasure(id), [id, rowKeys, remeasure]);
   const { focus, lit, matches, counts, live, pick, toggle } = useContext(Ctx);
   const dim = (lit && !lit.has(card.id)) || (matches && !matches.has(card.id));
   const sel = focus?.card === card.id && !focus.row;
@@ -213,6 +229,16 @@ function Canvas() {
   const live = isLive(report);
   const [theme] = useTheme();
   const rf = useReactFlow();
+  const editDraft = useStudio((s) => s.edit);
+  const notify = useStudio((s) => s.notify);
+  /** Apply a model edit to the draft and say what happened. */
+  const apply = (r: EditResult) => {
+    if (!r.ok) return notify(r.reason), false;
+    editDraft((d) => r.apply(d));
+    notify(`${r.done} Publish to put it live.`);
+    return true;
+  };
+  const [adding, setAdding] = useState(false);
 
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(load<string[]>(OPEN_KEY, [])));
   const [expandAll, setExpandAll] = useState(false);
@@ -312,6 +338,23 @@ function Canvas() {
     const cards = dragged.filter((x) => x.type === 'card');
     if (cards.length) setMoved((m) => ({ ...m, ...Object.fromEntries(cards.map((x) => [x.id, { x: Math.round(x.position.x), y: Math.round(x.position.y) }])) }));
   }, []);
+
+  // A value's dot dropped on a card: link the value's kind to that kind.
+  const onConnectEnd: OnConnectEnd = useCallback(
+    (event, state) => {
+      const from = state.fromNode?.id;
+      const handle = state.fromHandle?.id;
+      if (!from?.startsWith('type:') || !handle?.startsWith('s:')) return;
+      const pt = 'changedTouches' in event ? event.changedTouches[0] : event;
+      const onto = state.toNode?.id ?? (document.elementFromPoint(pt.clientX, pt.clientY)?.closest('.react-flow__node') as HTMLElement | null)?.dataset.id;
+      if (!onto || onto === from) return;
+      if (!onto.startsWith('type:') && !onto.startsWith('interface:')) return notify('Drop it on a kind of asset.');
+      const r = newRelation(def, from.slice(5), handle.slice(2), onto.slice(onto.indexOf(':') + 1));
+      if (apply(r)) setFocus({ card: from, row: handle.slice(2) });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [def],
+  );
 
   const toggle = (card: string) =>
     setExpanded((s) => {
@@ -463,6 +506,24 @@ function Canvas() {
               {LAYER_LABEL[l]}
             </label>
           ))}
+          <span className="relative">
+            <button className="flex items-center gap-1 rounded-md border border-amber/50 px-2 py-1 text-[11.5px] text-ink-100 hover:bg-amber/10" onClick={() => setAdding((x) => !x)} aria-expanded={adding} title="Add a kind of asset to the model">
+              <Icon name="plus" className="h-3.5 w-3.5 text-amber" /> New kind
+            </button>
+            {adding && (
+              <NewKindForm
+                areas={schema.areas.filter((a) => schema.cards.some((c) => c.area === a && c.kind === 'type'))}
+                onCancel={() => setAdding(false)}
+                onAdd={(label, area) => {
+                  const r = newKind(def, label, area);
+                  if (!apply(r) || !r.ok) return;
+                  setAdding(false);
+                  if (hiddenAreas.has(area)) setHiddenAreas((s) => new Set([...s].filter((a) => a !== area)));
+                  setFocus({ card: `type:${r.id}` });
+                }}
+              />
+            )}
+          </span>
           <span className="ml-auto flex items-center gap-1.5">
             {!live && <span className="mr-2 text-[11px] text-ink-500" title="With Vision open, cards show how many objects each type has, and a green dot on each reading that is arriving.">Open Vision for live counts</span>}
             <label className="mr-1 flex cursor-pointer items-center gap-1.5 text-[11.5px] text-ink-300" title="Show the latest value of each property (from one object of the type) in place of its unit">
@@ -536,7 +597,9 @@ function Canvas() {
             onNodeDragStop={onNodeDragStop}
             onPaneClick={() => setFocus(null)}
             onNodeClick={(_, n) => n.type === 'card' && setFocus({ card: n.id })}
-            nodesConnectable={false}
+            nodesConnectable
+            onConnectEnd={onConnectEnd}
+            connectionLineStyle={{ stroke: '#f5b041', strokeWidth: 1.6, strokeDasharray: '5 3' }}
             deleteKeyCode={null}
             className={theme === 'dark' ? 'dark' : ''}
             minZoom={0.08}
@@ -551,7 +614,11 @@ function Canvas() {
             <MiniMap pannable zoomable position="top-right" style={{ background: 'var(--color-ink-900)', width: 180, height: 110 }} nodeColor={(n) => (n.type === 'area' ? 'transparent' : 'var(--color-ink-600)')} maskColor="color-mix(in srgb, var(--color-ink-950) 65%, transparent)" />
             <Panel position="top-left">
               <div className="flex flex-col items-start gap-2">
-                {focusCard && <FocusPanel card={focusCard} row={focusRow} schemaEdges={schema.edges.filter((e) => near?.edges.has(e.id))} cards={schema.cards} onOpen={() => ctx.open(focusCard.id, focusRow?.key)} onClose={() => setFocus(null)} />}
+                {focusCard && (
+                  <FocusPanel key={`${focusCard.id}/${focusRow?.key ?? ''}`} card={focusCard} row={focusRow} schemaEdges={schema.edges.filter((e) => near?.edges.has(e.id))} cards={schema.cards} onOpen={() => ctx.open(focusCard.id, focusRow?.key)} onClose={() => setFocus(null)}>
+                    {focusCard.kind === 'type' && <EditSection card={focusCard} row={focusRow} cards={schema.cards} apply={apply} setFocus={setFocus} />}
+                  </FocusPanel>
+                )}
               </div>
             </Panel>
           </ReactFlow>
@@ -561,7 +628,7 @@ function Canvas() {
   );
 }
 
-function FocusPanel({ card, row, schemaEdges, cards, onOpen, onClose }: { card: SchemaCard; row?: SchemaRow; schemaEdges: ReturnType<typeof buildSchema>['edges']; cards: SchemaCard[]; onOpen: () => void; onClose: () => void }) {
+function FocusPanel({ card, row, schemaEdges, cards, onOpen, onClose, children }: { card: SchemaCard; row?: SchemaRow; schemaEdges: ReturnType<typeof buildSchema>['edges']; cards: SchemaCard[]; onOpen: () => void; onClose: () => void; children?: React.ReactNode }) {
   const name = (id: string, row: string) => {
     const c = cards.find((x) => x.id === id);
     const r = row !== 'id' ? c?.rows.find((x) => x.key === row) : undefined;
@@ -598,6 +665,165 @@ function FocusPanel({ card, row, schemaEdges, cards, onOpen, onClose }: { card: 
           Open its asset page →
         </button>
       )}
+      {children}
+    </div>
+  );
+}
+
+// ───────────────────────── editing ─────────────────────────
+
+const VALUE_KINDS: { id: PropertyKind; label: string }[] = [
+  { id: 'telemetry', label: 'Live reading' },
+  { id: 'attribute', label: 'Detail' },
+  { id: 'calculated', label: 'Calculated' },
+];
+
+function NewKindForm({ areas, onAdd, onCancel }: { areas: string[]; onAdd: (label: string, area: string) => void; onCancel: () => void }) {
+  const [label, setLabel] = useState('');
+  const [area, setArea] = useState(areas[0] ?? 'Other');
+  return (
+    <form
+      className="absolute left-0 top-full z-50 mt-1 w-[300px] rounded-lg border border-ink-700 bg-ink-900 p-3 shadow-2xl"
+      onSubmit={(e) => (e.preventDefault(), onAdd(label, area))}
+      aria-label="New kind of asset"
+    >
+      <div className="mb-2 text-[12px] font-semibold text-ink-100">New kind of asset</div>
+      <label className="block text-[11px] text-ink-400">
+        Name
+        <input autoFocus className="field mt-0.5" placeholder="e.g. Dozer" value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onCancel()} />
+      </label>
+      <label className="mt-2 block text-[11px] text-ink-400">
+        Area
+        <select className="field mt-0.5" value={area} onChange={(e) => setArea(e.target.value)}>
+          {areas.map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+      </label>
+      <p className="mt-2 text-[11px] text-ink-400">It starts with a name and an area. Add its values here, then map a source into it.</p>
+      <div className="mt-2 flex justify-end gap-1.5">
+        <button type="button" className="rounded-md px-2.5 py-1 text-[11.5px] text-ink-300 hover:bg-ink-800" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="rounded-md bg-amber px-2.5 py-1 text-[11.5px] font-medium text-ink-950 hover:bg-amber/90 disabled:opacity-50" disabled={!label.trim()}>
+          Add
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Edit a selected kind or value: add a value, link a value to another kind, remove (with what goes too). */
+function EditSection({ card, row, cards, apply, setFocus }: { card: SchemaCard; row?: SchemaRow; cards: SchemaCard[]; apply: (r: EditResult) => boolean; setFocus: (f: Focus | null) => void }) {
+  const def = useWorking();
+  const [label, setLabel] = useState('');
+  const [kind, setKind] = useState<PropertyKind>('telemetry');
+  const [linkTo, setLinkTo] = useState('');
+  const [confirm, setConfirm] = useState<Target | null>(null);
+  const type = def.objectTypes.find((t) => t.id === card.ref);
+  if (!type) return null;
+  const isValue = row && (row.kind === 'attribute' || row.kind === 'telemetry' || row.kind === 'calculated');
+  const link = row?.ref ? def.linkTypes.find((l) => l.from === type.id && l.resolve.by === 'property' && l.resolve.property === row.key) : undefined;
+  const canLink = isValue && row.type === 'string' && !row.ref && !row.identifier && row.kind !== 'calculated' && row.key !== 'name';
+  const others = cards.filter((c) => c.kind === 'type' && c.ref !== type.id).sort((a, b) => a.label.localeCompare(b.label));
+  const impact = confirm ? impactOf(def, confirm) : [];
+  const what = confirm?.kind === 'type' ? `the kind ${type.label}` : confirm?.kind === 'value' ? `${row?.label} from ${type.label}` : `the relation ${link?.label}`;
+
+  if (confirm)
+    return (
+      <div className="mt-2 rounded-md border border-alarm/40 bg-alarm/[0.06] p-2.5" role="alertdialog" aria-label="Confirm removal">
+        <div className="text-[12px] font-medium text-ink-100">Remove {what}?</div>
+        {impact.length ? (
+          <>
+            <div className="mt-1 text-[11px] text-ink-300">Also in the draft:</div>
+            <ul className="mt-1 max-h-[160px] space-y-0.5 overflow-y-auto scroll-thin">
+              {impact.map((x, i) => (
+                <li key={i} className="text-[11px] text-ink-300">
+                  <span className={x.effect === 'removed' ? 'text-alarm' : 'text-warn'}>{x.effect === 'removed' ? 'Removed' : 'Changed'}</span> · {x.what}: {x.label}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <div className="mt-1 text-[11px] text-ink-300">Nothing else uses it.</div>
+        )}
+        <div className="mt-1.5 text-[11px] text-ink-400">Only the draft changes. Vision keeps the published version until you publish; undo also works.</div>
+        <div className="mt-2 flex justify-end gap-1.5">
+          <button className="rounded-md px-2.5 py-1 text-[11.5px] text-ink-300 hover:bg-ink-800" onClick={() => setConfirm(null)}>
+            Cancel
+          </button>
+          <button
+            className="rounded-md bg-alarm px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-alarm/90"
+            onClick={() => {
+              if (apply(remove(def, confirm))) setFocus(confirm.kind === 'type' ? null : { card: card.id });
+              setConfirm(null);
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="mt-2 space-y-2 border-t border-ink-800 pt-2" aria-label="Edit">
+      {!row && (
+        <form
+          className="flex items-center gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const r = newValue(type, label, kind);
+            if (apply(r) && r.ok) (setLabel(''), setFocus({ card: card.id, row: r.id }));
+          }}
+        >
+          <input className="field !h-7 min-w-0 flex-1 !text-[11.5px]" placeholder="Add a value, e.g. Engine hours" aria-label="New value name" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <select className="field !h-7 !w-[108px] !text-[11.5px]" aria-label="What kind of value" value={kind} onChange={(e) => setKind(e.target.value as PropertyKind)}>
+            {VALUE_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="rounded-md border border-ink-600 px-2 py-1 text-[11.5px] text-ink-100 hover:border-amber/60 disabled:opacity-40" disabled={!label.trim()}>
+            Add
+          </button>
+        </form>
+      )}
+      {canLink && (
+        <div>
+          <div className="text-[11px] text-ink-400">Does {row.label} hold the id of another object? Drag its dot onto that kind, or pick it:</div>
+          <div className="mt-1 flex items-center gap-1.5">
+            <select className="field !h-7 min-w-0 flex-1 !text-[11.5px]" aria-label="Link to which kind" value={linkTo} onChange={(e) => setLinkTo(e.target.value)}>
+              <option value="">Link to…</option>
+              {others.map((c) => (
+                <option key={c.ref} value={c.ref}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <button className="rounded-md border border-ink-600 px-2 py-1 text-[11.5px] text-ink-100 hover:border-amber/60 disabled:opacity-40" disabled={!linkTo} onClick={() => apply(newRelation(def, type.id, row.key, linkTo)) && setLinkTo('')}>
+              Link
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {link && (
+          <button className="rounded-md border border-ink-600 px-2 py-1 text-[11.5px] text-ink-200 hover:border-alarm/60 hover:text-alarm" onClick={() => setConfirm({ kind: 'relation', id: link.id })}>
+            Remove the relation
+          </button>
+        )}
+        {isValue && row.key !== 'name' && (
+          <button className="flex items-center gap-1 rounded-md border border-ink-600 px-2 py-1 text-[11.5px] text-ink-200 hover:border-alarm/60 hover:text-alarm" onClick={() => setConfirm({ kind: 'value', type: type.id, id: row.key })}>
+            <Icon name="trash" className="h-3 w-3" /> Remove this value…
+          </button>
+        )}
+        {!row && (
+          <button className="flex items-center gap-1 rounded-md border border-ink-600 px-2 py-1 text-[11.5px] text-ink-200 hover:border-alarm/60 hover:text-alarm" onClick={() => setConfirm({ kind: 'type', id: type.id })}>
+            <Icon name="trash" className="h-3 w-3" /> Remove this kind…
+          </button>
+        )}
+      </div>
     </div>
   );
 }

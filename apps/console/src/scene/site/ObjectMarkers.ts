@@ -5,6 +5,7 @@ import { box, cyl, makeLabel, mesh, tagPickable, updateLabel } from '../core/bui
 import type { Zone } from '../core/zone';
 import { twin } from '../../twin/platform';
 import { loadModel } from './SiteLayer';
+import { Glide } from '../../twin/glide';
 
 /**
  * Objects of the types added through the Studio, on the 3D site: a marker
@@ -26,6 +27,10 @@ interface Item {
   label: THREE.Sprite;
   top: number;
   text: string;
+  /** Its newest position from data, when it has one (it glides there). */
+  fix?: THREE.Vector3;
+  /** Faces where it travels (no fixed heading on its pin). */
+  turns?: boolean;
 }
 
 const RANK: Record<Level, number> = { ok: 0, warn: 1, alarm: 2 };
@@ -39,6 +44,7 @@ export class ObjectMarkers implements Zone {
   private items = new Map<string, Item>();
   private hidden = new Set<string>();
   private last = 0;
+  private glide = new Glide();
   private gen = 0;
 
   constructor() {
@@ -81,6 +87,16 @@ export class ObjectMarkers implements Zone {
   }
 
   update() {
+    // Every frame: moving objects glide between their fixes.
+    const t = performance.now() / 1000;
+    for (const [id, it] of this.items) {
+      if (!it.fix) continue;
+      if (this.glide.step(id, it.fix, t, it.group.position)) {
+        it.group.position.y = heightAt(it.group.position.x, it.group.position.z);
+        const d = this.glide.direction(id);
+        if (d && it.turns) it.group.rotation.y = Math.atan2(-d.z, d.x);
+      }
+    }
     // Twice a second, on the wall clock: data keeps arriving while the simulation is paused.
     const now = Date.now();
     if (now - this.last < 500) return;
@@ -105,8 +121,15 @@ export class ObjectMarkers implements Zone {
           this.items.set(id, it);
         }
         seen.add(id);
-        it.group.position.set(at.x, at.y, at.z);
         const pin = this.pins.get(id);
+        // From its data: glide to it (every frame, above); a pin stays put.
+        if (d.position.from === 'property') {
+          if (!it.fix) {
+            it.fix = new THREE.Vector3(at.x, at.y, at.z);
+            it.group.position.copy(it.fix);
+          } else it.fix.set(at.x, at.y, at.z);
+          it.turns = pin?.heading === undefined;
+        } else it.group.position.set(at.x, at.y, at.z);
         if (pin?.heading !== undefined) it.group.rotation.y = THREE.MathUtils.degToRad(90 - pin.heading);
         const card = o ? twin.describe(id) : null;
         const level = !o || now - o.updatedAt > STALE_MS ? 'none' : (card?.statusLevel ?? worst(card?.metrics.map((m) => m.level)));
@@ -123,7 +146,7 @@ export class ObjectMarkers implements Zone {
         it.group.visible = !this.hidden.has(this.layerOf(t.id));
       }
     }
-    for (const [id, it] of this.items) if (!seen.has(id)) (this.drop(it), this.items.delete(id));
+    for (const [id, it] of this.items) if (!seen.has(id)) (this.drop(it), this.items.delete(id), this.glide.forget(id));
   }
 
   entityPosition(id: string, out: THREE.Vector3) {

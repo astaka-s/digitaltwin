@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ObjectRecord } from '@platform/contracts';
 import { twin } from './platform';
 import { heightAt } from '../scene/terrain/heightfield';
+import { Glide } from './glide';
 
 /**
  * What the 3D scene animates from, read from platform objects every frame.
@@ -95,6 +96,9 @@ export class SceneData {
   barges: BargeView[] = [];
   plant: PlantView = { crusherAmps: 0, cv: {}, chuteLevel: 0, chuteBlocked: false, screenVib: 0, excavatorHealth: [100, 100], sumpLevel: 0, radarDisp: 0, shiploaderBoom: 0 };
   private byId = new Map<string, VehicleView | StockpileView | BargeView>();
+  /** Vehicles whose position comes in steps (GPS trackers) glide between fixes. */
+  private glide = new Glide();
+  private fix = new THREE.Vector3();
 
   constructor() {
     this.sync();
@@ -167,6 +171,7 @@ export class SceneData {
   }
 
   private syncVehicles(type: string, out: VehicleView[]) {
+    const now = performance.now() / 1000;
     for (const o of twin.list(type)) {
       let v = this.byId.get(o.id) as VehicleView | undefined;
       if (!v) {
@@ -208,9 +213,17 @@ export class SceneData {
       v.fatigue = num(o, 'fatigue');
       v.overspeed = !!q.overspeed;
       vec(q.position, v.pos);
+      vec(q.direction, v.dir);
+      if (Number.isFinite(v.pos.x + v.pos.y + v.pos.z)) {
+        // Fixes every few seconds: glide between them, facing the way it travels.
+        this.fix.copy(v.pos);
+        if (this.glide.step(o.id, this.fix, now, v.pos)) {
+          const d = this.glide.direction(o.id);
+          if (d) v.dir.set(d.x, 0, d.z);
+        }
+      }
       // GPS altitude is off by metres: a truck from a tracker drives on the ground.
       if (q.trackerId !== undefined && Number.isFinite(v.pos.x + v.pos.z)) v.pos.y = heightAt(v.pos.x, v.pos.z);
-      vec(q.direction, v.dir);
       v.status = (q.status as VehicleView['status']) ?? 'ok';
     }
     // A truck the twin no longer has (removed in the Studio) leaves the scene.
@@ -218,6 +231,7 @@ export class SceneData {
       for (let i = out.length - 1; i >= 0; i--)
         if (!twin.get(out[i].id)) {
           this.byId.delete(out[i].id);
+          this.glide.forget(out[i].id);
           out.splice(i, 1);
         }
   }

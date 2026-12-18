@@ -21,6 +21,7 @@
     "test:model-edit": "node --import tsx apps/studio/test/model-edit.test.mts",
     "test:operations-edit": "node --import tsx apps/studio/test/operations-edit.test.mts",
     "test:machine-sources": "node --import tsx apps/studio/test/machine-sources.test.mts",
+    "test:glide": "node --import tsx apps/console/test/glide.test.mts",
     "demo:aemp": "npx tsx scripts/aemp-sandbox.mts",
     "demo:routers": "npx tsx scripts/demo-teltonika-routers.mts",
     "test:object-graph": "node --import tsx apps/studio/test/object-graph.test.mts",

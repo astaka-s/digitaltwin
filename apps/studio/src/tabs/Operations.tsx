@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo } from 'react';
-import type { Level } from '@platform/contracts';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import type { Level, OperationsDef } from '@platform/contracts';
 import { watchObjects } from '@platform/runtime';
 import { Icon } from '@platform/ui';
 import { Button, Chip, Dot, Empty } from '../components/common';
@@ -7,12 +7,15 @@ import { consoleUrl } from '../components/Journey';
 import { describeOperations, type FigureView, type FlowView, type StageView } from '../lib/operations';
 import { isLive, useStudio, useWorking, WORKSPACE } from '../state/studio';
 import { fmt } from '../lib/asset';
+import { AddStage, FlowEditor, StageEditor, type Change } from '../components/OperationsEditor';
+import { EMPTY } from '../lib/operationsEdit';
 
 /**
  * Atlas › Operations: how the site works, stage by stage in the order the
  * material moves. Each stage shows what works there (live counts, what needs
  * attention) and its figures; between stages, what moves and how fast.
- * Everything opens its asset page.
+ * Everything opens its asset page. "Edit the chain" turns the stages into
+ * fields (components/OperationsEditor) and changes go to the draft.
  */
 
 const TONE: Record<Level, 'ok' | 'warn' | 'alarm'> = { ok: 'ok', warn: 'warn', alarm: 'alarm' };
@@ -23,6 +26,15 @@ export function OperationsTab() {
   const def = useWorking();
   const report = useStudio((s) => s.report);
   const openAsset = useStudio((s) => s.openAsset);
+  const edit = useStudio((s) => s.edit);
+  const notify = useStudio((s) => s.notify);
+  const [editing, setEditing] = useState(false);
+  const change: Change = (fn) =>
+    edit((d) => {
+      const next = fn(d.operations ?? EMPTY);
+      if (next.stages.length || next.flows.length) d.operations = next;
+      else delete d.operations;
+    });
   const live = isLive(report);
   const view = useMemo(() => describeOperations(def, live ? report : null), [def, report, live]);
 
@@ -35,14 +47,23 @@ export function OperationsTab() {
     return () => clearInterval(t);
   }, [watch]);
 
-  if (!view)
+  if (!view && !editing)
     return (
       <div className="p-6">
         <Empty icon="flow" title="No operation described yet">
-          The definition has no stages. A package describes how its site works (for a mine: pit, haul road, plant, port) and this page shows it live.
+          Describe how the site works, stage by stage in the order the material moves (for a mine: pit, haul road, plant, port). This page then shows each stage live.
         </Empty>
+        <div className="flex justify-center">
+          <Button kind="primary" icon="plus" onClick={() => setEditing(true)}>
+            Describe the operation
+          </Button>
+        </div>
       </div>
     );
+  const ops = def.operations;
+
+  if (editing) return <ChainEditor def={def} ops={ops} live={live} report={live ? report : null} change={change} notify={notify} done={() => setEditing(false)} />;
+  if (!view) return null;
 
   const attention = view.stages.reduce((n, s) => n + s.attention.length, 0);
   const objects = view.stages.reduce((n, s) => n + (s.objects ?? 0), 0);
@@ -75,11 +96,14 @@ export function OperationsTab() {
           <Button icon="external" onClick={() => window.open(consoleUrl(), 'vision')}>
             Open Vision
           </Button>
+          <Button kind="outline" icon="edit" onClick={() => setEditing(true)} title="Change the stages, what works in each, their figures and what moves between them">
+            Edit the chain
+          </Button>
         </div>
       </header>
 
       <div className="overflow-x-auto scroll-thin px-6 py-5">
-        <div className="flex min-w-[1480px] items-stretch">
+        <div className="flex items-stretch" style={{ minWidth: view.stages.length * 296 }}>
           {view.stages.map((s, i) => {
             const f = flowAfter(s.id);
             return (
@@ -112,6 +136,41 @@ export function OperationsTab() {
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+/** The chain as fields: stages in order, what moves between them, a stage to add at the end. */
+function ChainEditor({ def, ops, live, report, change, notify, done }: { def: ReturnType<typeof useWorking>; ops: OperationsDef | undefined; live: boolean; report: ReturnType<typeof useStudio.getState>['report'] | null; change: Change; notify: (m: string) => void; done: () => void }) {
+  const stages = ops?.stages ?? [];
+  return (
+    <div className="h-full min-h-0 overflow-y-auto scroll-thin">
+      <header className="flex flex-wrap items-start gap-3 border-b border-ink-700/70 px-6 py-4">
+        <div className="min-w-0">
+          <div className="text-[11px] uppercase tracking-[0.14em] text-amber">Editing the chain</div>
+          <h1 className="mt-0.5 text-[18px] font-semibold text-ink-50">{def.site?.name ?? def.name}</h1>
+          <p className="mt-1 max-w-3xl text-[12.5px] leading-relaxed text-ink-300">
+            Stages go left to right in the order the material moves. Between two stages, say what moves on, how fast and what carries it. Changes go into the draft: check and publish them to make them live.
+          </p>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          {!live && <Chip tone="muted">Open Vision to pick figures from live objects</Chip>}
+          <Button kind="primary" icon="check" onClick={done}>
+            Done
+          </Button>
+        </div>
+      </header>
+      <div className="overflow-x-auto scroll-thin px-6 py-5">
+        <div className="flex items-stretch" style={{ minWidth: stages.length * 400 + 240 }}>
+          {stages.map((s, i) => (
+            <Fragment key={s.id}>
+              <StageEditor stage={s} n={i + 1} count={stages.length} def={def} report={report} change={change} />
+              <FlowEditor from={s} flow={ops?.flows.find((f) => f.from === s.id)} last={i === stages.length - 1} def={def} report={report} change={change} />
+            </Fragment>
+          ))}
+          <AddStage ops={ops} change={change} onError={notify} first={!stages.length} />
+        </div>
+      </div>
     </div>
   );
 }

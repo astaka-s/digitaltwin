@@ -1,5 +1,6 @@
 import { attributeState, exprProblem, propertyKind, Relations } from '@platform/runtime';
 import { drivenTypes } from './industry';
+import { checkOperations } from './operationsEdit';
 import { isSecretRef, type ConnectorManifest, type MappingDef, type ObjectTypeDef, type PackageDef, type PropertyDef } from '@platform/contracts';
 
 /**
@@ -83,7 +84,7 @@ export const vaEngineOf = (def: PackageDef, source: string, stream?: string) => 
 // ───────────────────────── diff ─────────────────────────
 
 export interface Change {
-  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout' | 'Alert rule' | 'Historian' | 'Object place' | 'Object' | 'Kit';
+  area: 'Twin type' | 'Property' | 'Mapping' | 'KPI' | 'Source' | 'Action' | 'Link' | 'API client' | 'Webhook' | 'Camera' | 'AI engine' | 'Site model' | 'Site layer' | 'Placement' | 'Geofence' | 'Site coordinates' | 'Layers shown' | 'Agent' | 'Relay' | 'ERP system' | 'Canvas layout' | 'Alert rule' | 'Historian' | 'Object place' | 'Object' | 'Kit' | 'Operations stage' | 'Operations flow' | 'Operations';
   kind: 'added' | 'removed' | 'changed';
   label: string;
   detail?: string;
@@ -186,6 +187,11 @@ export function diff(pub: PackageDef, draft: PackageDef): Change[] {
     const h = draft.historian;
     out.push({ area: 'Historian', kind: h ? (pub.historian ? 'changed' : 'added') : 'removed', label: h ? `${h.enabled ? 'Keeps' : 'Off:'} ${h.objectTypes.length} twin type${h.objectTypes.length === 1 ? '' : 's'}, every ${h.everySeconds} s for ${h.keepHours} h` : 'History no longer kept' });
   }
+  coll('Operations stage', pub.operations?.stages ?? [], draft.operations?.stages ?? []);
+  const flowLabel = (d: PackageDef, f: { from: string; label: string }) => `${f.label} from ${d.operations?.stages.find((s) => s.id === f.from)?.label ?? f.from}`;
+  coll('Operations flow', (pub.operations?.flows ?? []).map((f) => ({ ...f, id: f.from, label: flowLabel(pub, f) })), (draft.operations?.flows ?? []).map((f) => ({ ...f, id: f.from, label: flowLabel(draft, f) })));
+  const order = (d: PackageDef) => (d.operations?.stages ?? []).map((s) => s.id).filter((id) => (pub.operations?.stages ?? []).some((s) => s.id === id) && (draft.operations?.stages ?? []).some((s) => s.id === id));
+  if (!same(order(pub), order(draft))) out.push({ area: 'Operations', kind: 'changed', label: 'Order of the stages', detail: (draft.operations?.stages ?? []).map((s) => s.label).join(' → ') });
   if (!same(pub.canvas ?? null, draft.canvas ?? null)) out.push({ area: 'Canvas layout', kind: 'changed', label: 'Node positions on the flow canvas' });
   return out;
 }
@@ -571,5 +577,6 @@ export function validate(def: PackageDef, functionIdsOrEnv: string[] | ValidateE
     for (const t of def.historian.objectTypes) if (!def.objectTypes.some((x) => x.id === t)) out.push({ level: 'warning', where: 'Historian', message: `Keeps "${t}", which is not a twin type.` });
     if (!def.historian.objectTypes.length) out.push({ level: 'warning', where: 'Historian', message: 'It is on but keeps no twin type.' });
   }
+  out.push(...checkOperations(def));
   return out;
 }

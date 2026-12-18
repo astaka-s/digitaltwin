@@ -7,12 +7,13 @@ import { erpConnector } from './erp/read';
 import { dmsDemoConnector } from './dms/feed';
 import { trackerDemoConnector } from './tracker/feed';
 import { edgeAiManifest, serverManifests, simulatorManifest } from './catalog';
+import { aempManifest } from './aemp/fleet';
 
 /** Connectors this browser runtime can run. */
 export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector, dmsDemoConnector, trackerDemoConnector];
 
 /** Everything a source can be made from, including what needs the server or an agent. */
-export const catalog: ConnectorManifest[] = [...browserConnectors.map((c) => c.manifest), ...serverManifests, simulatorManifest, edgeAiManifest];
+export const catalog: ConnectorManifest[] = [...browserConnectors.map((c) => c.manifest), ...serverManifests, aempManifest, simulatorManifest, edgeAiManifest];
 
 export const CATEGORY_LABELS: Record<ConnectorManifest['category'], string> = {
   sensors: 'Sensors and PLCs',
@@ -40,3 +41,5 @@ export { applyDmsKit, dmsKitBlocked, dmsSource, DMS_EXAMPLES, DMS_INTERFACE, DMS
 
 export { trackerDemoConnector, TrackerFeed, TRACKER_STREAM, TRACKER_EXAMPLE } from './tracker/feed';
 export * from './tracker/kit';
+export { aempConnector, aempManifest, parseFleet, readFleet, fleetUrl, AEMP_STREAM, AEMP_FIELDS, type MachineRecord } from './aemp/fleet';
+export * from './aemp/kit';

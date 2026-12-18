@@ -44,7 +44,7 @@ export function SchemaForm({
   const props = (manifest.settingsSchema.properties ?? {}) as Record<string, FieldSchema>;
   const required = new Set((manifest.settingsSchema.required ?? []) as string[]);
   const [more, setMore] = useState(false);
-  const visible = Object.entries(props).filter(([, f]) => !f['x-when'] || Object.entries(f['x-when']).every(([k, v]) => (value[k] ?? props[k]?.default) === v));
+  const visible = Object.entries(props).filter(([, f]) => !f['x-when'] || Object.entries(f['x-when']).every(([k, v]) => (Array.isArray(v) ? v.includes(value[k] ?? props[k]?.default) : (value[k] ?? props[k]?.default) === v)));
   const main = visible.filter(([, f]) => !f['x-advanced']);
   const advanced = visible.filter(([, f]) => f['x-advanced']);
   const set = (k: string, v: unknown) => onChange({ ...value, [k]: v });

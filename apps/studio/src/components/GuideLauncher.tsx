@@ -9,6 +9,7 @@ import { useStudio } from '../state/studio';
 const GUIDES = [
   { dialog: 'new-object' as const, icon: 'plus', title: 'Add a new object', sub: 'Any sensor, device, system or list: pick its kind, connect it, check the data, add it to the Atlas.' },
   { dialog: 'tracker' as const, icon: 'truck', title: 'Connect a vehicle GPS tracker', sub: 'GPS and engine data (OBD-II / J1939) from a tracker in a vehicle, until the vehicle moves in the twin.' },
+  { dialog: 'maker-cloud' as const, icon: 'gauge', title: 'Connect a machine maker’s cloud', sub: 'Engine hours, fuel, DEF and loads from KOMTRAX, VisionLink and other makers (ISO 15143-3), onto each registered machine.' },
   { dialog: 'kit' as const, icon: 'eye', title: 'Add driver monitoring', sub: 'In-cab cameras (drowsiness, phone, seatbelt) and engine data for the fleet.' },
 ];
 

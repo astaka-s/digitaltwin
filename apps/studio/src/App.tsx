@@ -27,6 +27,7 @@ import { DmsKitDialog } from './kits/DmsKitDialog';
 import { AddPreview } from './preview/AddPreview';
 import { RulesEditor } from './tabs/pipelines/RulesEditor';
 import { TrackerWizard } from './kits/TrackerWizard';
+import { PartSourceDialog } from './kits/PartSourceDialog';
 import { NewObjectWizard } from './wizard/NewObjectWizard';
 import { DisplayDialog } from './wizard/DisplayDialog';
 import { GuideLauncher } from './components/GuideLauncher';
@@ -221,6 +222,7 @@ export function App() {
       {dialog === 'add-source' && <AddSourceDialog onClose={() => setDialog(null)} />}
       {dialog === 'kit' && <DmsKitDialog onClose={() => setDialog(null)} />}
       {dialog === 'tracker' && <TrackerWizard onClose={() => setDialog(null)} />}
+      {dialog === 'maker-cloud' && <PartSourceDialog kind="maker-cloud" onClose={() => setDialog(null)} />}
       {dialog === 'add-preview' && (
         <AddPreview
           onClose={() => {

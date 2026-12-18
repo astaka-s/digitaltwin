@@ -18,7 +18,7 @@ export type Intent = 'add' | 'explain' | 'find' | 'show' | 'alert' | null;
 
 export type Run =
   | { kind: 'wizard'; name?: string; option?: string }
-  | { kind: 'dialog'; dialog: 'tracker' | 'kit' | 'add-source' | 'publish'; objectType?: string }
+  | { kind: 'dialog'; dialog: 'tracker' | 'kit' | 'maker-cloud' | 'add-source' | 'publish'; objectType?: string }
   | { kind: 'select'; sel: { kind: 'type'; id: string } | { kind: 'property'; type: string; id: string } | { kind: 'source'; id: string } | { kind: 'stream'; source: string; id: string } | { kind: 'kpi'; id: string } | { kind: 'pipeline'; id: string }; tab: 'ontology' | 'sources' | 'pipelines' }
   | { kind: 'tab'; tab: 'flow' | 'sources' | 'agents' | 'cameras' | 'pipelines' | 'ontology' | 'site3d' | 'rules' | 'integrations' | 'overview' | 'operations' }
   | { kind: 'asset'; type: string; object?: string; value?: string }

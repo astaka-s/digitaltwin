@@ -33,7 +33,7 @@ export type Route =
   /** A connector, maybe with settings filled in. `perObject`: settings that differ per object when adding many. */
   | { kind: 'connect'; connector: string; preset?: Record<string, unknown>; perObject?: string[] }
   /** A guided setup that does more than connect (twin types, alerts…). */
-  | { kind: 'guide'; dialog: 'tracker' | 'kit' }
+  | { kind: 'guide'; dialog: 'tracker' | 'kit' | 'maker-cloud' }
   /** A page of the Studio that already handles it. */
   | { kind: 'page'; tab: 'cameras' }
   /** Not available yet: what it will need, and what it waits for. */
@@ -167,6 +167,7 @@ export const OPTIONS: Option[] = [
     route: { kind: 'connect', connector: 'mqtt', preset: { topics: 'application/+/device/+/event/up', subjectTopicLevel: 4 } },
   },
   { id: 'tracker', family: 'iot', label: 'Vehicle GPS and engine data', protocol: 'OBD-II / J1939 tracker · guided', icon: 'truck', about: 'A tracker in a vehicle: position, speed, fuel, engine hours and fault codes, until the vehicle moves in the twin.', keywords: ['truck', 'car', 'van', 'forklift', 'obd', 'j1939', 'gps', 'tracker', 'telematics', 'vehicle', 'fleet', 'engine', 'fuel', 'teltonika', 'can'], route: { kind: 'guide', dialog: 'tracker' } },
+  { id: 'maker-cloud', family: 'apps', label: 'Machine maker’s cloud', protocol: 'ISO 15143-3 (AEMP 2.0) · guided', icon: 'gauge', about: 'Engine hours, fuel, DEF, loads and last position from the maker: Komatsu KOMTRAX, Caterpillar VisionLink, Volvo, Hitachi, Liebherr, Deere.', keywords: ['komatsu', 'komtrax', 'caterpillar', 'cat', 'visionlink', 'product link', 'aemp', '15143', 'iso 15143', 'oem', 'maker', 'manufacturer', 'telematics', 'engine hours', 'fuel', 'def', 'hitachi', 'volvo', 'liebherr', 'deere'], route: { kind: 'guide', dialog: 'maker-cloud' } },
   { id: 'dms', family: 'iot', label: 'Driver monitoring', protocol: 'In-cab camera + engine data · guided', icon: 'eye', about: 'Drowsiness, phone, seatbelt and engine data for the fleet, with the driver twins and alerts.', keywords: ['driver', 'fatigue', 'drowsy', 'dms', 'seatbelt', 'in-cab', 'operator'], route: { kind: 'guide', dialog: 'kit' } },
 
   // ── Network devices (incl. TR-069)

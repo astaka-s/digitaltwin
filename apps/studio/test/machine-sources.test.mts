@@ -15,6 +15,9 @@ import { startMiniBroker } from '../../../scripts/mini-broker.mts';
 import { answerRequests, SIM_ROUTERS } from '../../../scripts/demo-teltonika-routers.mts';
 import { applyRouterKit, routerKitBlocked, routerReadiness, routerTypes, RouterPoller, ROUTER_SOURCE, teltonikaConnector } from '@platform/connectors';
 import mqtt from 'mqtt';
+import ModbusRTU from 'modbus-serial';
+import { applyPowerKit, poweredPoles, powerKitBlocked, powerParts, powerSourceId, POWER_PROFILES, type PowerKitOptions } from '@platform/connectors';
+import { modbusConnector } from '../../../agent/src/connectors/modbus';
 
 let failed = 0;
 const ok = (cond: unknown, what: string, extra?: unknown) => {
@@ -234,6 +237,65 @@ ok(again.def.sources.filter((s) => s.id === AEMP_SOURCE).length === 1 && again.d
   for (let i = 0; i < 3; i++) p.tick(0.1);
   r = buildReport(p, 'ws', 'test', ['CP-01-ROUTER', 'CP-01-CAMERA']);
   ok(r.objects?.['CP-01-ROUTER']?.health === 'down' && (r.objects?.['CP-01-CAMERA']?.cause ?? []).includes('CP-01-ROUTER'), 'router offline: the camera behind it is down because of it', { router: r.objects?.['CP-01-ROUTER']?.health, cam: r.objects?.['CP-01-CAMERA'] });
+}
+
+// ── pole power over Modbus through the router ──
+{
+  // A registered pole with its kit: battery 10 kWh.
+  const d0 = structuredClone(base);
+  const kit = kitsFor(d0, 'cctv-pole')[0];
+  registerWithKit(d0, kit, { id: 'CP-02', type: 'cctv-pole', name: 'Pole 2' }, Object.fromEntries(kit.parts.map((x) => [x.slot, { id: `CP-02-${x.slot.toUpperCase()}`, ...(x.slot === 'battery' ? { attributes: { capacityKwh: 10 } } : {}) }])));
+  const poles = poweredPoles(d0);
+  ok(poles.length === 1 && poles[0].id === 'CP-02' && poles[0].parts.battery === 'CP-02-BATTERY' && poles[0].parts.solar === 'CP-02-SOLAR' && poles[0].parts.inverter === 'CP-02-INVERTER', 'the pole and its battery, solar array and inverter, from the register', poles);
+  const vic = POWER_PROFILES.victron;
+  const po: PowerKitOptions = { settings: { profile: 'victron', port: 502, unitId: vic.unitId, registers: vic.registers, pollSeconds: 10 }, agentId: 'a1', poles: [{ poleId: 'CP-02', host: '10.64.12.7' }], rules: {} };
+  ok(powerKitBlocked(d0, { ...po, poles: [{ poleId: 'CP-02', host: '' }] }) && powerKitBlocked(d0, { ...po, poles: [{ poleId: 'CP-02', host: 'bad host!' }] }) && !powerKitBlocked(d0, po), 'needs an address per pole');
+  ok(/names none/.test(powerKitBlocked(d0, { ...po, settings: { ...po.settings, registers: 'foo = 40001' } }) ?? ''), 'a map without known values is refused');
+  const { def: pd, changes: pc } = applyPowerKit(d0, po);
+  const src = pd.sources.find((x) => x.id === powerSourceId('CP-02'))!;
+  ok(src.connector === 'modbus' && src.runsOn === 'agent' && src.agentId === 'a1' && src.settings.host === '10.64.12.7' && src.settings.unitId === 100 && src.settings.subject === 'CP-02', 'one Modbus source for the pole, on the agent', src.settings);
+  ok(pd.mappings.filter((m) => m.source === src.id).map((m) => m.objectType).sort().join() === 'battery,inverter,inverter,solar-array', 'battery, solar, inverter output and controller health', pd.mappings.filter((m) => m.source === src.id).map((m) => m.id));
+  ok(pd.objectTypes.find((t) => t.id === 'battery')!.properties.some((p) => p.id === 'autonomyH') && pd.objectTypes.find((t) => t.id === 'inverter')!.properties.filter((p) => p.id === 'online').length === 1, 'the battery gets how long it lasts; nothing doubled');
+  ok(pc.some((c) => /10\.64\.12\.7:502, unit 100/.test(c)), 'changes name the address', pc);
+  const errs = validate(pd, { functionIds: [] }).filter((i) => i.level === 'error' && !/function|provides/i.test(i.message));
+  ok(errs.length === 1 && /agent "a1", which does not exist/.test(errs[0].message), 'valid, except the made-up agent (Check names it)', errs);
+  const removed = applyPowerKit(pd, { ...po, poles: [{ poleId: 'CP-02', host: '' }] });
+  ok(!removed.def.sources.some((x) => x.id === src.id) && !removed.def.mappings.some((m) => m.source === src.id), 'clearing the address takes the pole’s source away');
+
+  // A stand-in Victron GX: system values at unit 100.
+  const regs: Record<number, number> = { 840: 512, 841: 0xffff - 52 + 1, 842: -266 & 0xffff, 843: 64, 817: 46, 850: 0 };
+  const port = 15000 + Math.floor(Math.random() * 2000);
+  const server = new ModbusRTU.ServerTCP({ getHoldingRegister: (a: number) => regs[a] ?? 0, getInputRegister: () => 0, getCoil: () => false, getDiscreteInput: () => false, setRegister: () => {}, setCoil: () => {} }, { host: '127.0.0.1', port, unitID: 100 });
+  await new Promise((r) => setTimeout(r, 200));
+  const st = { ...src.settings, host: '127.0.0.1', port, pollSeconds: 0.5 };
+  const env = { secret: () => undefined, file: () => undefined };
+  const t = await modbusConnector.test!(st, env);
+  ok(t.ok, 'the agent’s Modbus reader reads the Victron map', t);
+  const got: Envelope[] = [];
+  const inst = modbusConnector.start({ source: { ...src, settings: st }, settings: st, env, emit: (e) => got.push(e), error: () => {}, recovered: () => {} });
+  for (let i = 0; i < 40 && !got.some((e) => e.type === 'registers'); i++) await new Promise((r) => setTimeout(r, 100));
+  inst.stop();
+  await new Promise<void>((r) => server.close(() => r()));
+  const rec = got.find((e) => e.type === 'registers')?.data;
+  ok(rec?.batteryV === 51.2 && rec?.batteryA === -5.2 && rec?.batteryW === -266 && rec?.batterySoc === 64 && rec?.loadW === 46 && rec?.solarW === 0, 'volts ×0.1, signed current and power, charge, load, solar', rec);
+
+  // …through the pipelines onto the pole's parts.
+  const queue: Envelope[] = [];
+  const feed: Connector = { manifest: { id: 'feed' } as unknown as ConnectorManifest, start: (ctx) => ({ tick: () => queue.splice(0).forEach((e) => ctx.emit({ ...e, source: ctx.source.id })), stop() {} }) };
+  const d = structuredClone(pd);
+  d.sources = [{ id: 'feeds', label: 'Feeds', connector: 'feed', settings: {}, streams: [], enabled: true }];
+  d.mappings = d.mappings.map((m) => (m.source === src.id ? { ...m, source: 'feeds' } : m));
+  const p = new Platform({ seed: { ...base, sources: d.sources }, storage: new MemoryRegistryStorage(), connectors: [feed], functions: {} as never, actor: 'test' });
+  p.registry.publish(d, 'pole power', 'test');
+  queue.push({ source: 'feeds', type: 'registers', subject: 'CP-02', time: Date.now(), data: rec ?? {} } as Envelope);
+  queue.push({ source: 'feeds', type: 'health', subject: 'CP-02', time: Date.now(), data: { online: true } } as Envelope);
+  for (let i = 0; i < 3; i++) p.tick(0.1);
+  const r = buildReport(p, 'ws', 'test', ['CP-02-BATTERY', 'CP-02-SOLAR', 'CP-02-INVERTER']);
+  const bat = r.objects?.['CP-02-BATTERY']?.props;
+  ok(bat?.socPct === 64 && bat?.voltageV === 51.2 && bat?.chargeW === -266, 'the battery gets its charge, voltage and power', bat);
+  ok(bat?.autonomyH === 139.1, 'and lasts 10 kWh × 64 % ÷ 46 W = 139.1 h', bat?.autonomyH);
+  ok(r.objects?.['CP-02-SOLAR']?.props.powerW === 0 && r.objects?.['CP-02-INVERTER']?.props.outputW === 46 && r.objects?.['CP-02-INVERTER']?.props.online === true, 'solar at night, inverter output, controller online', { s: r.objects?.['CP-02-SOLAR']?.props, i: r.objects?.['CP-02-INVERTER']?.props });
+  ok(Object.keys(powerParts(d, 'CP-02')).length === 3, 'parts found again after publishing');
 }
 
 await sb.close();

@@ -54,7 +54,7 @@ interface StudioState {
   /** The stream whose mapping is being edited, if any. */
   mapping: { source: string; stream: string; objectType?: string } | null;
   /** The open dialog of the frame (publish review, history, search, add a source, a system kit). */
-  dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'maker-cloud' | 'router-health' | 'new-object' | 'add-preview' | null;
+  dialog: 'publish' | 'history' | 'search' | 'add-source' | 'kit' | 'tracker' | 'maker-cloud' | 'router-health' | 'pole-power' | 'new-object' | 'add-preview' | null;
   openDialog: (d: StudioState['dialog'], seed?: DialogSeed) => void;
   /** The object picked on the Objects page (#objects/<id>). */
   objectFocus: string | null;

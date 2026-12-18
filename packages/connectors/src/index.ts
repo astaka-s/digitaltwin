@@ -46,3 +46,4 @@ export { aempConnector, aempManifest, parseFleet, readFleet, fleetUrl, AEMP_STRE
 export * from './aemp/kit';
 export { teltonikaConnector, teltonikaManifest, RouterPoller, ROUTER_STREAM, ROUTER_PARAMS, ROUTER_FIELDS, type RouterRecord } from './router/teltonika';
 export * from './router/kit';
+export * from './power/kit';

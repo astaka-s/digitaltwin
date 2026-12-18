@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { ConnectionTest, ConnectorManifest, PackageDef } from '@platform/contracts';
 import { Icon } from '@platform/ui';
+import { applyPowerKit, poweredPoles, powerKitBlocked, powerSource, POWER_PROFILES, POWER_RULES, POWER_SOURCE_PREFIX, type PowerKitOptions, type PowerProfile } from '@platform/connectors';
 import { applyRouterKit, routerKitBlocked, routerReadiness, routerTypes, ROUTER_MAP, ROUTER_PROPERTIES, ROUTER_RULES, ROUTER_SOURCE, ROUTER_TYPE, teltonikaManifest, type RouterKitOptions } from '@platform/connectors';
 import { aempKitBlocked, aempManifest, aempReadiness, defaultMachineTypes, AEMP_MAP, AEMP_PROPERTIES, AEMP_RULES, AEMP_SOURCE, applyAempKit, machineTypes, type AempKitOptions } from '@platform/connectors';
 import { Button, Chip } from '../components/common';
@@ -15,7 +16,7 @@ import { useStudio, useWorking } from '../state/studio';
  * One shell; each kind brings its own middle step and what it adds.
  */
 
-export type PartSourceKind = 'maker-cloud' | 'router-health';
+export type PartSourceKind = 'maker-cloud' | 'router-health' | 'pole-power';
 
 interface Base {
   settings: Record<string, unknown>;
@@ -37,6 +38,10 @@ interface Spec<O extends Base> {
   help: ReactNode;
   /** Can run in this browser too (no agent needed). */
   browserOk?: boolean;
+  /** What the Connect step alone needs (the rest comes later). */
+  connectBlocked: (def: PackageDef, o: O) => string | null;
+  /** Its own connection fields, in place of the connector's settings form and test. */
+  Connect?: (p: { def: PackageDef; opts: O; set: (p: Partial<O>) => void }) => ReactNode;
 }
 
 const Toggle = ({ on, set, children, sub }: { on: boolean; set: (v: boolean) => void; children: ReactNode; sub?: string }) => (
@@ -79,6 +84,10 @@ const makerSpec: Spec<AempKitOptions> = {
   },
   apply: applyAempKit,
   blocked: aempKitBlocked,
+  connectBlocked: (_def, o) => {
+    const url = String(o.settings.url ?? '').trim();
+    return !url ? 'Enter the API address the maker gave you.' : !/^https?:\/\//i.test(url) ? 'The API address starts with https://' : null;
+  },
   publishNote: 'Machine maker’s cloud (ISO 15143-3)',
   help: (
     <>
@@ -187,6 +196,10 @@ const routerSpec: Spec<RouterKitOptions> = {
   },
   apply: applyRouterKit,
   blocked: routerKitBlocked,
+  connectBlocked: (def, o) => {
+    const b = routerKitBlocked(def, o);
+    return b && /broker|wss|URL/i.test(b) ? b : null;
+  },
   publishNote: 'Router health (Teltonika MQTT)',
   help: (
     <>
@@ -272,7 +285,141 @@ const routerSpec: Spec<RouterKitOptions> = {
   },
 };
 
+// ───────────────────────── pole power ─────────────────────────
+
+function PoleRow({ pole, opts, set, goAsset }: { pole: ReturnType<typeof poweredPoles>[number]; opts: PowerKitOptions; set: (p: Partial<PowerKitOptions>) => void; goAsset: (type: string, id?: string) => void }) {
+  const [test, setTest] = useState<ConnectionTest | 'running' | null>(null);
+  const host = opts.poles.find((p) => p.poleId === pole.id)?.host ?? '';
+  const setHost = (h: string) => {
+    set({ poles: [...opts.poles.filter((p) => p.poleId !== pole.id), { poleId: pole.id, host: h }] });
+    setTest(null);
+  };
+  const run = async () => {
+    setTest('running');
+    setTest(await testSource('modbus', powerSource(opts, { poleId: pole.id, host }).settings, opts.agentId));
+  };
+  const parts = [pole.parts.battery && 'battery', pole.parts.solar && 'solar', pole.parts.inverter && 'inverter'].filter(Boolean).join(', ');
+  return (
+    <div className="grid grid-cols-[140px_1fr_200px_auto] items-center gap-2 border-b border-ink-800 py-1.5 text-[12px]">
+      <button className="truncate text-left text-ink-100 hover:text-amber" onClick={() => goAsset(pole.type, pole.id)} title="Open its asset page">
+        {pole.id}
+        <span className="block truncate text-[11px] text-ink-500">{parts}</span>
+      </button>
+      <span className={`truncate text-[11.5px] ${test && test !== 'running' ? (test.ok ? 'text-ok' : 'text-alarm') : 'text-ink-500'}`} role="status">
+        {test === 'running' ? 'Reading…' : test ? test.message : host ? '' : 'Not read: no address'}
+      </span>
+      <input className="field field-sm" placeholder="Router address, e.g. 10.64.12.7" value={host} onChange={(e) => setHost(e.target.value)} aria-label={`Address for ${pole.id}`} />
+      <Button kind="outline" disabled={!host.trim() || !opts.agentId || test === 'running'} onClick={run} title={opts.agentId ? 'The agent reads the registers once' : 'Choose a site agent to test'}>
+        Test
+      </Button>
+    </div>
+  );
+}
+
+const powerSpec: Spec<PowerKitOptions> = {
+  icon: 'bolt',
+  title: 'Pole power',
+  sub: 'Battery charge, voltage and how long it lasts, solar power and inverter output of CCTV poles and trailers, over Modbus TCP through the pole’s router.',
+  manifest: { id: 'modbus', label: 'Modbus TCP' } as ConnectorManifest,
+  sourceId: POWER_SOURCE_PREFIX,
+  middle: 'Poles',
+  initial: (def) => {
+    const had = def.sources.filter((s) => s.id.startsWith(`${POWER_SOURCE_PREFIX}-`));
+    const first = had[0]?.settings;
+    const profile: PowerProfile = first && first.unitId !== POWER_PROFILES.victron.unitId ? 'custom' : 'victron';
+    return {
+      settings: { profile, port: Number(first?.port ?? 502), unitId: Number(first?.unitId ?? POWER_PROFILES[profile].unitId), registers: String(first?.registers ?? POWER_PROFILES[profile].registers), pollSeconds: Number(first?.pollSeconds ?? 10) },
+      agentId: had[0]?.agentId ?? def.agents?.[0]?.id,
+      poles: poweredPoles(def).map((p) => ({ poleId: p.id, host: String(had.find((s) => s.settings.subject === p.id)?.settings.host ?? '') })),
+      rules: Object.fromEntries(POWER_RULES.map((r) => [r.id, def.rules?.find((x) => x.id === r.id)?.enabled ?? true])),
+    };
+  },
+  apply: applyPowerKit,
+  blocked: powerKitBlocked,
+  connectBlocked: (def, o) => {
+    const b = powerKitBlocked(def, o);
+    return b && /register map/i.test(b) ? b : null;
+  },
+  publishNote: 'Pole power over Modbus',
+  help: (
+    <>
+      Each pole’s power controller answers Modbus TCP through the pole’s router: a Victron GX on the router’s LAN (forward port 502), or a charge controller or BMS on the router’s RS485 port with the router’s <b>Modbus serial gateway</b> on. The site agent reaches the router over the site network or VPN; Modbus never crosses the internet unprotected.
+    </>
+  ),
+  Connect: ({ opts, set }) => {
+    const st = opts.settings;
+    const put = (p: Partial<PowerKitOptions['settings']>) => set({ settings: { ...st, ...p } });
+    return (
+      <div className="space-y-3 text-[12px]">
+        <label className="block text-ink-300">
+          Controller
+          <select
+            className="field mt-0.5"
+            value={st.profile}
+            onChange={(e) => {
+              const profile = e.target.value as PowerProfile;
+              put({ profile, unitId: POWER_PROFILES[profile].unitId, registers: POWER_PROFILES[profile].registers });
+            }}
+          >
+            {(Object.keys(POWER_PROFILES) as PowerProfile[]).map((k) => (
+              <option key={k} value={k}>
+                {POWER_PROFILES[k].label}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-[11.5px] text-ink-400">{POWER_PROFILES[st.profile].note}</span>
+        </label>
+        <div className="grid grid-cols-3 gap-3">
+          <label className="block text-ink-300">
+            Port
+            <input className="field mt-0.5" type="number" value={st.port} onChange={(e) => put({ port: Number(e.target.value) || 502 })} />
+          </label>
+          <label className="block text-ink-300">
+            Unit id
+            <input className="field mt-0.5" type="number" value={st.unitId} onChange={(e) => put({ unitId: Number(e.target.value) || 1 })} />
+          </label>
+          <label className="block text-ink-300">
+            Read every (seconds)
+            <input className="field mt-0.5" type="number" min={2} value={st.pollSeconds} onChange={(e) => put({ pollSeconds: Math.max(2, Number(e.target.value) || 10) })} />
+          </label>
+        </div>
+        <label className="block text-ink-300">
+          Register map
+          <textarea className="field mt-0.5 min-h-[130px] font-mono text-[11.5px]" value={st.registers} onChange={(e) => put({ registers: e.target.value })} spellCheck={false} />
+          <span className="mt-1 block text-[11.5px] text-ink-400">Names on the left are what the twin understands: batterySoc, batteryV, batteryA, batteryW, solarW, loadW. Addresses: 4xxxx holding, 3xxxx input registers; * scales the value.</span>
+        </label>
+      </div>
+    );
+  },
+  Middle: ({ def, opts, set, goAsset }) => {
+    const poles = poweredPoles(def);
+    return (
+      <>
+        <H sub="Registered poles and trailers with a battery, solar array or inverter. Give each the address its controller answers on (usually the router’s address); leave it empty to skip the pole.">Poles</H>
+        {poles.length === 0 ? (
+          <p className="rounded-md border border-ink-700 bg-ink-900/60 px-3 py-2 text-[12px] text-ink-300">
+            No pole with power parts is registered yet. Register each pole with the <b>CCTV pole kit</b> (Atlas › Assets › Mobile CCTV poles › Register): it adds the camera, router, antenna, inverter, battery and solar array. Write the battery’s capacity so the twin can say how long it lasts.
+          </p>
+        ) : (
+          <div>
+            {poles.map((p) => (
+              <PoleRow key={p.id} pole={p} opts={opts} set={set} goAsset={goAsset} />
+            ))}
+          </div>
+        )}
+        <H>Alerts</H>
+        {POWER_RULES.map((r) => (
+          <Toggle key={r.id} on={opts.rules[r.id] ?? true} set={(v) => set({ rules: { ...opts.rules, [r.id]: v } })} sub={r.blurb}>
+            {r.label}
+          </Toggle>
+        ))}
+      </>
+    );
+  },
+};
+
 const SPECS: Record<PartSourceKind, Spec<Base & Record<string, unknown>>> = {
+  'pole-power': powerSpec as unknown as Spec<Base & Record<string, unknown>>,
   'maker-cloud': makerSpec as unknown as Spec<Base & Record<string, unknown>>,
   'router-health': routerSpec as unknown as Spec<Base & Record<string, unknown>>,
 };
@@ -297,6 +444,7 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
 
   const preview = useMemo(() => spec.apply(working, opts), [spec, working, opts]);
   const blocked = spec.blocked(working, opts);
+  const stepBlocked = step === 0 ? spec.connectBlocked(working, opts) : blocked;
   const problems = useMemo(() => check(preview.def).filter((i) => i.level === 'error'), [preview]);
 
   const runTest = async () => {
@@ -340,8 +488,8 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
               {steps.map((s, n) => (
                 <li key={s}>
                   <button
-                    onClick={() => !done && (n <= step || !blocked) && setStep(n)}
-                    disabled={!!done || (n > step && !!blocked)}
+                    onClick={() => !done && (n <= step || !(n === 1 ? spec.connectBlocked(working, opts) : blocked)) && setStep(n)}
+                    disabled={!!done || (n > step && !!(n === 1 ? spec.connectBlocked(working, opts) : blocked))}
                     aria-current={n === step ? 'step' : undefined}
                     className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[12.5px] transition ${n === step ? 'bg-ink-800 text-ink-100' : 'text-ink-300 hover:bg-ink-850 disabled:opacity-40'}`}
                   >
@@ -391,8 +539,12 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
                     <span className="text-ink-300">{spec.browserOk ? 'No site agent: the twin in this browser reads it (the broker must offer wss://).' : 'No site agent yet: add one under Source › Site agents. You can set this up now; it runs once an agent is there.'}</span>
                   )}
                 </div>
-                <SchemaForm manifest={spec.manifest} value={opts.settings} onChange={(v) => (set({ settings: v }), setTest(null))} secretPrefix={spec.sourceId} onAgent={!!opts.agentId || !spec.browserOk} />
-                <div className="mt-3 flex items-center gap-2">
+                {spec.Connect ? (
+                  <spec.Connect def={working} opts={opts} set={set} />
+                ) : (
+                  <SchemaForm manifest={spec.manifest} value={opts.settings} onChange={(v) => (set({ settings: v }), setTest(null))} secretPrefix={spec.sourceId} onAgent={!!opts.agentId || !spec.browserOk} />
+                )}
+                <div className={`mt-3 flex items-center gap-2 ${spec.Connect ? 'hidden' : ''}`}>
                   <Button kind="outline" icon="plug" disabled={(!opts.agentId && !spec.browserOk) || test === 'running' || (!!blocked && /address|broker|wss|URL/i.test(blocked))} onClick={runTest} title={opts.agentId ? 'The agent connects and reads' : spec.browserOk ? 'This browser connects and asks' : 'Choose a site agent to test from here'}>
                     {test === 'running' ? 'Testing…' : opts.agentId ? 'Test through the agent' : spec.browserOk ? 'Test from here' : 'Test through the agent'}
                   </Button>
@@ -433,7 +585,7 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
         </div>
         {!done && (
           <footer className="flex items-center gap-2 border-t border-ink-700 px-4 py-3">
-            {blocked ? <Chip tone="warn">{blocked}</Chip> : <span className="text-[11.5px] text-ink-400">Nothing changes until you add it.</span>}
+            {stepBlocked ? <Chip tone="warn">{stepBlocked}</Chip> : <span className="text-[11.5px] text-ink-400">Nothing changes until you add it.</span>}
             <span className="ml-auto" />
             {step > 0 && (
               <Button kind="ghost" onClick={() => setStep(step - 1)}>
@@ -441,7 +593,7 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
               </Button>
             )}
             {step < steps.length - 1 ? (
-              <Button kind="primary" disabled={!!blocked} onClick={() => setStep(step + 1)}>
+              <Button kind="primary" disabled={step === 0 ? !!stepBlocked : step === steps.length - 2 ? !!blocked : false} onClick={() => setStep(step + 1)}>
                 Next
               </Button>
             ) : (

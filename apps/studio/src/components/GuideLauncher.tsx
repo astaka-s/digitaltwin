@@ -11,6 +11,7 @@ const GUIDES = [
   { dialog: 'tracker' as const, icon: 'truck', title: 'Connect a vehicle GPS tracker', sub: 'GPS and engine data (OBD-II / J1939) from a tracker in a vehicle, until the vehicle moves in the twin.' },
   { dialog: 'maker-cloud' as const, icon: 'gauge', title: 'Connect a machine maker’s cloud', sub: 'Engine hours, fuel, DEF and loads from KOMTRAX, VisionLink and other makers (ISO 15143-3), onto each registered machine.' },
   { dialog: 'router-health' as const, icon: 'server', title: 'Watch routers', sub: 'Teltonika routers on machines and poles: online, signal, temperature, and what goes down with them.' },
+  { dialog: 'pole-power' as const, icon: 'bolt', title: 'Watch pole power', sub: 'Battery, solar and inverter of CCTV poles and trailers over Modbus through their router; how long the battery lasts.' },
   { dialog: 'kit' as const, icon: 'eye', title: 'Add driver monitoring', sub: 'In-cab cameras (drowsiness, phone, seatbelt) and engine data for the fleet.' },
 ];
 

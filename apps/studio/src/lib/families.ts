@@ -33,7 +33,7 @@ export type Route =
   /** A connector, maybe with settings filled in. `perObject`: settings that differ per object when adding many. */
   | { kind: 'connect'; connector: string; preset?: Record<string, unknown>; perObject?: string[] }
   /** A guided setup that does more than connect (twin types, alerts…). */
-  | { kind: 'guide'; dialog: 'tracker' | 'kit' | 'maker-cloud' | 'router-health' }
+  | { kind: 'guide'; dialog: 'tracker' | 'kit' | 'maker-cloud' | 'router-health' | 'pole-power' }
   /** A page of the Studio that already handles it. */
   | { kind: 'page'; tab: 'cameras' }
   /** Not available yet: what it will need, and what it waits for. */
@@ -107,6 +107,7 @@ export const OPTIONS: Option[] = [
     template: true,
     route: { kind: 'connect', connector: 'modbus', perObject: ['host', 'unitId'], preset: { registers: '', health: true, healthSeconds: 10 } },
   },
+  { id: 'pole-power', family: 'field', label: 'Pole power: battery, solar, inverter', protocol: 'Modbus TCP through the router · guided', icon: 'bolt', about: 'Battery charge and how long it lasts, solar power and inverter output of CCTV poles and trailers (Victron GX or a charge controller on the router’s RS485).', keywords: ['battery', 'solar', 'pv', 'inverter', 'victron', 'gx', 'cerbo', 'bms', 'charge controller', 'mppt', 'pole', 'trailer', 'light tower', 'power', 'soc', 'autonomy'], route: { kind: 'guide', dialog: 'pole-power' } },
   { id: 'modbus', family: 'field', label: 'Modbus device', protocol: 'Modbus TCP', icon: 'bolt', about: 'Older PLCs, drives, indicators and meters that answer Modbus.', keywords: ['modbus', 'register', 'rtu', 'drive', 'vfd', 'indicator', 'sensor'], route: { kind: 'connect', connector: 'modbus', perObject: ['host', 'unitId'] } },
   {
     id: 'pump',

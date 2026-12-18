@@ -4,7 +4,9 @@ import { boundProperties, calculatedState, Relations, telemetryState, watchObjec
 import { Icon } from '@platform/ui';
 import { Button, Chip, Dot, Empty } from '../components/common';
 import { consoleUrl } from '../components/Journey';
+import { ObjectMap } from '../components/ObjectMap';
 import { PartsTree, RelationsTable } from '../components/ObjectTables';
+import { describeObjectGraph } from '../lib/objectGraph';
 import { assetAreas, describeAsset, fmt, GROUP_ABOUT, GROUP_LABEL, valueMatches, type AssetInfo, type Origin, type ValueGroup, type ValueInfo } from '../lib/asset';
 import { usesOf } from '../lib/model';
 import { ago, listObjects, STATE_ABOUT, STATE_LABEL, type ObjectRow, type ObjectState } from '../lib/objects';
@@ -280,6 +282,7 @@ function ObjectPage({ typeId, id, row, rows, now }: { typeId: string; id: string
     const t = setInterval(() => watchObjects(WORKSPACE, ids), 120_000);
     return () => clearInterval(t);
   }, [watchKey]);
+  const graph = useMemo(() => describeObjectGraph(def, live ? report : null, id, typeId), [def, report, live, id, typeId]);
   if (!a) return null;
   const t = a.type;
   const w = live ? report?.objects?.[id] : undefined;
@@ -334,6 +337,11 @@ function ObjectPage({ typeId, id, row, rows, now }: { typeId: string; id: string
       />
       {!live && <p className="mb-2 rounded-lg border border-ink-700 px-3 py-2 text-[12px] text-ink-300">Open Vision to see this object's values live. Below is what it knows and where each value comes from.</p>}
 
+      {graph && (
+        <Section title="Around it">
+          <ObjectMap g={graph} live={live} open={(type, x) => openAsset(type, x)} />
+        </Section>
+      )}
       <Values a={a} mode={{ kind: 'object', id, w, values: reg ? { ...(reg.attributes ?? {}), ...(reg.name ? { name: reg.name } : {}) } : {} }} now={now} />
       <Section title="Connected to">
         <PartsTree rel={rel} id={id} objects={live ? report?.objects : undefined} live={live} typeLabel={typeLabel} />

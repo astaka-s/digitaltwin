@@ -67,6 +67,8 @@ export interface ObjectGlance {
   level?: Level;
   /** When a reading on the card is worse than the status: which, e.g. "Speed 25.6 km/h". */
   why?: string;
+  /** Values that name another object (a relation's property, e.g. loader: "EX-01"), so the Studio can draw who points at whom. */
+  refs?: Record<string, string>;
 }
 
 export interface WatchedObject {
@@ -153,7 +155,7 @@ const safeRead = (p: Platform, id: string, prop: string) => {
 const RANK: Record<Level, number> = { ok: 0, warn: 1, alarm: 2 };
 
 /** An object's area, status and worst level, as its card in Vision shows them. */
-function glanceOf(p: Platform, id: string): ObjectGlance {
+function glanceOf(p: Platform, id: string, refProps: string[] = []): ObjectGlance {
   let c;
   try {
     c = p.describe(id);
@@ -168,7 +170,13 @@ function glanceOf(p: Platform, id: string): ObjectGlance {
       level = m.level;
       if (m.level !== 'ok') why = `${m.label} ${m.value}${m.unit ? ` ${m.unit}` : ''}`;
     }
-  return { ...(c.zone ? { zone: c.zone } : {}), ...(c.status ? { status: c.status } : {}), ...(level ? { level } : {}), ...(why ? { why } : {}) };
+  const o = p.objects.get(id);
+  const refs: Record<string, string> = {};
+  for (const k of refProps) {
+    const v = o?.props[k];
+    if (typeof v === 'string' && v) refs[k] = v;
+  }
+  return { ...(c.zone ? { zone: c.zone } : {}), ...(c.status ? { status: c.status } : {}), ...(level ? { level } : {}), ...(why ? { why } : {}), ...(Object.keys(refs).length ? { refs } : {}) };
 }
 
 export function buildReport(p: Platform, workspace: string, runtime: string, watch: string[] = []): RuntimeReport {
@@ -183,7 +191,10 @@ export function buildReport(p: Platform, workspace: string, runtime: string, wat
     if (t !== 'alert' && list.length <= 300) {
       ids[t] = list.map((o) => o.id);
       seen[t] = Object.fromEntries(list.map((o) => [o.id, o.updatedAt]));
-      glance[t] = Object.fromEntries(list.map((o) => [o.id, glanceOf(p, o.id)]));
+      const td = p.registry.objectType(t);
+      // Properties that name another object: those relations resolve by (on the type or a shared set it has).
+      const refProps = [...new Set(p.registry.definition.linkTypes.filter((l) => l.resolve.by === 'property' && (l.from === t || td?.interfaces?.includes(l.from))).map((l) => (l.resolve as { property: string }).property))];
+      glance[t] = Object.fromEntries(list.map((o) => [o.id, glanceOf(p, o.id, refProps)]));
     }
     // The most recently updated object of the type is the most useful preview.
     let best = list[0];

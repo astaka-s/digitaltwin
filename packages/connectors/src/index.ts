@@ -8,9 +8,10 @@ import { dmsDemoConnector } from './dms/feed';
 import { trackerDemoConnector } from './tracker/feed';
 import { edgeAiManifest, serverManifests, simulatorManifest } from './catalog';
 import { aempManifest } from './aemp/fleet';
+import { teltonikaConnector } from './router/teltonika';
 
 /** Connectors this browser runtime can run. */
-export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector, dmsDemoConnector, trackerDemoConnector];
+export const browserConnectors: Connector[] = [restConnector, mqttConnector, fileConnector, erpConnector, dmsDemoConnector, trackerDemoConnector, teltonikaConnector];
 
 /** Everything a source can be made from, including what needs the server or an agent. */
 export const catalog: ConnectorManifest[] = [...browserConnectors.map((c) => c.manifest), ...serverManifests, aempManifest, simulatorManifest, edgeAiManifest];
@@ -43,3 +44,5 @@ export { trackerDemoConnector, TrackerFeed, TRACKER_STREAM, TRACKER_EXAMPLE } fr
 export * from './tracker/kit';
 export { aempConnector, aempManifest, parseFleet, readFleet, fleetUrl, AEMP_STREAM, AEMP_FIELDS, type MachineRecord } from './aemp/fleet';
 export * from './aemp/kit';
+export { teltonikaConnector, teltonikaManifest, RouterPoller, ROUTER_STREAM, ROUTER_PARAMS, ROUTER_FIELDS, type RouterRecord } from './router/teltonika';
+export * from './router/kit';

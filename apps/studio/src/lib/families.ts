@@ -33,7 +33,7 @@ export type Route =
   /** A connector, maybe with settings filled in. `perObject`: settings that differ per object when adding many. */
   | { kind: 'connect'; connector: string; preset?: Record<string, unknown>; perObject?: string[] }
   /** A guided setup that does more than connect (twin types, alerts…). */
-  | { kind: 'guide'; dialog: 'tracker' | 'kit' | 'maker-cloud' }
+  | { kind: 'guide'; dialog: 'tracker' | 'kit' | 'maker-cloud' | 'router-health' }
   /** A page of the Studio that already handles it. */
   | { kind: 'page'; tab: 'cameras' }
   /** Not available yet: what it will need, and what it waits for. */
@@ -210,6 +210,7 @@ export const OPTIONS: Option[] = [
     ],
     show: { tag: 'cpuPct', pinNear: { x: 2500, z: 1580, label: 'next to the CPP' } },
   },
+  { id: 'router-health', family: 'network', label: 'Teltonika routers', protocol: 'MQTT publisher · guided', icon: 'server', about: 'Online, mobile signal, operator, connection, temperature and uptime of the routers on machines and poles; what depends on a router shows it as the cause when it goes down.', keywords: ['teltonika', 'rut', 'rutx', 'trb', 'router', 'cellular', '4g', 'lte', 'modem', 'signal', 'rssi', 'dbm', 'gateway', 'wifi'], route: { kind: 'guide', dialog: 'router-health' } },
   { id: 'icmp', family: 'network', label: 'Reachability (ping)', protocol: 'ICMP', icon: 'globe', about: 'Is it up, and how fast does it answer: any device with an IP address.', keywords: ['icmp', 'ping', 'up', 'down', 'reachable', 'latency', 'ip'], route: { kind: 'planned', waits: 'site-server', needs: ['IP address or host name', 'How often to check (default every 30 s)'] } },
   { id: 'snmp', family: 'network', label: 'Switch, router or radio', protocol: 'SNMP v2c / v3 polling', icon: 'server', about: 'Interface traffic, errors, CPU, temperature and uptime, read on a schedule.', keywords: ['snmp', 'switch', 'router', 'radio', 'mib', 'oid', 'cisco', 'mikrotik', 'ubiquiti', 'cambium', 'network', 'ups'], route: { kind: 'planned', waits: 'site-server', needs: ['IP address', 'SNMP version', 'v2c: the community string; v3: user, auth and privacy passwords', 'A device profile (or the OIDs to read)'] } },
   { id: 'snmp-trap', family: 'network', label: 'Alarms a device sends', protocol: 'SNMP traps', icon: 'bell', about: 'The device tells us when something happens: link down, power loss, high temperature.', keywords: ['trap', 'snmp trap', 'alarm', 'notification', 'link down'], route: { kind: 'planned', waits: 'site-server', needs: ['The site server’s address set as trap receiver on the device', 'Community string or v3 user'] } },

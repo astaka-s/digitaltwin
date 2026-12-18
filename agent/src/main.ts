@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AGENT_VERSION, type AgentCall, type AgentConfig, type AgentHealth, type AgentMessage, type Envelope, type PlatformMessage } from '@platform/contracts';
 import { ConnectorHost, resolveSettings, type ConnectorEnv } from '@platform/runtime';
-import { aempConnector, erpConnector, erpFetch, mqttConnector, restConnector } from '@platform/connectors';
+import { aempConnector, erpConnector, teltonikaConnector, erpFetch, mqttConnector, restConnector } from '@platform/connectors';
 import { DiskBuffer } from './buffer';
 import { Cameras } from './cameras';
 import { modbusConnector } from './connectors/modbus';
@@ -75,7 +75,7 @@ const secretHint = (names: Set<string>) =>
   `Not set on this agent: ${[...names].map((n) => `"${n}" (secrets.json, or TWIN_SECRET_${n.toUpperCase().replace(/[^A-Z0-9]/g, '_')})`).join(', ')}.`;
 
 const host = new ConnectorHost((e) => pending.push(e), cenv);
-for (const c of [restConnector, mqttConnector, erpConnector, sqlConnector, opcuaConnector, modbusConnector, sshConnector, aempConnector]) {
+for (const c of [restConnector, mqttConnector, erpConnector, sqlConnector, opcuaConnector, modbusConnector, sshConnector, aempConnector, teltonikaConnector]) {
   // A source whose password is missing here says so, instead of the system's own login error.
   host.register({
     ...c,

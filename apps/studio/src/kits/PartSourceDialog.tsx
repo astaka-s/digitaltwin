@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { ConnectionTest, ConnectorManifest, PackageDef } from '@platform/contracts';
 import { Icon } from '@platform/ui';
+import { applyRouterKit, routerKitBlocked, routerReadiness, routerTypes, ROUTER_MAP, ROUTER_PROPERTIES, ROUTER_RULES, ROUTER_SOURCE, ROUTER_TYPE, teltonikaManifest, type RouterKitOptions } from '@platform/connectors';
 import { aempKitBlocked, aempManifest, aempReadiness, defaultMachineTypes, AEMP_MAP, AEMP_PROPERTIES, AEMP_RULES, AEMP_SOURCE, applyAempKit, machineTypes, type AempKitOptions } from '@platform/connectors';
 import { Button, Chip } from '../components/common';
 import { SchemaForm } from '../components/SchemaForm';
@@ -14,7 +15,7 @@ import { useStudio, useWorking } from '../state/studio';
  * One shell; each kind brings its own middle step and what it adds.
  */
 
-export type PartSourceKind = 'maker-cloud';
+export type PartSourceKind = 'maker-cloud' | 'router-health';
 
 interface Base {
   settings: Record<string, unknown>;
@@ -34,6 +35,8 @@ interface Spec<O extends Base> {
   Middle: (p: { def: PackageDef; opts: O; set: (p: Partial<O>) => void; goAsset: (type: string, id?: string) => void }) => ReactNode;
   publishNote: string;
   help: ReactNode;
+  /** Can run in this browser too (no agent needed). */
+  browserOk?: boolean;
 }
 
 const Toggle = ({ on, set, children, sub }: { on: boolean; set: (v: boolean) => void; children: ReactNode; sub?: string }) => (
@@ -163,8 +166,115 @@ const makerSpec: Spec<AempKitOptions> = {
   },
 };
 
+// ───────────────────────── router health ─────────────────────────
+
+const routerSpec: Spec<RouterKitOptions> = {
+  icon: 'server',
+  title: 'Router health',
+  sub: 'Online, mobile signal, operator, connection, temperature and uptime of Teltonika routers on machines and poles, through their MQTT publisher.',
+  manifest: teltonikaManifest,
+  sourceId: ROUTER_SOURCE,
+  middle: 'Routers',
+  browserOk: true,
+  initial: (def) => {
+    const had = def.sources.find((s) => s.id === ROUTER_SOURCE);
+    return {
+      settings: had?.settings ?? defaults(teltonikaManifest),
+      agentId: had?.agentId,
+      type: def.mappings.find((m) => m.id === `${ROUTER_SOURCE}-routers`)?.objectType ?? routerTypes(def)[0]?.id ?? ROUTER_TYPE,
+      rules: Object.fromEntries(ROUTER_RULES.map((r) => [r.id, def.rules?.find((x) => x.id === r.id)?.enabled ?? true])),
+    };
+  },
+  apply: applyRouterKit,
+  blocked: routerKitBlocked,
+  publishNote: 'Router health (Teltonika MQTT)',
+  help: (
+    <>
+      On each router: <b>Services › MQTT › Publisher</b> on, pointing at your broker (leave the topic prefix as <span className="font-mono">router</span> or set your own here). The twin asks on <span className="font-mono">&lt;prefix&gt;/get</span> and every router answers with its serial number, so one source covers all of them. In this browser the broker must offer wss://; a broker inside the site network is reached through a site agent. To try it, run <span className="font-mono">npm run demo:routers</span>: it prints a broker URL and prefix with three simulated routers.
+    </>
+  ),
+  Middle: ({ def, opts, set, goAsset }) => {
+    const kinds = routerTypes(def);
+    const ready = routerReadiness(def, opts.type);
+    const t = def.objectTypes.find((x) => x.id === opts.type);
+    return (
+      <>
+        <H sub="Answers go onto the router registered with that serial number. Cameras, tablets and anything else that depends on it then show it as the cause when it goes down.">Which routers</H>
+        <label className="flex items-center gap-2 text-[12px] text-ink-300">
+          Kind
+          <select className="field !w-auto" value={opts.type} onChange={(e) => set({ type: e.target.value })}>
+            {kinds.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.plural}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="mt-2">
+          {ready.ready.length + ready.noSerial.length === 0 ? (
+            <p className="rounded-md border border-ink-700 bg-ink-900/60 px-3 py-2 text-[12px] text-ink-300">
+              No {t?.label.toLowerCase() ?? 'router'} is registered yet. They come with the <b>Mobile equipment</b> and <b>CCTV pole</b> kits (Atlas › Assets › the machine or pole › Register); write each router’s serial number (on its label, or Status › Overview in its web page). Answers from routers not in the register are left aside.
+            </p>
+          ) : (
+            <ul className="space-y-1 text-[12px]">
+              {ready.ready.map((r) => (
+                <li key={r.id} className="flex items-center gap-2">
+                  <Icon name="check" className="h-3.5 w-3.5 text-ok" />
+                  <span className="text-ink-200">
+                    {r.id}
+                    {r.host ? <span className="text-ink-500"> in {r.host}</span> : null}
+                  </span>
+                  <span className="font-mono text-[11px] text-ink-400">{r.serial}</span>
+                </li>
+              ))}
+              {ready.noSerial.length > 0 && (
+                <li className="flex items-start gap-2">
+                  <Icon name="warning" className="mt-0.5 h-3.5 w-3.5 text-warn" />
+                  <span className="text-ink-200">
+                    No serial number yet:{' '}
+                    {ready.noSerial.map((id, i) => (
+                      <button key={id} className="text-amber hover:underline" onClick={() => goAsset(opts.type, id)}>
+                        {id}
+                        {i < ready.noSerial.length - 1 ? ', ' : ''}
+                      </button>
+                    ))}
+                  </span>
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+
+        <H sub="What each answer fills on the router.">Values</H>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-0.5 text-[12px]">
+          {ROUTER_MAP.map((m) => {
+            const p = ROUTER_PROPERTIES.find((x) => x.id === m.property)!;
+            return (
+              <div key={m.path} className="flex items-baseline gap-2">
+                <span className="w-[110px] shrink-0 truncate font-mono text-[11px] text-ink-400">{m.path}</span>
+                <span className="text-ink-200">
+                  {p.label}
+                  {p.unit ? <span className="text-ink-500"> ({p.unit})</span> : null}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        <H>Alerts</H>
+        {ROUTER_RULES.map((r) => (
+          <Toggle key={r.id} on={opts.rules[r.id] ?? true} set={(v) => set({ rules: { ...opts.rules, [r.id]: v } })} sub={r.blurb}>
+            {r.label}
+          </Toggle>
+        ))}
+      </>
+    );
+  },
+};
+
 const SPECS: Record<PartSourceKind, Spec<Base & Record<string, unknown>>> = {
   'maker-cloud': makerSpec as unknown as Spec<Base & Record<string, unknown>>,
+  'router-health': routerSpec as unknown as Spec<Base & Record<string, unknown>>,
 };
 
 // ───────────────────────── shell ─────────────────────────
@@ -252,7 +362,9 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
                 <h3 className="text-[15px] font-semibold text-ink-50">{done.version ? `Published as version ${done.version}` : 'Added to the draft'}</h3>
                 <p className="mt-2 text-[12.5px] leading-relaxed text-ink-300">
                   {done.version
-                    ? `The site agent${opts.agentId ? ` ${opts.agentId}` : ''} starts reading it with the next version it picks up. Values appear on each machine’s asset page once the first report arrives.`
+                    ? opts.agentId || !spec.browserOk
+                      ? `The site agent${opts.agentId ? ` ${opts.agentId}` : ''} starts reading it with the next version it picks up. Values appear on each asset page once the first answer arrives.`
+                      : 'The twin in Vision starts asking now. Values appear on each asset page once the first answer arrives.'
                     : 'Check and publish it from the top bar when ready. Nothing reads it until it is published.'}
                 </p>
                 <div className="mt-4 flex justify-center gap-2">
@@ -268,7 +380,7 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
                   <span className="text-ink-400">Read by the site agent</span>
                   {agents.length ? (
                     <select className="field" value={opts.agentId ?? ''} onChange={(e) => (set({ agentId: e.target.value || undefined }), setTest(null))}>
-                      <option value="">Choose later</option>
+                      <option value="">{spec.browserOk ? 'None: the twin in this browser (wss:// only)' : 'Choose later'}</option>
                       {agents.map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.label}
@@ -276,20 +388,20 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
                       ))}
                     </select>
                   ) : (
-                    <span className="text-ink-300">No site agent yet: add one under Source › Site agents. You can set this up now; it runs once an agent is there.</span>
+                    <span className="text-ink-300">{spec.browserOk ? 'No site agent: the twin in this browser reads it (the broker must offer wss://).' : 'No site agent yet: add one under Source › Site agents. You can set this up now; it runs once an agent is there.'}</span>
                   )}
                 </div>
-                <SchemaForm manifest={spec.manifest} value={opts.settings} onChange={(v) => (set({ settings: v }), setTest(null))} secretPrefix={spec.sourceId} onAgent />
+                <SchemaForm manifest={spec.manifest} value={opts.settings} onChange={(v) => (set({ settings: v }), setTest(null))} secretPrefix={spec.sourceId} onAgent={!!opts.agentId || !spec.browserOk} />
                 <div className="mt-3 flex items-center gap-2">
-                  <Button kind="outline" icon="plug" disabled={!opts.agentId || test === 'running' || !!blocked && /address/i.test(blocked)} onClick={runTest} title={opts.agentId ? 'The agent signs in and reads the first pages' : 'Choose a site agent to test from here'}>
-                    {test === 'running' ? 'Testing…' : 'Test through the agent'}
+                  <Button kind="outline" icon="plug" disabled={(!opts.agentId && !spec.browserOk) || test === 'running' || (!!blocked && /address|broker|wss|URL/i.test(blocked))} onClick={runTest} title={opts.agentId ? 'The agent connects and reads' : spec.browserOk ? 'This browser connects and asks' : 'Choose a site agent to test from here'}>
+                    {test === 'running' ? 'Testing…' : opts.agentId ? 'Test through the agent' : spec.browserOk ? 'Test from here' : 'Test through the agent'}
                   </Button>
                   {test && test !== 'running' && (
                     <span className={`text-[12px] ${test.ok ? 'text-ok' : 'text-alarm'}`} role="status">
                       {test.message}
                     </span>
                   )}
-                  {!opts.agentId && <span className="text-[11.5px] text-ink-500">The test runs on the site agent (it holds the secret).</span>}
+                  {!opts.agentId && !spec.browserOk && <span className="text-[11.5px] text-ink-500">The test runs on the site agent (it holds the secret).</span>}
                 </div>
               </>
             ) : step === 1 ? (
@@ -314,7 +426,7 @@ export function PartSourceDialog({ kind, onClose }: { kind: PartSourceKind; onCl
                     ))}
                   </div>
                 )}
-                {!opts.agentId && <p className="mt-3 text-[12px] text-warn">No site agent chosen: it is saved and starts once an agent is chosen in Source › Sources.</p>}
+                {!opts.agentId && !spec.browserOk && <p className="mt-3 text-[12px] text-warn">No site agent chosen: it is saved and starts once an agent is chosen in Source › Sources.</p>}
               </>
             )}
           </div>

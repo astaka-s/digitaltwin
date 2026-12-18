@@ -11,6 +11,10 @@ import { aempConnector, aempKitBlocked, aempReadiness, applyAempKit, defaultMach
 import { kitsFor, registerWithKit } from '../src/lib/register';
 import { diff, validate } from '../src/lib/model';
 import { SANDBOX_MACHINES, startAempSandbox } from '../../../scripts/aemp-sandbox.mts';
+import { startMiniBroker } from '../../../scripts/mini-broker.mts';
+import { answerRequests, SIM_ROUTERS } from '../../../scripts/demo-teltonika-routers.mts';
+import { applyRouterKit, routerKitBlocked, routerReadiness, routerTypes, RouterPoller, ROUTER_SOURCE, teltonikaConnector } from '@platform/connectors';
+import mqtt from 'mqtt';
 
 let failed = 0;
 const ok = (cond: unknown, what: string, extra?: unknown) => {
@@ -138,6 +142,98 @@ ok(again.def.sources.filter((s) => s.id === AEMP_SOURCE).length === 1 && again.d
   for (let i = 0; i < 3; i++) p.tick(0.1);
   const r2 = buildReport(p, 'ws', 'test', ['EX-01-ENG']);
   ok(r2.objects?.['EX-01-ENG']?.props.online === false, 'not reported for a day: the part is offline', r2.objects?.['EX-01-ENG']?.props);
+}
+
+// ── Teltonika routers: the poll logic ──
+{
+  const pl = new RouterPoller('site/router/', 2, ['9999']);
+  ok(pl.prefix === 'site/router' && pl.topics[0] === 'site/router/#', 'prefix trimmed, one subscription');
+  ok(pl.requests().map((r) => r.payload).join() === 'id,signal,temperature,operator,network,connection,wan,uptime,name' && pl.requests().every((r) => r.topic === 'site/router/get'), 'asks for everything on <prefix>/get');
+  pl.onMessage('site/router/id', '1110000001');
+  pl.onMessage('site/router/1110000001/signal', '-71');
+  pl.onMessage('site/router/1110000001/temperature', '387');
+  pl.onMessage('site/router/1110000001/uptime', '90000');
+  pl.onMessage('site/router/1110000001/connection', '4G (LTE)');
+  ok(pl.onMessage('site/router/get', 'signal') === undefined && pl.onMessage('other/x/signal', '1') === undefined, 'its own requests and other topics are ignored');
+  let recs = pl.endPoll();
+  const a = recs.find((r) => r.serial === '1110000001')!;
+  ok(a.online && a.signalDbm === -71 && a.temperatureC === 38.7 && a.uptimeH === 25 && a.connection === '4G (LTE)', 'answers become values (tenths of a degree, hours)', a);
+  ok(recs.find((r) => r.serial === '9999')?.online === false, 'a known router that never answered is offline');
+  recs = pl.endPoll();
+  ok(recs.find((r) => r.serial === '1110000001')?.online === true, 'one silent poll: still online');
+  recs = pl.endPoll();
+  ok(recs.find((r) => r.serial === '1110000001')?.online === false && recs.find((r) => r.serial === '1110000001')?.signalDbm === -71, 'two silent polls: offline, last values kept');
+  ok(new RouterPoller('router').onMessage('router/1110000001/temperature', '41') !== undefined, 'a router can be first heard on any parameter');
+}
+
+// ── Teltonika routers over a real MQTT broker, answered by the simulator ──
+{
+  const broker = await startMiniBroker();
+  const sim = mqtt.connect(broker.url, { clientId: 'sim' });
+  await new Promise((r) => sim.once('connect', r));
+  answerRequests(sim, 'twin/router', SIM_ROUTERS.slice(0, 2));
+  await new Promise((r) => setTimeout(r, 100));
+  const st = { url: broker.url, prefix: 'twin/router', pollSeconds: 10, offlineAfter: 2, serials: '1110000003' };
+  const env = { secret: () => undefined, file: () => undefined };
+  const t = await teltonikaConnector.test!(st, env);
+  ok(t.ok && /2 routers answered: 1110000001 \(-\d+ dBm\), 1110000002/.test(t.message ?? ''), 'test: the routers that answered, with signal', t);
+  const none = await teltonikaConnector.test!({ ...st, prefix: 'nobody/here' }, env);
+  ok(!none.ok && /no router answered/.test(none.message ?? ''), 'wrong prefix: says what to check', none);
+  const got: Envelope[] = [];
+  const inst = teltonikaConnector.start({ source: { id: 'rh', label: '', connector: 'teltonika-mqtt', settings: st, streams: [], enabled: true }, settings: st, env, emit: (e) => got.push(e), error: () => {}, recovered: () => {} });
+  for (let i = 0; i < 80 && got.length < 3; i++) await new Promise((r) => setTimeout(r, 100));
+  inst.stop();
+  const by = (s: string) => got.find((e) => e.subject === s)?.data;
+  ok(by('1110000001')?.online === true && typeof by('1110000001')?.signalDbm === 'number' && by('1110000002')?.connection === '3G (WCDMA)', 'one record per router that answered', got.map((e) => e.subject));
+  ok(by('1110000003')?.online === false, 'a listed router that is silent shows offline');
+  sim.end(true);
+  await broker.close();
+}
+
+// ── router setup in the draft, and answers landing on registered routers ──
+{
+  ok(routerTypes(base)[0]?.id === 'cell-router', 'the package router is the default kind');
+  const ro = { settings: { url: 'wss://broker.example:8884/mqtt', prefix: 'router' }, type: 'cell-router', rules: { 'router-weak-signal': false } };
+  ok(!routerKitBlocked(base, ro) && /wss/.test(routerKitBlocked(base, { ...ro, settings: { url: 'mqtt://x' } }) ?? '') && !routerKitBlocked(base, { ...ro, agentId: 'a1', settings: { url: 'mqtt://x' } }), 'browser needs wss; an agent can use mqtt://');
+  const { def: rd, changes: rc } = applyRouterKit(base, ro);
+  const src = rd.sources.find((s) => s.id === ROUTER_SOURCE);
+  ok(src?.runsOn === 'browser' && src.connector === 'teltonika-mqtt', 'runs in the browser without an agent', src);
+  ok(applyRouterKit(base, { ...ro, agentId: 'a1' }).def.sources.find((s) => s.id === ROUTER_SOURCE)?.runsOn === 'agent', 'or on the chosen agent');
+  const rt = rd.objectTypes.find((t) => t.id === 'cell-router')!;
+  ok(['temperatureC', 'operator', 'connection', 'wanIp', 'uptimeH', 'lastSeen'].every((id) => rt.properties.some((p) => p.id === id)) && rt.properties.filter((p) => p.id === 'online').length === 1, 'routers get the new values, nothing doubled', rt.properties.map((p) => p.id));
+  ok(rd.rules?.find((r) => r.id === 'router-weak-signal')?.enabled === false && rd.rules?.find((r) => r.id === 'router-offline')?.objectType === 'cell-router', 'alerts on the router kind, as chosen');
+  ok(rc.some((c) => /what depends on it shows it as the cause/.test(c)), 'changes say what it means', rc);
+  const errs = validate(rd, { functionIds: [] }).filter((i) => i.level === 'error' && !/function|provides/i.test(i.message));
+  ok(!errs.length, 'the definition stays valid', errs);
+
+  // Register a pole with its kit; the router has the first simulated serial.
+  const d = structuredClone(rd);
+  const kit = kitsFor(d, 'cctv-pole')[0];
+  registerWithKit(d, kit, { id: 'CP-01', type: 'cctv-pole', name: 'Pole 1' }, Object.fromEntries(kit.parts.map((x) => [x.slot, { id: `CP-01-${x.slot.toUpperCase()}`, ...(x.slot === 'router' ? { attributes: { serial: '1110000001' } } : x.slot === 'camera' ? { attributes: { serial: 'CAM-1' } } : {}) }])));
+  const rr = routerReadiness(d, 'cell-router');
+  ok(rr.ready.length === 1 && rr.ready[0].host === 'CP-01' && rr.ready[0].serial === '1110000001', 'readiness: the pole’s router has its serial', rr);
+  const queue: Envelope[] = [];
+  const feed: Connector = { manifest: { id: 'feed' } as unknown as ConnectorManifest, start: (ctx) => ({ tick: () => queue.splice(0).forEach((e) => ctx.emit({ ...e, source: ctx.source.id })), stop() {} }) };
+  d.sources = [{ id: 'feeds', label: 'Feeds', connector: 'feed', settings: {}, streams: [], enabled: true }];
+  d.mappings = [
+    ...d.mappings.map((m) => (m.source === ROUTER_SOURCE ? { ...m, source: 'feeds' } : m)),
+    { id: 'cam', label: 'Cameras', source: 'feeds', stream: 'camera', objectType: 'pole-camera', key: { from: 'identity', path: 'serial' }, mode: 'upsert', fields: [{ path: 'online', property: 'online' }] } as PackageDef['mappings'][number],
+  ];
+  const p = new Platform({ seed: { ...base, sources: d.sources }, storage: new MemoryRegistryStorage(), connectors: [feed], functions: {} as never, actor: 'test' });
+  p.registry.publish(d, 'routers', 'test');
+  const send = (type: string, data: Record<string, unknown>) => queue.push({ source: 'feeds', type, subject: String(data.serial), time: Date.now(), data } as Envelope);
+  send('routers', { serial: '1110000001', online: true, signalDbm: -71, temperatureC: 41.5, connection: '4G (LTE)', seenAt: new Date().toISOString() });
+  send('routers', { serial: '5550000000', online: true, signalDbm: -60 });
+  send('camera', { serial: 'CAM-1', online: true });
+  for (let i = 0; i < 3; i++) p.tick(0.1);
+  let r = buildReport(p, 'ws', 'test', ['CP-01-ROUTER', 'CP-01-CAMERA']);
+  ok(r.objects?.['CP-01-ROUTER']?.props.signalDbm === -71 && r.objects?.['CP-01-ROUTER']?.props.connection === '4G (LTE)' && r.objects?.['CP-01-ROUTER']?.health === 'up', 'the pole’s router gets its health by serial', r.objects?.['CP-01-ROUTER']);
+  ok(!Object.values(r.objects ?? {}).some((o) => o.props.signalDbm === -60), 'a router not in the register is left aside');
+  send('routers', { serial: '1110000001', online: false, signalDbm: -71, seenAt: new Date().toISOString() });
+  send('camera', { serial: 'CAM-1', online: false });
+  for (let i = 0; i < 3; i++) p.tick(0.1);
+  r = buildReport(p, 'ws', 'test', ['CP-01-ROUTER', 'CP-01-CAMERA']);
+  ok(r.objects?.['CP-01-ROUTER']?.health === 'down' && (r.objects?.['CP-01-CAMERA']?.cause ?? []).includes('CP-01-ROUTER'), 'router offline: the camera behind it is down because of it', { router: r.objects?.['CP-01-ROUTER']?.health, cam: r.objects?.['CP-01-CAMERA'] });
 }
 
 await sb.close();

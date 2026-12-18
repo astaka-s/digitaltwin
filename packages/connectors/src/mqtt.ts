@@ -36,7 +36,7 @@ function parse(buf: Uint8Array): unknown {
   }
 }
 
-async function connect(s: Record<string, unknown>, timeoutMs = 8000): Promise<Client> {
+export async function connect(s: Record<string, unknown>, timeoutMs = 8000): Promise<Client> {
   const url = str(s.url).trim();
   // Browsers can only use MQTT over WebSocket; an on-site agent can also use plain MQTT (mqtt://, mqtts://).
   const agent = typeof window === 'undefined';

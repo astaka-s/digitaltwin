@@ -223,6 +223,7 @@ export function App() {
       {dialog === 'kit' && <DmsKitDialog onClose={() => setDialog(null)} />}
       {dialog === 'tracker' && <TrackerWizard onClose={() => setDialog(null)} />}
       {dialog === 'maker-cloud' && <PartSourceDialog kind="maker-cloud" onClose={() => setDialog(null)} />}
+      {dialog === 'router-health' && <PartSourceDialog kind="router-health" onClose={() => setDialog(null)} />}
       {dialog === 'add-preview' && (
         <AddPreview
           onClose={() => {

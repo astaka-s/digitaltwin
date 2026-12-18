@@ -8,6 +8,7 @@
  *   Token address: http://localhost:8715/oauth/token
  *   Client id / secret: demo / demo-secret
  */
+import { pathToFileURL } from 'node:url';
 import http from 'node:http';
 
 export interface SandboxMachine {
@@ -103,7 +104,7 @@ export function startAempSandbox(opts: { port?: number; clientId?: string; clien
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const s = await startAempSandbox({ port: Number(process.env.PORT ?? 8715) });
   console.log(`ISO 15143-3 stand-in at ${s.url}\nToken address ${s.tokenUrl}\nClient id demo, secret demo-secret\nMachines (PIN): ${SANDBOX_MACHINES.map((m) => `${m.equipmentId} ${m.pin}`).join(', ')}`);
 }

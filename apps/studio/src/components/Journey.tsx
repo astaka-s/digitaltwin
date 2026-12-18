@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Icon } from '@platform/ui';
 import type { SourceDef } from '@platform/contracts';
 import { JOURNEY_STAGES, nextStep, sourceStages, type JourneyAction, type SourceStage } from '../lib/journey';
@@ -67,8 +68,33 @@ export function StagePills({ src, compact }: { src: SourceDef; compact?: boolean
   );
 }
 
-/** With nothing selected, the strip under the tabs says what to do next and does it. */
-export function NextStepBar() {
+/** Source › Atlas › Check › Publish › Live: how far the twin is (top row, right). */
+export function JourneyProgress() {
+  const def = useWorking();
+  const draft = useStudio((s) => s.draft);
+  const published = useStudio((s) => s.published);
+  const report = useStudio((s) => s.report);
+  const n = nextStep(def, draft, published, report, isLive(report));
+  return (
+    <ol className="flex shrink-0 items-center gap-1" aria-label="Progress">
+      {JOURNEY_STAGES.map((label, i) => (
+        <li key={label} className="flex items-center gap-1">
+          {i > 0 && <span className="h-px w-2 bg-ink-600" />}
+          <span
+            className={`flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] ${i === n.stage && n.tone !== 'ok' ? 'bg-amber/15 text-amber' : n.done[i] ? 'text-ok' : 'text-ink-400'}`}
+            title={n.done[i] ? `${label}: done` : label}
+          >
+            {n.done[i] ? <Icon name="check" className="h-3 w-3" /> : <span className="h-1.5 w-1.5 rounded-full border border-current" />}
+            {label}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** With nothing selected, the strip under the tabs: the step's pages first, then what to do next and a button that does it. */
+export function NextStepBar({ lead }: { lead?: ReactNode }) {
   const def = useWorking();
   const draft = useStudio((s) => s.draft);
   const published = useStudio((s) => s.published);
@@ -78,21 +104,8 @@ export function NextStepBar() {
   const tone = n.tone === 'problem' ? 'text-alarm' : n.tone === 'ok' ? 'text-ok' : n.tone === 'wait' ? 'text-ink-300' : 'text-amber';
   return (
     <div className="flex h-10 shrink-0 items-center gap-3 overflow-x-auto border-b border-ink-700/70 bg-ink-900/70 px-4 text-[12px] scroll-thin" aria-label="Next step" data-testid="next-step">
-      <ol className="flex shrink-0 items-center gap-1" aria-label="Progress">
-        {JOURNEY_STAGES.map((label, i) => (
-          <li key={label} className="flex items-center gap-1">
-            {i > 0 && <span className="h-px w-2 bg-ink-600" />}
-            <span
-              className={`flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] ${i === n.stage && n.tone !== 'ok' ? 'bg-amber/15 text-amber' : n.done[i] ? 'text-ok' : 'text-ink-400'}`}
-              title={n.done[i] ? `${label}: done` : label}
-            >
-              {n.done[i] ? <Icon name="check" className="h-3 w-3" /> : <span className="h-1.5 w-1.5 rounded-full border border-current" />}
-              {label}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <span className="h-4 w-px shrink-0 bg-ink-700" />
+      {lead}
+      {lead && <span className="h-4 w-px shrink-0 bg-ink-700" />}
       <span className={`shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] ${tone}`}>{n.tone === 'ok' ? 'All live' : n.tone === 'problem' ? 'Needs you' : n.tone === 'wait' ? 'Waiting' : 'Next step'}</span>
       <span className="min-w-0 truncate">
         <span className="font-medium text-ink-100">{n.title}</span>

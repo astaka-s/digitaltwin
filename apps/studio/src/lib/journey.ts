@@ -116,7 +116,7 @@ export function nextStep(def: PackageDef, draft: PackageDef | null, published: P
     };
   }
   if (errors) return { stage: 2, title: `Fix ${errors} problem${errors === 1 ? '' : 's'} before publishing`, detail: 'The review lists each one with a link to it.', action: { label: 'Review problems', do: { kind: 'publish' } }, done, tone: 'problem' };
-  if (draft) return { stage: 3, title: `Publish ${changes} change${changes === 1 ? '' : 's'}`, detail: `Vision keeps running v${published.version} until you do.`, action: { label: 'Review and publish', do: { kind: 'publish' } }, done, tone: 'todo' };
+  if (draft) return { stage: 3, title: changes ? `Publish ${changes} change${changes === 1 ? '' : 's'}` : 'Publish the draft', detail: `Vision keeps running v${published.version} until you do.`, action: { label: 'Review and publish', do: { kind: 'publish' } }, done, tone: 'todo' };
   if (!live) return { stage: 4, title: `Open Vision to run v${published.version}`, detail: 'Sources start in Vision; this page then shows what arrives.', action: { label: 'Open Vision', do: { kind: 'console' } }, done, tone: 'todo' };
   if (report!.definitionVersion !== published.version) return { stage: 4, title: `Vision is loading v${published.version}…`, done, tone: 'wait' };
 

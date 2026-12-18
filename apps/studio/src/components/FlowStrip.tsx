@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Icon } from '@platform/ui';
 import { feedsOf, typesOfStream, usesOf } from '../lib/model';
 import { useStudio, useWorking, type TabId } from '../state/studio';
@@ -15,7 +16,8 @@ interface Step {
   empty?: boolean;
 }
 
-export function FlowStrip() {
+/** The row under the steps: the step's pages (`lead`), then what to do next, or the path of the selection. */
+export function FlowStrip({ lead }: { lead?: ReactNode }) {
   const def = useWorking();
   const sel = useStudio((s) => s.sel);
   const select = useStudio((s) => s.select);
@@ -23,7 +25,7 @@ export function FlowStrip() {
 
   let steps: Step[] = [];
   // Nothing selected: what to do next instead of the whole chain.
-  if (!sel) return <NextStepBar />;
+  if (!sel) return <NextStepBar lead={lead} />;
   if (sel.kind === 'type' || sel.kind === 'property') {
     const typeId = sel.kind === 'type' ? sel.id : sel.type;
     const t = def.objectTypes.find((x) => x.id === typeId);
@@ -99,6 +101,8 @@ export function FlowStrip() {
 
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-ink-800 bg-ink-900/60 px-4 text-[12px] scroll-thin" aria-label="Data flow of the selection">
+      {lead}
+      {lead && <span className="h-4 w-px shrink-0 bg-ink-700" />}
       <span className="shrink-0 text-[11px] text-ink-400">Path of the selection</span>
       {steps.map((s, i) => (
         <span key={i} className="flex shrink-0 items-center gap-2">

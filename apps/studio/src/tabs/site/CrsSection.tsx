@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { SiteCrsDef } from '@platform/contracts';
-import { fromSite, toSite, type CoordSystem } from '@platform/runtime';
+import { fromSite, latLonToUtm, toSite, utmToLatLon, type CoordSystem } from '@platform/runtime';
 import { Button, Card } from '../../components/common';
 import { NumIn, Row, Select, TextIn } from '../../components/fields';
 import { siteOf } from '../../lib/site';
@@ -34,6 +34,19 @@ export function CrsSection() {
     }
   }
   const o = fromSite(crs, 0, 0);
+  const r7 = (v: number) => Math.round(v * 1e7) / 1e7;
+  /** Move the origin to a typed latitude / longitude; the UTM zone follows when the point leaves it. */
+  const setOrigin = (lat: number, lon: number) => {
+    if (!(Math.abs(lat) <= 84 && Math.abs(lon) <= 180)) return;
+    set((c) => {
+      const cm = c.zone * 6 - 183;
+      if (Math.abs(lon - cm) > 3.5) c.zone = Math.min(60, Math.floor((lon + 180) / 6) + 1);
+      c.hemisphere = lat < 0 ? 'S' : 'N';
+      const u = latLonToUtm(lat, lon, c.zone, c.hemisphere);
+      c.origin.easting = Math.round(u.easting * 1000) / 1000;
+      c.origin.northing = Math.round(u.northing * 1000) / 1000;
+    });
+  };
 
   return (
     <div className="space-y-4">
@@ -46,7 +59,21 @@ export function CrsSection() {
             <Row label="Datum">
               <span className="text-ink-300">WGS 84, UTM projection</span>
             </Row>
-            <Row label="UTM zone">
+            <Row label="Origin" hint="The point that is 0, 0 in the 3D scene, in decimal degrees.">
+              <div className="flex items-center gap-1.5">
+                <span className="text-ink-400">Lat</span>
+                <NumIn label="Origin latitude" className="!w-[120px]" value={r7(o.latlon.lat)} onChange={(v) => v !== undefined && setOrigin(v, o.latlon.lon)} />
+                <span className="text-ink-400">Lon</span>
+                <NumIn label="Origin longitude" className="!w-[120px]" value={r7(o.latlon.lon)} onChange={(v) => v !== undefined && setOrigin(o.latlon.lat, v)} />
+              </div>
+            </Row>
+            <Row label="Elevation" hint="Height above the datum that is 0 in the scene.">
+              <div className="flex items-center gap-1.5">
+                <NumIn label="Origin elevation" className="!w-[80px]" value={crs.origin.elevation} onChange={(v) => v !== undefined && set((c) => (c.origin.elevation = v))} />
+                <span className="text-ink-500">m</span>
+              </div>
+            </Row>
+            <Row label="UTM zone" hint="Set from the origin; change it only to use a neighbouring zone.">
               <div className="flex items-center gap-1.5">
                 <NumIn label="UTM zone" className="!w-[60px]" value={crs.zone} onChange={(v) => v && v >= 1 && v <= 60 && set((c) => (c.zone = Math.round(v)))} />
                 <Select label="Hemisphere" value={crs.hemisphere} options={[{ value: 'N', label: 'North' }, { value: 'S', label: 'South' }]} onChange={(v) => set((c) => (c.hemisphere = v))} />
@@ -56,23 +83,9 @@ export function CrsSection() {
                 </span>
               </div>
             </Row>
-            <Row label="Origin" hint="The UTM point that is 0, 0 in the 3D scene.">
-              <div className="flex items-center gap-1.5">
-                <span className="text-ink-400">E</span>
-                <NumIn label="Origin easting" className="!w-[110px]" value={crs.origin.easting} onChange={(v) => v !== undefined && set((c) => (c.origin.easting = v))} />
-                <span className="text-ink-400">N</span>
-                <NumIn label="Origin northing" className="!w-[120px]" value={crs.origin.northing} onChange={(v) => v !== undefined && set((c) => (c.origin.northing = v))} />
-              </div>
-            </Row>
-            <Row label="Elevation" hint="Height above the datum that is 0 in the scene.">
-              <div className="flex items-center gap-1.5">
-                <NumIn label="Origin elevation" className="!w-[80px]" value={crs.origin.elevation} onChange={(v) => v !== undefined && set((c) => (c.origin.elevation = v))} />
-                <span className="text-ink-500">m</span>
-              </div>
-            </Row>
-            <Row label="Which is">
+            <Row label="In UTM">
               <span className="font-mono text-[11.5px] text-ink-300">
-                {o.latlon.lat.toFixed(6)}, {o.latlon.lon.toFixed(6)}
+                {crs.origin.easting.toFixed(2)} E, {crs.origin.northing.toFixed(2)} N
               </span>
             </Row>
             {originMoved && (
@@ -100,11 +113,24 @@ export function CrsSection() {
               <Row label="Name">
                 <TextIn label="Grid name" value={g.label} onChange={(v) => set((c) => (c.localGrid!.label = v))} />
               </Row>
-              <Row label="Tie point (UTM)" hint="A surveyed point known in both UTM and the site grid.">
-                <div className="flex gap-1">
-                  <NumIn label="Tie point easting" value={g.anchorEasting} onChange={(v) => v !== undefined && set((c) => (c.localGrid!.anchorEasting = v))} />
-                  <NumIn label="Tie point northing" value={g.anchorNorthing} onChange={(v) => v !== undefined && set((c) => (c.localGrid!.anchorNorthing = v))} />
-                </div>
+              <Row label="Tie point" hint="A surveyed point known in both decimal degrees and the site grid.">
+                {(() => {
+                  const tp = utmToLatLon(g.anchorEasting, g.anchorNorthing, crs.zone, crs.hemisphere);
+                  const setTie = (lat: number, lon: number) => {
+                    if (!(Math.abs(lat) <= 84 && Math.abs(lon) <= 180)) return;
+                    const u = latLonToUtm(lat, lon, crs.zone, crs.hemisphere);
+                    set((c) => {
+                      c.localGrid!.anchorEasting = Math.round(u.easting * 1000) / 1000;
+                      c.localGrid!.anchorNorthing = Math.round(u.northing * 1000) / 1000;
+                    });
+                  };
+                  return (
+                    <div className="flex gap-1">
+                      <NumIn label="Tie point latitude" placeholder="Lat" value={r7(tp.lat)} onChange={(v) => v !== undefined && setTie(v, tp.lon)} />
+                      <NumIn label="Tie point longitude" placeholder="Lon" value={r7(tp.lon)} onChange={(v) => v !== undefined && setTie(tp.lat, v)} />
+                    </div>
+                  );
+                })()}
               </Row>
               <Row label="Same point (grid)">
                 <div className="flex gap-1">

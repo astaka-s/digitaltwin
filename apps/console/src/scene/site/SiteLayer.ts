@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { AssetDef, GeofenceDef, PackageDef, PlacementDef } from '@platform/contracts';
 import { heightAt } from '../terrain/heightfield';
+import { surveyChanged } from '../terrain/survey';
 import type { TerrainUniforms } from '../terrain/terrainShader';
 import type { Zone, ZoneContext } from '../core/zone';
 import type { VehicleView } from '../../twin/sceneData';
@@ -280,6 +281,7 @@ export class SiteLayer implements Zone {
   private async loadLayers(layers: NonNullable<PackageDef['site']>['layers'], byId: Map<string, AssetDef>, gen: number) {
     const img = layers.imagery ? byId.get(layers.imagery) : undefined;
     const dem = layers.elevation ? byId.get(layers.elevation) : undefined;
+    surveyChanged(dem?.kind === 'elevation' ? (dem.raster?.grid?.key ?? null) : null);
     const key = JSON.stringify([img?.file.key, dem?.file.key, layers.opacity]);
     if (key === this.layerKey) return;
     this.layerKey = key;

@@ -2,7 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { applyStoredTheme } from '@platform/ui';
 import './index.css';
-import { loadSite } from './scene/terrain/siteData';
+import { demAt, loadSite } from './scene/terrain/siteData';
+import { loadSurvey } from './scene/terrain/survey';
 
 // Light or dark, before the first paint.
 applyStoredTheme();
@@ -30,8 +31,10 @@ function Loading({ progress, error }: { progress: number; error?: string }) {
 root.render(<Loading progress={0} />);
 
 // The layout, terrain and simulator all sample the real elevation model at
-// import time, so the site rasters load before the app module is imported.
+// import time, so the site rasters (and the ground survey published in the
+// Studio, which replaces them where it has data) load before the app module.
 loadSite((p) => root.render(<Loading progress={p} />))
+  .then(() => loadSurvey(demAt))
   // Embedded views (?embed=card|kpis|table) skip the 3D app entirely.
   .then(() => (performance.mark('twin:site-loaded'), new URLSearchParams(location.search).has('embed') ? import('./embed/Embed') : import('./App')))
   .then(({ default: App }) =>

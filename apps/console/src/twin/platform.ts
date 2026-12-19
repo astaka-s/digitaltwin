@@ -6,6 +6,7 @@ import { INDUSTRY, INDUSTRY_DEMO_SOURCE, INDUSTRY_FUNCTIONS, INDUSTRY_PACKAGE, v
 import { syncCctv } from '../data/cctvConfig';
 import { heightAt } from '../scene/terrain/heightfield';
 import { twinApi } from '../scene/twinApi';
+import { WORKSPACE } from './workspace';
 
 /**
  * The Console's platform: the published definitions for this workspace, the
@@ -14,7 +15,7 @@ import { twinApi } from '../scene/twinApi';
  * runs on a server or an on-site agent and the Console reads it over the API.
  */
 
-export const WORKSPACE = 'block-a';
+export { WORKSPACE };
 /** Embedded views (?embed=…) run their own runtime for display only: no reports, no API, no webhooks. */
 export const IS_EMBED = new URLSearchParams(location.search).has('embed');
 const env = envFrom(new BrowserSecretStore(WORKSPACE), new BrowserFileStore(WORKSPACE));

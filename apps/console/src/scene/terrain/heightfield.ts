@@ -11,6 +11,7 @@
 import { SITE_ORIGIN } from '../core/geo';
 import { SITE_POINTS } from '../../data/sitePoints';
 import { demAt, site } from './siteData';
+import { survey, surveyAt } from './survey';
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const smoothstep = (e0: number, e1: number, x: number) => {
@@ -41,12 +42,24 @@ export const TERRAIN_BOUNDS = { ...site().bounds };
 
 // ── Vertical datum and sea ───────────────────────────────────────────────
 
+const SURVEY = survey();
+const _s = { h: 0, w: 0 };
+/** How much the ground survey decides the ground here (0 without one). */
+export const surveyWeight = (x: number, z: number) => (SURVEY ? surveyAt(SURVEY, x, z, _s).w : 0);
+/** Ground elevation above sea level: the survey where it has data, the online elevation elsewhere. */
+function elevAt(x: number, z: number) {
+  const e = demAt(x, z);
+  if (!SURVEY) return e;
+  surveyAt(SURVEY, x, z, _s);
+  return _s.w > 0 ? e + (_s.h - e) * _s.w : e;
+}
+
 const CPP = SITE_POINTS.cpp;
 /** Mean ground elevation over the CPP pad: scene y = 0. */
 const DATUM = (() => {
   let sum = 0;
   let n = 0;
-  for (let dx = -120; dx <= 120; dx += 20) for (let dz = -80; dz <= 80; dz += 20) ((sum += demAt(CPP.x + dx, CPP.z + dz)), n++);
+  for (let dx = -120; dx <= 120; dx += 20) for (let dz = -80; dz <= 80; dz += 20) ((sum += elevAt(CPP.x + dx, CPP.z + dz)), n++);
   return Math.round((sum / n) * 10) / 10;
 })();
 SITE_ORIGIN.elevation = DATUM;
@@ -79,7 +92,7 @@ function coastAt(x: number) {
 
 /** Natural ground (or seabed) before any earthworks, scene y. */
 export function groundAt(x: number, z: number) {
-  const e = demAt(x, z);
+  const e = elevAt(x, z);
   const off = z - coastAt(x);
   if (off > -30) {
     // Beach to shelving seabed: ~1:80 out to 12 m depth.
@@ -89,6 +102,9 @@ export function groundAt(x: number, z: number) {
   // Land stays clear of the sea plane (the elevation data reads ~0 m on coastal flats).
   return Math.max(e, 0.6) - DATUM;
 }
+
+/** Ground before mining as the online elevation has it (the survey may show the pit already dug), scene y. */
+export const originalGroundAt = (x: number, z: number) => (SURVEY ? Math.max(demAt(x, z), 0.6) - DATUM : groundAt(x, z));
 
 // ── Open pit ─────────────────────────────────────────────────────────────
 
@@ -313,7 +329,8 @@ export const padD = (p: Pad, x: number, z: number) => Math.hypot((x - p.x) / p.r
 const SHOULDER = 12;
 
 export function heightAt(x: number, z: number): number {
-  let h = groundAt(x, z);
+  const g = groundAt(x, z);
+  let h = g;
   const d = pitInset(x, z);
   if (d > -45) {
     h = Math.min(h, pitTerrace(x, z, d));
@@ -321,6 +338,8 @@ export function heightAt(x: number, z: number): number {
       const sd = Math.hypot(x - SUMP.x, z - SUMP.z) / SUMP.r;
       if (sd < 1) h -= SUMP.depth * smoothstep(1, 0.45, sd);
     }
+    // A ground survey already shows the pit as it is: the modelled benches give way to it.
+    if (SURVEY) h += (g - h) * surveyWeight(x, z);
   }
   for (const p of PADS) {
     const pd = padD(p, x, z);

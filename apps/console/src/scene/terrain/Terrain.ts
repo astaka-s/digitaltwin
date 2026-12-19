@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { latLonToScene, latToTileY, lonToTileX, SITE_ORIGIN, tileXToLon, tileYToLat } from '../core/geo';
 import { patch as focusPatch } from '../core/focusGrade';
 import { createTerrainUniforms, patchTerrainMaterial, type TerrainUniforms } from './terrainShader';
-import { groundAt, heightAt, padD, PADS, PIT, pitInset, roadQuery, SEA_Y, smoothstep, SUMP } from './heightfield';
+import { groundAt, heightAt, originalGroundAt, padD, PADS, PIT, pitInset, roadQuery, SEA_Y, smoothstep, SUMP } from './heightfield';
 import { elevationTile, fetchBitmap, isPlaceholderTile, SITE_BOUNDS, TILE_SOURCES } from './siteData';
 import { SITE_POINTS } from '../../data/sitePoints';
 
@@ -53,7 +53,7 @@ const _tmp = new THREE.Color();
 function siteVertex(x: number, y: number, z: number, ny: number, col: THREE.Color, mask: number[]) {
   const slope = 1 - ny;
   const noise = hash(Math.floor(x / 3), Math.floor(z / 3));
-  const cut = groundAt(x, z) - y;
+  const cut = Math.max(groundAt(x, z), originalGroundAt(x, z)) - y;
   const d = pitInset(x, z);
   const pitW = d > -45 ? smoothstep(0.6, 2.5, cut) : 0;
   const r = roadQuery(x, z);

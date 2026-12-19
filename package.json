@@ -23,6 +23,7 @@
     "test:machine-sources": "node --import tsx apps/studio/test/machine-sources.test.mts",
     "test:glide": "node --import tsx apps/console/test/glide.test.mts",
     "test:survey": "node --import tsx apps/console/test/survey.test.mts",
+    "test:vehicle-types": "node --import tsx apps/studio/test/vehicle-types.test.mts",
     "demo:aemp": "npx tsx scripts/aemp-sandbox.mts",
     "demo:routers": "npx tsx scripts/demo-teltonika-routers.mts",
     "test:object-graph": "node --import tsx apps/studio/test/object-graph.test.mts",

@@ -145,9 +145,6 @@ function ChainEditor({ def, ops, live, report, change, notify, done }: { def: Re
         <div className="min-w-0">
           <div className="text-[11px] uppercase tracking-[0.14em] text-amber">Editing the chain</div>
           <h1 className="mt-0.5 text-[18px] font-semibold text-ink-50">{def.site?.name ?? def.name}</h1>
-          <p className="mt-1 max-w-3xl text-[12.5px] leading-relaxed text-ink-300">
-            Stages go left to right in the order the material moves. Between two stages, say what moves on, how fast and what carries it. Changes go into the draft: check and publish them to make them live.
-          </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           {!live && <Chip tone="muted">Open Vision to pick figures from live objects</Chip>}

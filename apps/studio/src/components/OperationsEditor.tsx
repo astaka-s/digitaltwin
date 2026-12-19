@@ -119,13 +119,6 @@ export function StageEditor({ stage: s, n, count, def, report, change }: { stage
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink-600 text-[10.5px] tabular-nums text-ink-300">{n}</span>
           <input className="field field-sm min-w-0 flex-1 font-semibold" value={s.label} onChange={(e) => change((o) => updateStage(o, s.id, { label: e.target.value }))} aria-label="Stage name" />
         </div>
-        <textarea
-          className="field field-sm min-h-[52px] resize-y leading-snug"
-          value={s.description ?? ''}
-          placeholder="What happens here, in a sentence or two"
-          onChange={(e) => change((o) => updateStage(o, s.id, { description: e.target.value }))}
-          aria-label="What happens here"
-        />
         <div className="flex items-center gap-0.5">
           <button className={small} disabled={n === 1} onClick={() => change((o) => moveStage(o, s.id, -1))} title="Move this stage earlier in the chain">
             ← Earlier

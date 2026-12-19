@@ -75,9 +75,6 @@ export function OperationsTab() {
         <div className="min-w-0">
           <div className="text-[11px] uppercase tracking-[0.14em] text-ink-400">How the site operates</div>
           <h1 className="mt-0.5 text-[18px] font-semibold text-ink-50">{def.site?.name ?? def.name}</h1>
-          <p className="mt-1 max-w-3xl text-[12.5px] leading-relaxed text-ink-300">
-            Each stage in the order the material moves, what works there and what moves on to the next. Click anything to open its asset page.
-          </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {live ? (
@@ -119,7 +116,6 @@ export function OperationsTab() {
       {view.elsewhere.length > 0 && (
         <section className="px-6 pb-8">
           <h2 className="text-[12px] font-semibold tracking-wide text-ink-100">Also on the site</h2>
-          <p className="mt-0.5 text-[12px] text-ink-400">Things that serve every stage rather than one: cameras, the network, shared services.</p>
           <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
             {view.elsewhere.map((a) => (
               <div key={a.area} className="rounded-xl border border-ink-700/80 bg-ink-850/80 p-3">
@@ -185,7 +181,6 @@ function Stage({ stage: s, n, live, open }: { stage: StageView; n: number; live:
           <h2 className="min-w-0 flex-1 text-[13.5px] font-semibold leading-snug text-ink-50">{s.label}</h2>
           {live && s.level && <Dot tone={TONE[s.level]} />}
         </div>
-        {s.description && <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-400">{s.description}</p>}
       </header>
 
       {s.figures.length > 0 && (

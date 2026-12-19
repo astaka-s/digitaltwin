@@ -213,7 +213,7 @@ function RasterImport({ crs, onClose, onDone }: { crs: SiteCrsDef; onClose: () =
   const [label, setLabel] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [source, setSource] = useState('');
-  const [sys, setSys] = useState<CoordSystem>('utm');
+  const [sys, setSys] = useState<CoordSystem>('latlon');
   const [corners, setCorners] = useState<{ a1?: number; b1?: number; a2?: number; b2?: number }>({});
   const pic = useMemo(() => (res ? URL.createObjectURL(res.picture) : null), [res]);
 

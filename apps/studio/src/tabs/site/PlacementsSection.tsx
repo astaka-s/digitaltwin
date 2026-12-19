@@ -12,9 +12,9 @@ const deg = (r: number) => ((((r * 180) / Math.PI) % 360) + 360) % 360;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export const SYSTEMS: { value: CoordSystem; label: string; a: string; b: string }[] = [
-  { value: 'site', label: 'Site metres', a: 'East', b: 'South' },
+  { value: 'latlon', label: 'Latitude / longitude (decimal)', a: 'Lat', b: 'Lon' },
   { value: 'utm', label: 'UTM', a: 'Easting', b: 'Northing' },
-  { value: 'latlon', label: 'Latitude / longitude', a: 'Lat', b: 'Lon' },
+  { value: 'site', label: 'Site metres', a: 'East', b: 'South' },
   { value: 'grid', label: 'Site grid', a: 'Grid E', b: 'Grid N' },
 ];
 
@@ -39,7 +39,7 @@ export function PlacementsSection({ selected, select }: { selected: string | nul
   const sel = list.find((p) => p.id === selected) ?? null;
   const [adding, setAdding] = useState<string | null>(null);
   const [live, setLive] = useState<Partial<PlacementDef> | null>(null);
-  const [sys, setSys] = useState<CoordSystem>('site');
+  const [sys, setSys] = useState<CoordSystem>('latlon');
   const [hover, setHover] = useState<{ x: number; z: number } | null>(null);
   const [csv, setCsv] = useState(false);
   const fitPts = useMemo(() => (list.length ? list.map((p) => [p.x, p.z] as [number, number]) : ([[1900, 1450], [2500, 1850]] as [number, number][])), [list.length]);
